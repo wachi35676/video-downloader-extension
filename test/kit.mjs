@@ -22,6 +22,9 @@ const SLOTS = Number(process.env.VDL_SLOTS ?? 6);
 const LOCKS = path.join(os.tmpdir(), "vdl-browser-slots");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Whoever uses this PC comes first: the browsers and ffmpeg inherit this.
+os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
