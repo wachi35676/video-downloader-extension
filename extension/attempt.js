@@ -164,19 +164,17 @@ function heard(m, hear) {
   else if (m.type === "stream-progress") hear({ state: m.live || m.recording ? "recording" : "downloading", live: !!m.live, progress: m.live || (m.total === null && !m.progress) ? null : m.progress });
 }
 
-// Jobs whose requests do not all carry the tag, because a library makes them.
-const DOMAINS = {
-  // #if youtube
-  youtube: ["youtube.com", "googlevideo.com"],
-  // #endif
-};
-
 // The page's Referer. A stream's player is a script, and its requests have an Origin too.
 async function setHeaders(save) {
   const { n, option } = save.now;
+  // #if youtube
+  // Asked as YouTube's own page asks, also for an embed on youtube-nocookie.com.
+  // A library makes these requests, so they do not carry the tag.
+  if (option.kind === "youtube") return setRule(n, "https://www.youtube.com/", { origin: true, domains: ["youtube.com", "googlevideo.com"] });
+  // #endif
   const referrer = referrerFor(option.url, save.documentUrl);
   if (!referrer || option.kind === "capture") return;
-  await setRule(n, referrer, { origin: option.kind !== "file", domains: DOMAINS[option.kind] });
+  await setRule(n, referrer, { origin: option.kind !== "file" });
 }
 
 // --- The browser's download -------------------------------------------------------------
