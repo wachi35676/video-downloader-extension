@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Full screen</title>
+<style>body{margin:40px;font:16px system-ui}#player{position:relative;width:640px;height:360px;background:#000}#player video{width:100%;height:100%}#bar{position:absolute;inset:auto 0 0;height:44px;background:rgb(0 0 0/.6);display:flex;gap:8px;align-items:center}#player:fullscreen{width:100%;height:100%}
+dialog{width:300px}</style>
+<div id="player"><video id="v" src="/media/a.mp4" autoplay muted loop></video><div id="bar"><button id="play">Play</button><button id="whole">Player full screen</button><button id="only">Video full screen</button><button id="page">Page full screen</button></div><dialog id="settings">Settings, opened in full screen</dialog></div>
+<script>
+  window.events = [];
+  for (const type of ["click", "dblclick", "pointerdown", "mousedown"]) document.addEventListener(type, (e) => events.push(`${type} ${e.target.id || e.target.localName}`), true);
+  const toggle = (el) => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen());
+  play.onclick = v.onclick = () => (v.paused ? v.play() : v.pause());
+  v.ondblclick = whole.onclick = () => toggle(player);
+  only.onclick = () => toggle(v);
+  page.onclick = () => toggle(document.documentElement);
+</script>

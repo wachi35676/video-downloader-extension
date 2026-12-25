@@ -3,11 +3,14 @@
 //
 //   save.js        clicks on a video's own button and in the popup, until each
 //                  has its file; everything about downloads hangs on it
+//   capture.js     loads a page once more with a recorder in it, when no other
+//                  way led to the video and the person has said yes
 //   fresh.js       a new build in the extension's folder, and pages that were
 //                  open before the extension was
 //   this file      what every tab loads: streams and media files, so that a
 //                  player that shows only a blob: address can be saved too
 
+import "./capture.js";
 import "./save.js";
 import "./fresh.js";
 import { isStreamType, isStreamUrl, sameStream } from "./seen.js"; // which stream is whose
@@ -235,97 +238,5 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   else if (m.type === "youtube-request") chrome.storage.session.get("ytRequests").then(({ ytRequests = {} }) => sendResponse(requestFor(ytRequests[m.tabId], m)));
   else return;
   return true;
-});
-// #endif
-
-// #if dev
-// --- Development bridge --------------------------------------------------
-// extension/ only; packaged builds drop it. Pages on localhost drive the
-// extension through chrome.runtime.sendMessage(<extension id>, { cmd, ... }),
-// so it can be tested in a real, logged-in profile:
-//   reload                              reload the extension
-//   popup { tabId, click? }             open the popup for a tab, report its list;
-//                                       click: { index, button, quality }
-//   state { limit?, logs?, tabId? }     queue, active jobs, latest downloads, notifications,
-//                                       progress, offscreen devLog() lines, a tab's streams
-//   stop { key }                        stop a live recording and save it
-//   remove-downloads { ids }            delete test downloads (file and entry)
-
-const devPopups = new Map(); // id -> resolve(result)
-const devProgress = {}; // job key -> latest stream-progress message
-const devLogs = []; // offscreen devLog() lines and stream failures, newest last
-
-chrome.runtime.onMessageExternal.addListener((m, sender, sendResponse) => {
-  (async () => {
-    switch (m.cmd) {
-      case "reload":
-        setTimeout(() => chrome.runtime.reload(), 100);
-        return { ok: true };
-      case "popup": {
-        const id = crypto.randomUUID();
-        const params = new URLSearchParams({ tabId: m.tabId, dev: id, click: JSON.stringify(m.click ?? null) });
-        const result = new Promise((resolve) => devPopups.set(id, resolve));
-        const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(`popup.html?${params}`), active: false });
-        const timeout = new Promise((resolve) => setTimeout(() => resolve({ error: "popup timeout" }), 60_000));
-        const out = await Promise.race([result, timeout]);
-        devPopups.delete(id);
-        chrome.tabs.remove(tab.id).catch(() => {});
-        return out;
-      }
-      case "state": {
-        const downloads = await chrome.downloads.search({ orderBy: ["-startTime"], limit: m.limit ?? 10 });
-        return {
-          ...(await chrome.storage.session.get(["queue", "active"])),
-          downloads: downloads.map((d) => ({ id: d.id, state: d.state, error: d.error, filename: d.filename, mime: d.mime, bytes: d.bytesReceived })),
-          notifications: await chrome.notifications.getAll(),
-          progress: devProgress,
-          logs: devLogs.slice(-(m.logs ?? 20)),
-          // A tab's recorded manifests and media files: [age in s, frame, host + path].
-          ...(m.tabId != null && {
-            streams: await Promise.all(
-              ["streams", "media"].map(async (key) =>
-                ((await chrome.storage.session.get(key))[key]?.[m.tabId] ?? []).map((s) => {
-                  const u = new URL(s.url);
-                  return [Math.round((Date.now() - s.time) / 1000), s.frameId, u.host + u.pathname.slice(0, 60)];
-                })
-              )
-            ),
-          }),
-        };
-      }
-      case "stop":
-        await chrome.runtime.sendMessage({ target: "offscreen", type: "stop", key: m.key }).catch(() => {});
-        return { ok: true };
-      case "refetch": {
-        // Fetch a tab's recorded streams whose URL contains m.match: status and start.
-        const { streams = {} } = await chrome.storage.session.get("streams");
-        const hits = (streams[m.tabId] ?? []).filter((s) => s.url.includes(m.match));
-        return Promise.all(
-          hits.map(async (s) => {
-            const res = await fetch(s.url, { credentials: "include" }).catch((e) => ({ status: String(e) }));
-            const text = res.text ? await res.text() : "";
-            return { age: Math.round((Date.now() - s.time) / 1000), status: res.status, start: text.slice(0, 160) };
-          })
-        );
-      }
-      case "remove-downloads":
-        for (const id of m.ids) {
-          await chrome.downloads.removeFile(id).catch(() => {});
-          await chrome.downloads.erase({ id });
-        }
-        return { ok: true };
-      default:
-        return { error: `unknown cmd ${m.cmd}` };
-    }
-  })().then(sendResponse, (e) => sendResponse({ error: String(e) }));
-  return true;
-});
-
-chrome.runtime.onMessage.addListener((m) => {
-  if (m.type === "stream-progress") devProgress[m.key] = { progress: m.progress, seconds: Math.round(m.seconds), bytes: m.bytes };
-  if (m.type === "dev-log") devLogs.push(m.text);
-  if (m.type === "stream-failed") devLogs.push(`failed: ${JSON.stringify(m.error)}`);
-  if (devLogs.length > 200) devLogs.splice(0, devLogs.length - 200);
-  if (m.type === "dev-popup") devPopups.get(m.id)?.(m.result);
 });
 // #endif

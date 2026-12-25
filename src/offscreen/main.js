@@ -12,7 +12,9 @@
 //   media     finished.js  picture and sound in plain files (remote.js)
 //   file      file.js      one plain file, as it is
 //   youtube   youtube.js   youtubei.js, like yt-dlp
+//   capture   capture.js   what the page's own player is given, recorded
 
+import { recordPage } from "./capture.js";
 import { fetchFile } from "./file.js";
 import { saveMedia, saveStream } from "./finished.js";
 import { answers, jobs, perform, revoke, send } from "./jobs.js";
@@ -23,7 +25,7 @@ import { youtubeLiveSource } from "./youtube-live.js";
 // #endif
 
 // #if dev
-// Development bridge (see background.js): devLog() lines reach the bridge.
+// What a test wants to hear from in here; it listens in the worker (test/e2e).
 globalThis.devLog = (...parts) => send({ type: "dev-log", text: parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ") });
 // #endif
 
@@ -56,6 +58,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // #endif
   if (message.type === "media") perform(message.key, message, (job) => saveMedia(job, message));
   if (message.type === "file") perform(message.key, message, (job) => fetchFile(job, message));
+  if (message.type === "capture") perform(message.key, message, (job) => recordPage(job, message));
   if (message.type === "stop") jobs.get(message.key)?.stop();
   if (message.type === "revoke") revoke(message.key);
   if (message.type === "jobs") sendResponse(answers());

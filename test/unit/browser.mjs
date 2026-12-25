@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import * as esbuild from "esbuild";
+import { cookiesFor } from "../../extension/address.js";
 
 const ID = "abcdefghijklmnopabcdefghijklmnop";
 const root = path.resolve(import.meta.dirname, "../..");
@@ -298,7 +299,6 @@ export class Browser {
         getURL: (p) => `chrome-extension://${ID}/${p}`,
         getManifest: () => copy(manifest),
         onMessage: event("message"),
-        onMessageExternal: event("external"),
         onStartup: event("startup"),
         onInstalled: event("installed"),
         ...calls("runtime", {
@@ -611,7 +611,7 @@ export class Browser {
       say({ type: "stream-done", files: [{ url: job.blob, suffix: "", ext: m.ext ?? ".mp4", size }], ...(silent && { silent }), ...(lesser && { lesser }) });
     };
     job.say = say;
-    const answers = (m.candidates ?? [m.url]).map((url) => this.#ask(url + (m.tag ?? ""), "offscreen", m.init.credentials === "include"));
+    const answers = (m.candidates ?? [m.url]).map((url) => this.#ask(url + (m.tag ?? ""), "offscreen", cookiesFor(url, m.page) === "include"));
     const bad = answers.find((a) => a.hangs || a.refuses || a.status >= 400 || a.type.startsWith("text/"));
     const [answer] = answers;
     if (answer.sticks)

@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Shadow roots, late and moved videos</title>
+<style>body{margin:24px;font:16px system-ui;display:grid;grid-template-columns:repeat(2,420px);gap:24px}body>div,iframe{width:420px;height:236px;border:0;background:#ddd}</style>
+<div id="open"></div><div id="closed"></div><div id="nested"></div><div id="veiled" style="position:relative"></div><div id="late"></div><div id="slotted"></div><iframe id="other"></iframe>
+<script>
+  const clip = (name) => Object.assign(document.createElement("video"), { src: `/media/${name}.mp4`, autoplay: true, muted: true, loop: true, style: "width:420px;height:236px;display:block" });
+  open_ = document.getElementById("open").attachShadow({ mode: "open" }); open_.append(clip("a"));
+  closed_ = document.getElementById("closed").attachShadow({ mode: "closed" }); closed_.append(clip("b"));
+  { // a component inside a component, both closed
+    const outer = nested.attachShadow({ mode: "closed" }), inner = document.createElement("x-player");
+    outer.append(inner); inner.attachShadow({ mode: "closed" }).append(clip("a"));
+  }
+  { // a component under a layer of the page's
+    const inner = document.createElement("div"); inner.attachShadow({ mode: "closed" }).append(clip("b"));
+    veiled.append(inner, Object.assign(document.createElement("a"), { href: "#clicked", style: "position:absolute;inset:0" }));
+  }
+  { // the video is the page's, its frame a component
+    const root = slotted.attachShadow({ mode: "closed" }); root.innerHTML = "<section style='width:420px;height:236px;overflow:hidden'><slot></slot></section>";
+    slotted.append(clip("a"));
+  }
+  window.addLate = () => { late.append(clip("b")); };
+  // A page's video goes on in a frame of its own.
+  window.move = () => { const v = document.querySelector("#late video"); other.contentDocument.body.style.margin = 0; other.contentDocument.body.append(v); v.play(); };
+</script>

@@ -1,0 +1,30 @@
+{
+ "gql_data": {
+  "shortcode_media": {
+   "__typename": "GraphVideo",
+   "id": "4059254164843177006",
+   "shortcode": "DhVXif0gKQu",
+   "is_video": true,
+   "dimensions": {
+    "height": 1920,
+    "width": 1080
+   },
+   "video_duration": 19.37,
+   "edge_media_to_caption": {
+    "edges": [
+     {
+      "node": {
+       "text": "Reindeer are the only species of deer in which both males and females have antlers, with males typically shedding theirs in November 🦌\n\n#EuropeFromAbove is now streaming on @DisneyPlus."
+      }
+     }
+    ]
+   },
+   "product_type": "clips",
+   "owner": {
+    "id": "787132",
+    "username": "natgeo"
+   },
+   "video_url": "https://scontent.cdninstagram.com/o1/v/t2/f2/m86/AQNbXM7R6OIShSEwLs5oWNY41vL6mUHrxDVSpnJHJMA0OT12iZurokF9tNarXxKk0hzejTq3B84hx9ZEmdrj24DpQ-49vFZH2CJT_YU.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5JTlNUQUdSQU0uQ0xJUFMuQzIuNzIwLmRhc2hfYmFzZWxpbmVfMV92MSIsInhwdl9hc3NldF9pZCI6MTExODM0MTE2MTI4NzUxOCwiYXNzZXRfYWdlX2RheXMiOjAsInZpX3VzZWNhc2VfaWQiOjEwMDk5LCJkdXJhdGlvbl9zIjoxOSwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&oe=6B30174A"
+  }
+ }
+}

@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Never gives a piece twice</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script type="module">
+// Begins in the worst quality, and does not load again what it has loaded once.
+import { play, ways } from "/capture/player.js";
+const given = new Set();
+const once = (film, piece) => {
+  const what = piece.replace(/^(init-)?v\d/, "$1v");
+  if (!piece.startsWith("init") && given.has(what)) return new Promise(() => {});
+  given.add(what);
+  return ways.once(film, piece);
+};
+play(document.querySelector("video"), { film: "film", way: once, quality: (count) => (count < 3 ? 2 : 0) });
+</script>
