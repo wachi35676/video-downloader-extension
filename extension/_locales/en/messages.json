@@ -134,6 +134,33 @@
       }
     }
   },
+  "yt_errBotCheck": {
+    "message": "YouTube wants to check that you are not a bot. Reload this page, do what it asks, then try again"
+  },
+  "yt_errPrivate": {
+    "message": "This video is private"
+  },
+  "yt_errAge": {
+    "message": "YouTube shows this video only to signed-in adults"
+  },
+  "yt_errMembers": {
+    "message": "This video is only for members of the channel"
+  },
+  "yt_errPaid": {
+    "message": "This video has to be paid for (Premium, rental or purchase)"
+  },
+  "yt_errSignIn": {
+    "message": "YouTube shows this video only to people who are signed in"
+  },
+  "yt_errCountry": {
+    "message": "This video isn't available in your country"
+  },
+  "yt_errNotStarted": {
+    "message": "This live stream or premiere hasn't started yet"
+  },
+  "yt_errNoToken": {
+    "message": "YouTube hasn't cleared this video for download yet. Let it play for a few seconds, then try again"
+  },
   "yt_errNoLiveManifest": {
     "message": "The live stream has no manifest"
   },
