@@ -54,11 +54,33 @@ function patient(port) {
 
 const ask = (message) => chrome.runtime.sendMessage(message);
 
+/**
+ * A job of kind "capture", for perform() in jobs.js. What the button has to
+ * know besides the progress is in job.state: { recording, waiting, path }.
+ */
+export async function recordPage(job, message) {
+  let done = 0;
+  job.progress = () => done;
+  job.state = { recording: true };
+  const file = await capture(message, {
+    signal: job.net.signal,
+    newFile: () => job.newFile(),
+    onProgress({ progress, waiting = false, path }) {
+      done = progress;
+      Object.assign(job.state, { waiting }, path && { path });
+    },
+    // #if dev
+    log: (...parts) => globalThis.devLog("capture", ...parts),
+    // #endif
+  });
+  return { blob: new Blob([file], { type: "video/mp4" }), ext: ".mp4" };
+}
+
 /** Has the page loaded again, and waits for the recorder in it. */
 async function loadAgain({ tabId, frameId, url }, anyCodec) {
   const key = `${tabId} ${frameId}`;
   const { promise, resolve, reject } = Promise.withResolvers();
-  const late = setTimeout(() => reject(new UserError("errNotBack")), BACK);
+  const late = setTimeout(() => reject(new UserError("rec_notBack")), BACK);
   expected.set(key, resolve);
   try {
     const { error } = (await ask({ type: "capture-load", tabId, frameId, url, anyCodec })) ?? {};
@@ -109,6 +131,8 @@ export async function capture(job, tools) {
   }
 }
 
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
 /** Listens to one recorder until the film is whole; gives the video back in any case. */
 function follow(port, { look, quick }, store, { signal, onProgress, log = () => {} }) {
   const { promise, resolve, reject } = Promise.withResolvers();
@@ -118,7 +142,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
   const sources = new Set(); // MediaSources that are the wanted video
   let duration = look.duration;
   let rounds = 0;
-  let limit = setTimeout(() => reject(new UserError("errNotStarted")), START);
+  let limit = setTimeout(() => reject(new UserError("rec_notStarted")), START);
   const until = (ms, key) => {
     clearTimeout(limit);
     limit = ms && setTimeout(() => reject(new UserError(key)), ms);
@@ -161,9 +185,9 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
         throw new NoSuchCodec();
       case "other":
         log("another video", m.likeness);
-        return until(OTHER, "errOtherVideo");
+        return until(OTHER, "rec_otherVideo");
       case "unsure":
-        throw new UserError("errOtherVideo");
+        throw new UserError("rec_otherVideo");
       case "found":
         log("found", m);
         sources.add(m.source);
@@ -177,7 +201,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
       case "progress":
         return onProgress({ progress: m.covered * 0.97 });
       case "stuck":
-        throw new UserError("errStuck", Math.round(m.at));
+        throw new UserError("rec_stuck", clock(m.at));
       case "covered":
         return covered();
       default:
@@ -199,11 +223,11 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
       log("again", again);
       return port.tell({ type: "again", ranges: again });
     }
-    if (holes.length) throw new UserError("errHoles");
+    if (holes.length) throw new UserError("rec_holes");
     resolve({ film, tracks }); // whole, but not in one quality
   }
 
-  port.listen(hear, () => reject(new UserError("errLeft")));
+  port.listen(hear, () => reject(new UserError("rec_left")));
   port.tell({ type: "go", look, quick });
   return promise.finally(() => {
     clearTimeout(limit);

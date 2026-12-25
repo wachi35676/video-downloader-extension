@@ -4,6 +4,10 @@
 
 import { pictureOf } from "./likeness.js";
 
+// Never here: these have scripts of their own, show their videos in feeds that
+// look different after every loading, and take unusual visits for robots.
+const NOT_HERE = /(^|\.)(youtube(-nocookie)?|youtu|x|twitter|instagram|facebook|fb|threads|tiktok|reddit)\.(com|be|watch|net)$/;
+
 const lengths = new WeakMap(); // video -> how long it was when somebody last asked
 
 /** Many players give a live stream a length, too: it grows, and its beginning is thrown away. */
@@ -16,9 +20,10 @@ function isLive(video) {
 
 /**
  * The instant answer: null when the last resort could save this video, else why not:
- * "file" (it has an address of its own), "camera", "protected", "live" or "empty" (nothing loaded yet).
+ * "site", "file" (it has an address of its own), "camera", "protected", "live" or "empty" (nothing loaded yet).
  */
 export function whyNot(video) {
+  if (NOT_HERE.test(location.hostname) || !/^https?:$/.test(location.protocol)) return "site";
   if (video.mediaKeys) return "protected";
   if (video.srcObject instanceof MediaStream) return "camera";
   const address = video.currentSrc || video.src;

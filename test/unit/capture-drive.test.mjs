@@ -132,13 +132,37 @@ const recorder = {
 };
 
 const { drive } = await import("../../src/page/capture/drive.js");
-const { lookAt } = await import("../../src/page/capture/look.js");
+const { lookAt, whyNot } = await import("../../src/page/capture/look.js");
 
 globalThis.MediaStream = class {};
+globalThis.location = new URL("https://example.com/watch");
 const seen = (film, { time = 11.3, duration = 60, y = 0 } = {}) => {
   const video = { film, duration, currentTime: time, videoWidth: 640, readyState: 4, currentSrc: "blob:x", src: "blob:x", seekable: { length: 0 }, getBoundingClientRect: () => ({ x: 0, y, width: 640, height: 360 }) };
   return lookAt(video);
 };
+
+test("what can be recorded, and what cannot", () => {
+  const video = { duration: 60, src: "blob:x", currentSrc: "blob:x", seekable: { length: 1, start: () => 0 } };
+  const at = (address, more) => {
+    globalThis.location = new URL(address);
+    const why = whyNot({ ...video, ...more });
+    globalThis.location = new URL("https://example.com/watch");
+    return why;
+  };
+  assert.equal(at("https://example.com/"), null);
+  assert.equal(at("https://www.netflix.com/"), null, "but for its protection");
+  for (const address of ["https://www.youtube.com/watch", "https://m.youtube.com/", "https://www.youtube-nocookie.com/embed/x", "https://x.com/", "https://mobile.twitter.com/", "https://www.instagram.com/", "https://www.facebook.com/", "https://fb.watch/", "https://www.tiktok.com/", "https://old.reddit.com/", "about:srcdoc"]) assert.equal(at(address), "site", address);
+  assert.equal(at("https://example.com/", { mediaKeys: {} }), "protected");
+  assert.equal(at("https://example.com/", { srcObject: new MediaStream() }), "camera");
+  assert.equal(at("https://example.com/", { src: "https://example.com/a.mp4", currentSrc: "https://example.com/a.mp4" }), "file");
+  assert.equal(at("https://example.com/", { duration: Infinity }), "live");
+  assert.equal(at("https://example.com/", { seekable: { length: 1, start: () => 30 } }), "live", "its beginning is gone");
+  assert.equal(at("https://example.com/", { duration: NaN }), "empty");
+  const growing = { ...video };
+  assert.equal(whyNot(growing), null);
+  growing.duration = 66;
+  assert.equal(whyNot(growing), "live", "it has grown since the last question");
+});
 
 async function run(players, look, { quick = true, until = "covered", ms = 60_000, during = () => {} } = {}) {
   videos = players;

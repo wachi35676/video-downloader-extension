@@ -33,7 +33,7 @@ const PAGES = {
   webm: { film: "webm", play: true, codecs: ["vp9", "opus"] },
   protected: { offer: false },
   "turns-protected": { error: /DRM|protect/i },
-  changes: { error: /another video|other video|errOtherVideo/i },
+  changes: { error: /rec_otherVideo/ },
   // Only when asked for by name:
   long: { film: "long", timeout: 900_000, only: true },
   shaka: { film: "film", mixed: true, only: true }, // see test/bench/capture.mjs for where these two come from
