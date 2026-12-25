@@ -1,10 +1,7 @@
-// Instagram (reels, posts, stories) and Threads
+// Instagram (feed, reels, posts, stories, embeds) and Threads.
+// How it finds the clicked video: ../instagram/resolve.js
 
+import { resolve } from "../instagram/resolve.js";
 import { site } from "../site.js";
 
-site({
-  name: "instagram",
-  resolve() {
-    return null; // not written yet: the worker falls back to what the tab loaded
-  },
-});
+site({ name: "instagram", resolve });

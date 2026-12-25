@@ -8,12 +8,18 @@
 //   /page-instead/<file>    answers 200 with an HTML page
 //   /broken/<file>          sends half of the file, then cuts the connection
 //   /npm/<path>             files from node_modules (hls.js, dashjs)
+//   /delay/<ms>/<file> …    more servers that behave badly, and streams of every
+//                           kind in /media/streams: see streams.mjs
+//   /cookie/<file> …        servers of plain files that make trouble: see files.mjs
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { fileAreas } from "./files.mjs";
+import { areas as streamAreas, makeStreams } from "./streams.mjs";
 
+const areas = { ...streamAreas, ...fileAreas };
 const here = import.meta.dirname;
 const root = path.resolve(here, "../..");
 export const MEDIA = path.join(root, ".test", "media");
@@ -40,13 +46,13 @@ export function makeMedia() {
   fs.writeFileSync(path.join(MEDIA, "done"), "");
 }
 
-function send(req, res, file, { slow = 0, cut = false } = {}) {
+function send(req, res, file, { slow = 0, cut = false, ranges = true } = {}) {
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return res.writeHead(404).end("not found");
   const size = fs.statSync(file).size;
   const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
   const from = range?.[1] ? Number(range[1]) : 0;
   const to = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-  res.writeHead(range ? 206 : 200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "content-length": to - from + 1, "accept-ranges": "bytes", "access-control-allow-origin": "*", "cache-control": "no-store", ...(range && { "content-range": `bytes ${from}-${to}/${size}` }) });
+  res.writeHead(range ? 206 : 200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "content-length": to - from + 1, ...(ranges && { "accept-ranges": "bytes" }), "access-control-allow-origin": "*", "cache-control": "no-store", ...(range && { "content-range": `bytes ${from}-${to}/${size}` }) });
   if (req.method === "HEAD") return res.end();
   if (!slow && !cut) return fs.createReadStream(file, { start: from, end: to }).pipe(res);
   const data = fs.readFileSync(file).subarray(from, to + 1);
@@ -61,9 +67,13 @@ function send(req, res, file, { slow = 0, cut = false } = {}) {
   step();
 }
 
-/** Starts the site; resolves to { url, close, hits }. Pages from a second port are another origin. */
-export async function serve(port = 0) {
+/**
+ * Starts the site; resolves to { url, close, hits }. Pages from a second port are
+ * another origin. `streams`: also make /media/streams, which takes a minute once.
+ */
+export async function serve(port = 0, { streams = false } = {}) {
   makeMedia();
+  if (streams) makeStreams(MEDIA);
   const hits = [];
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url, "http://x");
@@ -75,6 +85,7 @@ export async function serve(port = 0) {
     if (area === "npm") return send(req, res, path.join(root, "node_modules", name));
     const file = path.join(MEDIA, name);
     if (area === "media") return send(req, res, file);
+    if (Object.hasOwn(areas, area)) return areas[area](req, res, rest, { media: MEDIA, send });
     if (area === "slow") return send(req, res, file, { slow: 1 });
     if (area === "broken") return send(req, res, file, { cut: true });
     if (area === "page-instead") return res.writeHead(200, { "content-type": TYPES[".html"] }).end("<h1>Please sign in</h1>");
@@ -86,4 +97,4 @@ export async function serve(port = 0) {
   return { url: `http://127.0.0.1:${server.address().port}`, hits, close: () => new Promise((r) => (server.closeAllConnections(), server.close(r))) };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.join(here, "server.mjs")) console.log((await serve(Number(process.argv[2]) || 8099)).url);
+if (process.argv[1] && path.resolve(process.argv[1]) === path.join(here, "server.mjs")) console.log((await serve(Number(process.argv[2]) || 8099, { streams: true })).url);

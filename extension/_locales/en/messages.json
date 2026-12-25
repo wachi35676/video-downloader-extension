@@ -15,9 +15,17 @@
     "message": "Video Downloader (recording)",
     "description": "Toolbar button tooltip while a live stream records"
   },
-  "notifyRefused": {
-    "message": "Couldn't get the video (the server refused)",
-    "description": "Notification"
+  "notifyFailed": {
+    "message": "Couldn't save “$p1$”: $p2$",
+    "description": "Notification, when the video's button is no longer there to say it. $1: title, $2: reason",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
   },
   "notifyRecording": {
     "message": "Recording the live stream. Stop and save it from the extension's button",
@@ -40,6 +48,45 @@
         "content": "$1"
       }
     }
+  },
+  "errRefused": {
+    "message": "The site refused the download"
+  },
+  "errGone": {
+    "message": "The video is no longer there"
+  },
+  "errPartMissing": {
+    "message": "A part of the video is missing on the server (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errServer": {
+    "message": "The site has a problem right now (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errStalled": {
+    "message": "The site stopped sending the video"
+  },
+  "errNetwork": {
+    "message": "The connection to the site broke off"
+  },
+  "errDisk": {
+    "message": "There isn't enough space on the disk"
+  },
+  "errNoSound": {
+    "message": "The sound is missing"
+  },
+  "errNotVideo": {
+    "message": "The site sent something other than a video"
   },
   "errEncrypted": {
     "message": "Can't get it because of encryption/DRM: $p1$",
@@ -73,6 +120,29 @@
   },
   "errDrm": {
     "message": "DRM-protected streams are not supported"
+  },
+  "errOffline": {
+    "message": "No internet connection",
+    "description": "Why a video could not be saved (this and the err… messages below)"
+  },
+  "errNotWritten": {
+    "message": "The file couldn't be written to the disk"
+  },
+  "errBlocked": {
+    "message": "The browser blocked the file"
+  },
+  "errNotFound": {
+    "message": "The video file wasn't found"
+  },
+  "errOther": {
+    "message": "Something went wrong"
+  },
+  "noteAsking": {
+    "message": "The browser asks if you want to keep it",
+    "description": "On-video button, while the browser asks about a file it finds unsafe. At most 40 characters"
+  },
+  "noteWhere": {
+    "message": "The browser asks where to save it"
   },
   "errMpdNoTracks": {
     "message": "The MPD has no playable tracks"
@@ -134,6 +204,33 @@
       }
     }
   },
+  "yt_errBotCheck": {
+    "message": "YouTube wants to check that you are not a bot. Reload this page, do what it asks, then try again"
+  },
+  "yt_errPrivate": {
+    "message": "This video is private"
+  },
+  "yt_errAge": {
+    "message": "YouTube shows this video only to signed-in adults"
+  },
+  "yt_errMembers": {
+    "message": "This video is only for members of the channel"
+  },
+  "yt_errPaid": {
+    "message": "This video has to be paid for (Premium, rental or purchase)"
+  },
+  "yt_errSignIn": {
+    "message": "YouTube shows this video only to people who are signed in"
+  },
+  "yt_errCountry": {
+    "message": "This video isn't available in your country"
+  },
+  "yt_errNotStarted": {
+    "message": "This live stream or premiere hasn't started yet"
+  },
+  "yt_errNoToken": {
+    "message": "YouTube hasn't cleared this video for download yet. Let it play for a few seconds, then try again"
+  },
   "yt_errNoLiveManifest": {
     "message": "The live stream has no manifest"
   },
@@ -179,6 +276,128 @@
   },
   "btnDownload": {
     "message": "Download"
+  },
+  "buttonDownload": {
+    "message": "Download",
+    "description": "On-video button, at rest. Short: it sits on the video"
+  },
+  "buttonDownloadThis": {
+    "message": "Download this video",
+    "description": "On-video button, at rest, for screen readers"
+  },
+  "buttonPreparing": {
+    "message": "Preparing",
+    "description": "On-video button, right after the click"
+  },
+  "buttonDownloading": {
+    "message": "Downloading",
+    "description": "On-video button, while the video is being saved and no percentage is known"
+  },
+  "buttonDownloaded": {
+    "message": "Downloaded",
+    "description": "On-video button, the video is saved"
+  },
+  "buttonDownloadAgain": {
+    "message": "Download again",
+    "description": "On-video button, for screen readers: what a click does once the video is saved"
+  },
+  "buttonTryAgain": {
+    "message": "Try again",
+    "description": "On-video button, second line under the reason of a failure: what a click does"
+  },
+  "buttonFailed": {
+    "message": "Couldn't download this video",
+    "description": "On-video button, a failure without a better reason"
+  },
+  "buttonNotFound": {
+    "message": "Couldn't find the video file",
+    "description": "On-video button, a failure"
+  },
+  "buttonPlayFirst": {
+    "message": "Play the video, then try again",
+    "description": "On-video button, second line under buttonNotFound"
+  },
+  "buttonProtected": {
+    "message": "This video is protected",
+    "description": "On-video button, the video has DRM"
+  },
+  "buttonCannot": {
+    "message": "It can't be downloaded",
+    "description": "On-video button, second line under buttonProtected"
+  },
+  "buttonOffline": {
+    "message": "No internet connection",
+    "description": "On-video button, a failure"
+  },
+  "buttonRefused": {
+    "message": "The site refused the download",
+    "description": "On-video button, a failure (HTTP 403 and the like)"
+  },
+  "buttonSilent": {
+    "message": "The site isn't responding",
+    "description": "On-video button, a failure (timeouts, HTTP 5xx)"
+  },
+  "buttonNoSpace": {
+    "message": "Not enough disk space",
+    "description": "On-video button, a failure"
+  },
+  "buttonNotWritten": {
+    "message": "Couldn't write the file to disk",
+    "description": "On-video button, a failure"
+  },
+  "buttonNoSound": {
+    "message": "Without sound",
+    "description": "On-video button, second line under buttonDownloaded: the file has no sound although the video has"
+  },
+  "buttonPaused": {
+    "message": "Paused",
+    "description": "On-video button: the person paused the download in the browser's own list"
+  },
+  "buttonRecording": {
+    "message": "Recording $PART$",
+    "description": "On-video button: the page plays the video through and it is recorded meanwhile; the number is how much of it",
+    "placeholders": {
+      "part": {
+        "content": "$1",
+        "example": "42%"
+      }
+    }
+  },
+  "buttonLetPlay": {
+    "message": "Let the video play",
+    "description": "On-video button, second line under buttonRecording: what the person has to do"
+  },
+  "buttonWaiting": {
+    "message": "Waiting for the video",
+    "description": "On-video button: a recording begins as soon as the video plays"
+  },
+  "buttonPressPlay": {
+    "message": "Press play to record it",
+    "description": "On-video button, second line under buttonWaiting"
+  },
+  "buttonRecord": {
+    "message": "Reload the page and record it",
+    "description": "On-video button, second line under the reason of a failure: what a click does. There is no file to download, but the video can be recorded while it plays; for that the page is loaded again"
+  },
+  "buttonGone": {
+    "message": "The site no longer has this video",
+    "description": "On-video button, a failure (HTTP 404 or 410)"
+  },
+  "buttonBlocked": {
+    "message": "The browser blocked the file",
+    "description": "On-video button, a failure (security check, virus scan)"
+  },
+  "buttonSilence": {
+    "message": "The extension didn't answer",
+    "description": "On-video button, a failure: its own background process does not react"
+  },
+  "buttonUpdated": {
+    "message": "The extension was updated",
+    "description": "On-video button, for screen readers, before buttonReload"
+  },
+  "buttonReload": {
+    "message": "Reload to download",
+    "description": "On-video button on a page that was open during an update of the extension: a click reloads the page"
   },
   "qualityTip": {
     "message": "Quality",
@@ -243,5 +462,48 @@
   },
   "btnStopSave": {
     "message": "Stop and save"
+  },
+  "seenProtected": {
+    "message": "This video is protected",
+    "description": "Button on a video, after a click: why it can't be saved (this and the seen… messages below)"
+  },
+  "seenUnsure": {
+    "message": "Can't tell which video this is. Reload the page, play only this one, then try again"
+  },
+  "seenNotStarted": {
+    "message": "Play the video first, then try again"
+  },
+  "seenPieces": {
+    "message": "This player loads its video in pieces that can't be put together"
+  },
+  "seenCamera": {
+    "message": "This is a camera or a call, not a video"
+  },
+  "seenNothing": {
+    "message": "No video found here. Start playback, then try again"
+  },
+  "rec_notBack": {
+    "message": "The page did not load again"
+  },
+  "rec_notStarted": {
+    "message": "The video did not start"
+  },
+  "rec_otherVideo": {
+    "message": "After reloading, this video was not on the page. Open the video's own page and try there."
+  },
+  "rec_left": {
+    "message": "The page was closed or left while recording"
+  },
+  "rec_stuck": {
+    "message": "The video stopped loading at $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "1:23"
+      }
+    }
+  },
+  "rec_holes": {
+    "message": "Parts of the video did not load"
   }
 }

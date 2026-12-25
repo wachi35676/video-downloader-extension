@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>r/standin</title>
+<!-- What open-source tools for Reddit say about its page (test/fixtures/reddit/README.md), not a copy of it. -->
+<style>body{margin:0;font:16px system-ui;width:760px}shreddit-post{display:block;padding:20px 40px;height:640px}shreddit-player{display:block;width:640px;height:480px;background:#000}</style>
+<script src="/npm/hls.js/dist/hls.min.js"></script>
+<script>
+  const SIGNED = Math.floor(Date.now() / 1000) + 4 * 3600;
+  const packaged = (id, sizes) => JSON.stringify({ playbackMp4s: { duration: 8, permutations: sizes.map(([name, width, height]) => ({ source: { url: `https://packaged-media.redd.it/${id}/pb/${name}.mp4?m=DASHPlaylist.mpd&v=1&e=${SIGNED}&s=0`, dimensions: { width, height } } })) } });
+  customElements.define("shreddit-player", class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = `<shreddit-media-ui><video muted loop playsinline style="width:100%;height:100%;object-fit:contain"></video></shreddit-media-ui>`;
+      const video = root.querySelector("video");
+      const src = this.getAttribute("src");
+      const play = () => video.play().catch(() => {});
+      const list = this.dataset.files && JSON.parse(this.dataset.files);
+      if (list) {
+        // The list comes after the player; what plays is neither the biggest nor H.264.
+        setTimeout(() => {
+          this.setAttribute("packaged-media-json", packaged(this.dataset.id, list));
+          video.src = JSON.parse(this.getAttribute("packaged-media-json")).playbackMp4s.permutations[1].source.url;
+          play();
+        }, 700);
+      } else if (/\.m3u8/.test(src)) {
+        const hls = new Hls();
+        hls.loadSource(src);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, play);
+      } else {
+        video.src = src;
+        play();
+      }
+    }
+  });
+</script>
+<shreddit-feed>
+  <shreddit-post id="t3_one" author="first_author" post-title="The first: &quot;whole files&quot; | in several sizes" post-type="video" content-href="https://v.redd.it/one">
+    <h2>The first</h2>
+    <shreddit-player post-id="t3_one" src="https://v.redd.it/one/HLSPlaylist.m3u8?a=1%2C2&f=sd&v=1" data-id="one"
+      data-files='[["m2-res_360p",640,360],["m2-vp9-res_480p",854,480],["m2-res_480p",854,480],["m2-vp9-res_720p",1280,720],["m2-res_720p",1280,720]]'></shreddit-player>
+  </shreddit-post>
+  <shreddit-post id="t3_two" author="second_author" post-title="The second: playlist only" post-type="video" content-href="https://v.redd.it/two">
+    <h2>The second</h2>
+    <shreddit-player post-id="t3_two" src="https://v.redd.it/two/HLSPlaylist.m3u8?a=1%2C2&f=sd&v=1"></shreddit-player>
+  </shreddit-post>
+  <shreddit-post id="t3_three" author="third_author" post-title="The third: a GIF" post-type="gif" content-href="https://i.redd.it/three.gif">
+    <h2>The third</h2>
+    <shreddit-player post-id="t3_three" gif src="https://preview.redd.it/three.gif?width=640&format=mp4&s=0"></shreddit-player>
+  </shreddit-post>
+  <shreddit-post id="t3_four" author="fourth_author" post-title="The fourth: files that are gone" post-type="video" content-href="https://v.redd.it/four">
+    <h2>The fourth</h2>
+    <shreddit-player post-id="t3_four" src="https://v.redd.it/four/HLSPlaylist.m3u8?a=1%2C2&f=sd&v=1" data-id="four" data-files='[["gone_720p",1280,720],["m2-res_480p",854,480]]'></shreddit-player>
+  </shreddit-post>
+</shreddit-feed>

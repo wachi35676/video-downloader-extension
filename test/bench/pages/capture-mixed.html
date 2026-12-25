@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Several qualities, whatever happens</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const video = document.querySelector("video");
+// This site never gives its first pieces in anything but the poorest quality.
+play(video, { film: "film", way: ways.once, quality: (count, n) => (n < 3 ? 2 : 0) });
+</script>
