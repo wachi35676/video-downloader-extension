@@ -11,7 +11,7 @@
 //
 // and lets the facts decide (match.js). When they do not, there is no answer.
 
-import { isWeb, mayAsk } from "./address.js";
+import { fetchFor, isWeb, mayAsk } from "./address.js";
 import { askPlayers, dropParts, findInside, joinParts, keepPart, measure, openBlob, readPart, readTexts, run } from "./in-page.js";
 import { look, LookError } from "./look.js";
 import { bare, formatOf, isManifest, isStreamType, isStreamUrl, namedSound, names, parseManifest, sameStream } from "./manifests.js";
@@ -151,6 +151,22 @@ export async function unclaimed(tabId, { frameId, documentId, url, cache }, clai
   return wholeFilms(parsed).filter((m) => !m.unknown && !partOf(m));
 }
 
+// The same as readTexts() in the page, by the extension itself, which may ask
+// where the page may not. These addresses are the page's word, and what happens
+// next depends on the answer: so it is asked for as a video is (address.js),
+// with the person's cookies only on the page's own site.
+async function readHere(urls, documentUrl) {
+  const get = async (url) => {
+    try {
+      const res = await fetchFor(documentUrl, url, { cache: "force-cache", signal: AbortSignal.timeout(6000) });
+      return res.ok ? (await res.text()).slice(0, 16_000_000) : null;
+    } catch (e) {
+      return e.name === "TimeoutError" ? "" : null;
+    }
+  };
+  return Promise.all(urls.map(get));
+}
+
 /**
  * Reads manifests ({ url, first, time, … }, or with their `text`) and what
  * their variants say: the length, the encryption and the pieces of a master are
@@ -168,9 +184,8 @@ async function readAll(frame, entries, requests = []) {
     // The page's service worker may be the only one who knows them.
     const inside = missing.filter((url) => entries.some((e) => e.url === url && e.inside));
     if (inside.length) keep(inside, await run(frame, readTexts, [inside, { mark: "" }], { world: "MAIN" }));
-    // The worker may ask where the page may not, so it is told no by the same rule.
-    missing = missing.filter((url) => !cache.has(url) && mayAsk(url, frame.url));
-    if (missing.length) keep(missing, await readTexts(missing));
+    missing = missing.filter((url) => !cache.has(url));
+    if (missing.length) keep(missing, await readHere(missing, frame.url));
   };
   const parse = (url) => parseManifest(url, isManifest(cache.get(url) ?? "") ? cache.get(url) : null);
 

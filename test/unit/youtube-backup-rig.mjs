@@ -1,7 +1,7 @@
-// The second way for YouTube in Node, without a browser: YouTube's media
-// server is the strict stand-in (test/fixtures/youtube-backup), and so are the
-// page and the messages to the worker. The rest is the real thing, down to the
-// file that comes out.
+// Saves by the player's own requests in Node, without a browser. YouTube's
+// media server is the strict stand-in (test/fixtures/youtube-backup), and so
+// are the page and the messages to the worker. The rest is the real thing,
+// down to the file that comes out.
 
 import { execFileSync } from "node:child_process";
 import { resolveObjectURL } from "node:buffer";

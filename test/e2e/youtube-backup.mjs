@@ -1,5 +1,6 @@
-// YouTube's second way, end to end in Edge, against stand-ins on this machine
-// (test/fixtures/youtube-backup). Nothing here reaches the real site.
+// YouTube by the requests of the page's own player, end to end in Edge, against
+// stand-ins on this machine (test/fixtures/youtube-backup). Nothing here
+// reaches the real site.
 //
 //   node test/e2e/youtube-backup.mjs             all checks
 //   node test/e2e/youtube-backup.mjs embed feed  only those whose name has one of these words

@@ -1,5 +1,5 @@
 // What does the toolbar popup ask for when it lists the videos of a hostile
-// page? The addresses of the pictures and files in it are the page's.
+// page? The addresses of the pictures, files and playlists in it are the page's.
 //
 //   node test/security/edge-popup.mjs [folder of the extension, default: extension]
 //
@@ -24,11 +24,13 @@ const server = await new Promise((done) => {
     if (pathname === "/sign-in") return res.writeHead(200, { "content-type": "text/html", "set-cookie": "session=secret; SameSite=Strict; Path=/" }).end("signed in");
     if (/picture/.test(pathname)) return res.writeHead(200, { "content-type": "image/gif" }).end(DOT);
     if (/\.mp4$/.test(pathname)) return res.writeHead(404).end();
+    if (/\.m3u8$/.test(pathname)) return res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n");
     const other = `http://127.0.0.1:${port}`;
     res.writeHead(200, { "content-type": "text/html" }).end(`<!DOCTYPE html><title>Clips</title><body>
       <video width="320" height="180" poster="${other}/other/picture" src="/a.mp4"></video>
       <video width="320" height="180" poster="/own/picture" src="/b.mp4"></video>
-      <video width="320" height="180" src="${other}/other/film.mp4"></video>`);
+      <video width="320" height="180" src="${other}/other/film.mp4"></video>
+      <video width="320" height="180" data-src="${other}/other/list.m3u8"></video>`);
   });
   s.listen(0, "127.0.0.1", () => done(s));
 });

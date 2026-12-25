@@ -1,6 +1,6 @@
-// Which files to ask for, out of the list that the page's player has. The
-// choice is the same as the first way's: this only puts the player's own words
-// into those of youtube-formats.js, which are youtubei.js's.
+// Which files to ask for, out of the list that the page's player has.
+// youtube-formats.js chooses, as for a reply of our own: this only puts the
+// player's own words into those it knows, which are youtubei.js's.
 
 import { fields } from "../../../extension/youtube-token.js";
 import { allProtected, chooseFormats, isH264 } from "../youtube-formats.js";

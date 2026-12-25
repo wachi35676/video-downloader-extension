@@ -15,6 +15,10 @@ const start = now();
 Date.now = () => start + (now() - start) * PACE;
 globalThis.window = { setTimeout: (f, ms) => setTimeout(f, ms / PACE) };
 const life = (ms) => new Promise((r) => setTimeout(r, ms / PACE));
+globalThis.MessageChannel = class {
+  port2 = {}; // Node's own would keep the test from ending
+  port1 = { postMessage: () => setImmediate(() => this.port2.onmessage()) };
+};
 
 const listeners = [];
 globalThis.addEventListener = (type, f, options) => {

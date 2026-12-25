@@ -102,25 +102,26 @@ async function run(name, extension) {
     console.log("window:", await ask(opener, async (url) => { const w = await chrome.windows.create({ incognito: true, state: "minimized", url }); return w ? `${w.state}, incognito ${w.incognito}` : "made, not shown to this worker"; }, `${base}/enter?who=private`));
     await wait(5000);
 
-    // The worker that sees the InPrivate tab has the page's script send it a click.
-    for (const [kind, name] of [["file", "clip.mp4"], ["stream", "list.m3u8"]]) {
-    const url = `${base}/${name}`;
-    let sent = "nobody sees the InPrivate tab";
-    for (const w of workers()) {
-      const answer = await ask(w, async ([url, kind]) => {
-        const [tab] = (await chrome.tabs.query({})).filter((tab) => tab.incognito);
-        if (!tab) return null;
-        const video = { src: url, sources: [], poster: null, title: `secret ${kind}`, pageTitle: "secret page", duration: 2, live: false, width: 320, height: 180, index: 0, count: 1, frameUrl: tab.url };
-        const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [video, url, kind], func: (video, url, kind) => chrome.runtime.sendMessage({ type: "save", id: crypto.randomUUID(), video, source: { id: kind, title: `secret ${kind}`, options: [{ kind, url }] } }) });
-        return `sent by the script in that tab, the worker is ${chrome.extension.inIncognitoContext ? "an InPrivate one" : "the one of the normal windows"}, it says ${JSON.stringify(result)}`;
-      }, [url, kind]);
-      if (answer) sent = answer;
-    }
-    console.log(`click on the ${kind}:`, sent);
-    await wait(12_000);
-    const mine = asked.filter((a) => (kind === "file" ? a.path === "/clip.mp4" : /list|part/.test(a.path)));
-    console.log(`asked for the ${kind} with:`, JSON.stringify([...new Set(mine.map((a) => `${a.path} ${a.cookie || "no cookie"}`))]));
-    }
+    /** The worker that sees such a tab has the page's script send it a click. */
+    const click = async (kind, file, inPrivate) => {
+      const name = `${inPrivate ? "secret" : "normal"} ${kind}`;
+      const url = `${base}/${file}`;
+      asked.length = 0;
+      let sent = "nobody sees such a tab";
+      for (const w of workers()) {
+        const answer = await ask(w, async ([url, kind, name, inPrivate]) => {
+          const [tab] = (await chrome.tabs.query({ url: "http://localhost/*" })).filter((tab) => tab.incognito === inPrivate);
+          if (!tab) return null;
+          const video = { src: url, sources: [], poster: null, title: name, pageTitle: `${name} page`, duration: 2, live: false, width: 320, height: 180, index: 0, count: 1, frameUrl: tab.url };
+          const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [video, url, kind, name], func: (video, url, kind, name) => chrome.runtime.sendMessage({ type: "save", id: crypto.randomUUID(), video, source: { id: name.replace(" ", ":"), title: name, options: [{ kind, url }] } }) });
+          return `to ${chrome.extension.inIncognitoContext ? "the InPrivate worker" : "the normal worker"}, which says ${JSON.stringify(result)}`;
+        }, [url, kind, name, inPrivate]);
+        if (answer) sent = answer;
+      }
+      await wait(12_000);
+      console.log(`click on "${name}": ${sent}; the server was asked with`, JSON.stringify([...new Set(asked.filter((a) => /clip|list|part/.test(a.path)).map((a) => `${a.path} ${a.cookie || "no cookie"}`))]));
+    };
+    for (const [kind, file] of [["file", "clip.mp4"], ["stream", "list.m3u8"]]) await click(kind, file, true);
     for (const w of workers()) {
       console.log("downloads:", await ask(w, async () => {
         const list = await chrome.downloads.search({});
@@ -129,6 +130,20 @@ async function run(name, extension) {
         const documents = (await chrome.runtime.getContexts({})).map((c) => `${c.contextType.toLowerCase()}${c.incognito ? " (InPrivate)" : ""}`);
         return `${chrome.extension.inIncognitoContext ? "InPrivate" : "normal"} worker sees ${JSON.stringify(list.map((d) => ({ state: d.state, incognito: d.incognito, name: d.filename.split(/[\\/]/).at(-1) })))}, traces in its memory ${JSON.stringify(traces(await chrome.storage.session.get(null)))}, on the disk ${JSON.stringify(traces(await chrome.storage.local.get(null)))}, open: ${JSON.stringify(documents)}`;
       }));
+    }
+    // What do the two workers have in common all the same?
+    const kinds = {};
+    for (const w of workers()) kinds[(await ask(w, () => chrome.extension.inIncognitoContext)) === true ? "secret" : "normal"] = w;
+    if (kinds.secret && kinds.normal) {
+      // The InPrivate window is still open: does its worker leave the other one's downloads alone?
+      for (const [kind, file] of [["file", "clip.mp4"], ["stream", "list.m3u8"]]) await click(kind, file, false);
+      await ask(kinds.secret, () => chrome.declarativeNetRequest.updateSessionRules({ addRules: [{ id: 7, action: { type: "block" }, condition: { urlFilter: "nowhere.invalid" } }] }));
+      await ask(kinds.secret, () => chrome.storage.local.set({ fromInPrivate: 1 }));
+      await wait(3000);
+      const names = (w) => ask(w, async () => JSON.stringify((await chrome.downloads.search({})).map((d) => `${d.filename.split(/[\\/]/).at(-1)}${d.incognito ? " (InPrivate)" : ""}`)));
+      console.log("downloads: the InPrivate worker sees", await names(kinds.secret), "the normal one", await names(kinds.normal));
+      console.log("header rules of the InPrivate worker, seen by the normal one:", await ask(kinds.normal, async () => JSON.stringify((await chrome.declarativeNetRequest.getSessionRules()).map((r) => r.id))));
+      console.log("storage.local of the InPrivate worker, seen by the normal one:", await ask(kinds.normal, async () => JSON.stringify(Object.keys(await chrome.storage.local.get(null)))));
     }
     console.log("files:", t.files());
   } finally {
