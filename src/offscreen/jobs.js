@@ -82,6 +82,7 @@ export async function perform(key, { tag, init, texts, page }, work) {
   const cancel = () => net.abort(new UserError("errAborted"));
   const job = {
     net,
+    startedAt: Date.now(),
     fileNames: [],
     live: false,
     goLive() {
@@ -120,5 +121,6 @@ export async function perform(key, { tag, init, texts, page }, work) {
     send({ type: "stream-failed", key, ...failure(cause) });
   } finally {
     clearInterval(reporter);
+    cancel(); // whatever still waits for something
   }
 }

@@ -253,9 +253,18 @@ const SILENCE = {
 
 const RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
+// How many channels the frames themselves have; HE-AAC v2 makes two of one.
+// AudioSpecificConfig: 5 bits of type, 4 of rate (15: 24 more follow), 4 of channels.
+function channelsOf({ description, numberOfChannels }) {
+  if (!description) return numberOfChannels;
+  const bytes = new Uint8Array(description.buffer ?? description, description.byteOffset ?? 0, description.byteLength);
+  const explicitRate = (((bytes[0] & 7) << 1) | (bytes[1] >> 7)) === 15;
+  return bytes[0] >> 3 === 31 ? null : (bytes[explicitRate ? 4 : 1] >> 3) & 15;
+}
+
 /** A silent AAC frame that fits the track, or null. */
 export function silentFrame({ codec, config }) {
-  const frame = codec === "aac" && SILENCE[config.numberOfChannels];
+  const frame = codec === "aac" && SILENCE[channelsOf(config)];
   if (!frame) return null;
   if (config.description) return Uint8Array.from(frame);
   // Frames from MPEG-TS and .aac carry an ADTS header each; all must.
