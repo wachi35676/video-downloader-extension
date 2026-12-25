@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Protected</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- Players that have been given keys (ClearKey: as protected as a test gets).
+     a: its manifest says that the film is encrypted. b: no manifest at all.
+     c: keys, but a plain file that is not encrypted. d: a plain file that is, and that no player here can show. -->
+<video id="a" muted loop></video><video id="b" muted loop></video><video id="c" autoplay muted loop src="/m/advert.mp4"></video><video id="d" muted src="/m/locked.mp4"></video>
+<script type="module">
+  import { $, feed, files, pieces, ready } from "./generic-play.js";
+  const access = await navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["cenc", "keyids"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.64001f"' }] }]);
+  for (const id of "abc") await $(`#${id}`).setMediaKeys(await access.createMediaKeys());
+  await fetch("/m/locked.mpd");
+  await feed($("#a"), files(pieces("red", 10, 0)), files(pieces("red", 10, 1)));
+  await feed($("#b"), files(pieces("film", 16, 0)), files(pieces("film", 16, 1)));
+  ready($("#a"), $("#b"), $("#c"));
+</script>

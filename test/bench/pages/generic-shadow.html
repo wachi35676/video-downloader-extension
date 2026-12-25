@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>In a component</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- A player inside a custom element. -->
+<bench-player></bench-player><video id="other" muted loop></video>
+<script type="module">
+  import { $, hls, ready } from "./generic-play.js";
+  customElements.define("bench-player", class extends HTMLElement {
+    connectedCallback() {
+      this.attachShadow({ mode: "open" }).innerHTML = "<style>video{width:560px;height:315px;background:#000}</style><video muted loop></video>";
+      hls(this.shadowRoot.querySelector("video"), "/m/film/master.m3u8");
+    }
+  });
+  hls($("#other"), "/m/red/master.m3u8");
+  ready($("bench-player").shadowRoot.querySelector("video"), $("#other"));
+</script>

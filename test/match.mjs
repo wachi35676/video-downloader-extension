@@ -23,20 +23,28 @@ export async function frameNow(t, video) {
         const v = all.map((e) => ({ e, r: e.getBoundingClientRect() })).sort((a, b) => Math.hypot(a.r.x - x, a.r.y - y) - Math.hypot(b.r.x - x, b.r.y - y))[0]?.e;
         if (!v || !v.videoWidth) return null;
         const c = document.createElement("canvas");
-        const fine = side * 8; // averaged below; drawing it this small at once would pick single pixels
-        c.width = c.height = fine;
+        const [w, h] = [(c.width = v.videoWidth), (c.height = v.videoHeight)];
         const g = c.getContext("2d", { willReadFrequently: true });
-        g.imageSmoothingQuality = "high";
         const time = await new Promise((done) => {
           const late = setTimeout(() => done(v.currentTime), 700);
           v.requestVideoFrameCallback?.((_, m) => (clearTimeout(late), done(m.mediaTime)));
         });
-        g.drawImage(v, 0, 0, fine, fine);
+        g.drawImage(v, 0, 0);
         try {
-          const d = g.getImageData(0, 0, fine, fine).data;
-          const grey = Array(side * side).fill(0);
-          for (let i = 0; i < fine * fine; i++) grey[(Math.floor(i / fine) >> 3) * side + ((i % fine) >> 3)] += (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 64;
-          return { time, duration: v.duration, grey: grey.map(Math.round) };
+          // Averages, as ffmpeg makes them below. Drawn small at once, Edge
+          // takes single pixels, which makes noise of thin lines and fine patterns.
+          const d = g.getImageData(0, 0, w, h).data;
+          const sums = new Float64Array(side * side);
+          const count = new Uint32Array(side * side);
+          for (let y = 0, i = 0; y < h; y++) {
+            const row = Math.floor((y * side) / h) * side;
+            for (let x = 0; x < w; x++, i += 4) {
+              const field = row + Math.floor((x * side) / w);
+              sums[field] += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              count[field]++;
+            }
+          }
+          return { time, duration: v.duration, grey: Array.from(sums, (sum, field) => Math.round(sum / count[field])) };
         } catch {
           return { time, duration: v.duration, grey: null }; // another site's file: not readable
         }

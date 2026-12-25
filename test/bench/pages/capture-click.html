@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Loads nothing before it is clicked</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<style>button{position:absolute;left:300px;top:190px;width:120px;height:60px}</style>
+<video></video><button>Play</button>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const video = document.querySelector("video");
+document.querySelector("button").onclick = (e) => {
+  e.target.remove();
+  video.addEventListener("loadedmetadata", () => video.play(), { once: true });
+  play(video, { film: "film", way: ways.once });
+};
+</script>

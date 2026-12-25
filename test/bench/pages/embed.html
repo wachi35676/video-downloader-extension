@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>An article with someone else's player in it</title>
+<style>body{margin:40px;font:16px system-ui}iframe{border:0;background:#000}</style>
+<p>Shows any player that sites embed: /pages/embed.html?src=&lt;its address&gt;[&amp;w=960&amp;h=540]. Without one, a page from here.</p>
+<iframe id="player" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+<script>
+  const asked = new URLSearchParams(location.search);
+  const frame = document.getElementById("player");
+  frame.width = asked.get("w") || 960;
+  frame.height = asked.get("h") || 540;
+  frame.src = /^https?:/.test(asked.get("src")) ? asked.get("src") : "/pages/plain.html";
+</script>

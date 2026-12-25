@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>How bread rises | Bench Site</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<h1>How bread rises</h1>
+<!-- The same player twice, from another site. Its own title says nothing. -->
+<style>iframe{width:560px;height:315px;border:0}</style>
+<figure><iframe id="a" allow="autoplay"></iframe><figcaption>Kneading by hand</figcaption></figure>
+<figure><iframe id="b" allow="autoplay"></iframe><figcaption>Two hours later</figcaption></figure>
+<script>
+  const other = new URLSearchParams(location.search).get("other");
+  a.src = `${other}/pages/generic-frame.html?clip=red`;
+  b.src = `${other}/pages/generic-frame.html?clip=green`;
+</script>

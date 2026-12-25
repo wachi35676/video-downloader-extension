@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Videos in the page and in its frames</title>
+<!-- ?other=<origin>: where the last frame comes from, for one of another site. -->
+<style>body{margin:24px;font:16px system-ui}video,iframe{width:420px;height:236px;border:0;margin:8px;background:#000;vertical-align:top}</style>
+<video id="own" src="/media/b.mp4" autoplay muted loop></video><iframe id="same" src="/pages/button-frame.html" allow="autoplay; fullscreen"></iframe><br>
+<iframe id="written" allow="autoplay; fullscreen"></iframe><iframe id="foreign" allow="autoplay; fullscreen"></iframe>
+<script>
+  foreign.src = (new URLSearchParams(location.search).get("other") ?? "") + "/pages/button-frame.html?foreign";
+  // As many players and adverts do it: an empty frame that the page writes into.
+  const doc = written.contentDocument;
+  doc.open();
+  doc.write(`<!doctype html><style>body{margin:0}video{width:100%;height:100vh}</style><video src="${location.origin}/media/a.mp4" autoplay muted loop></video>`);
+  doc.close();
+  // Nothing the button's frames tell each other may reach the page.
+  window.heard = [];
+  addEventListener("message", (e) => heard.push(e.data), true);
+</script>
