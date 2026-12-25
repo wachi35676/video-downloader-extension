@@ -90,6 +90,7 @@ test("a caption without marks, a foreign mark, or nothing at all", () => {
   const title = (post) => titleOf(post)?.replace(/\s+/g, " ").trim();
   assert.equal(title({ author: "a", desc: "one #two three#four five" }), "a - one three five");
   assert.equal(title({ author: { uniqueId: "a" }, desc: "one two", textExtra: [{ start: 1, end: 3, hashtagName: "x" }] }), "a - one two");
+  assert.equal(title({ author: "a", desc: "##ONE X two", textExtra: [{ start: 1, end: 5, hashtagName: "one" }] }), "a - X two");
   assert.equal(title({ author: "a", desc: "❤️ #love" }), "a - ❤️ #love");
   assert.equal(title({ desc: "only words" }), "only words");
   assert.equal(title({}), undefined);

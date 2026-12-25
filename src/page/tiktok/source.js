@@ -64,6 +64,6 @@ function withoutHashtags(text, marks) {
   // TikTok marks each hashtag's place. A mark that does not start at a # is not for this text.
   const tags = marks?.filter((m) => m.hashtagName && text[m.start] === "#").sort((a, b) => b.start - a.start);
   if (!tags?.length) return text.replace(/#\S+/g, " ");
-  for (const { start, end } of tags) text = `${text.slice(0, start)} ${text.slice(end)}`;
+  for (const { start, end } of tags) text = `${text.slice(0, start).replace(/#+$/, "")} ${text.slice(end)}`; // "##tag" happens
   return text;
 }
