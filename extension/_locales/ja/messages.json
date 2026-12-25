@@ -229,6 +229,99 @@
   "btnDownload": {
     "message": "ダウンロード"
   },
+  "buttonDownload": {
+    "message": "ダウンロード"
+  },
+  "buttonDownloadThis": {
+    "message": "この動画をダウンロード"
+  },
+  "buttonPreparing": {
+    "message": "準備中"
+  },
+  "buttonDownloading": {
+    "message": "ダウンロード中"
+  },
+  "buttonDownloaded": {
+    "message": "ダウンロード完了"
+  },
+  "buttonDownloadAgain": {
+    "message": "もう一度ダウンロード"
+  },
+  "buttonTryAgain": {
+    "message": "もう一度試す"
+  },
+  "buttonFailed": {
+    "message": "この動画をダウンロードできませんでした"
+  },
+  "buttonNotFound": {
+    "message": "動画ファイルが見つかりませんでした"
+  },
+  "buttonPlayFirst": {
+    "message": "動画を再生してからもう一度試す"
+  },
+  "buttonProtected": {
+    "message": "この動画は保護されています"
+  },
+  "buttonCannot": {
+    "message": "ダウンロードできません"
+  },
+  "buttonOffline": {
+    "message": "インターネットに接続されていません"
+  },
+  "buttonRefused": {
+    "message": "サイトにダウンロードを拒否されました"
+  },
+  "buttonSilent": {
+    "message": "サイトが応答しません"
+  },
+  "buttonNoSpace": {
+    "message": "ディスクの空き容量が足りません"
+  },
+  "buttonNotWritten": {
+    "message": "ファイルをディスクに書き込めませんでした"
+  },
+  "buttonNoSound": {
+    "message": "音声なし"
+  },
+  "buttonPaused": {
+    "message": "一時停止中"
+  },
+  "buttonRecording": {
+    "message": "録画中 $PART$",
+    "placeholders": {
+      "part": {
+        "content": "$1",
+        "example": "42%"
+      }
+    }
+  },
+  "buttonLetPlay": {
+    "message": "動画を再生したままにしてください"
+  },
+  "buttonWaiting": {
+    "message": "動画を待っています"
+  },
+  "buttonPressPlay": {
+    "message": "再生すると録画が始まります"
+  },
+  "buttonRecord": {
+    "message": "ページを再読み込みして録画"
+  },
+  "buttonGone": {
+    "message": "この動画はサイトから削除されています"
+  },
+  "buttonBlocked": {
+    "message": "ブラウザーがファイルをブロックしました"
+  },
+  "buttonSilence": {
+    "message": "拡張機能が応答しませんでした"
+  },
+  "buttonUpdated": {
+    "message": "拡張機能が更新されました"
+  },
+  "buttonReload": {
+    "message": "再読み込みしてダウンロード"
+  },
   "qualityTip": {
     "message": "画質"
   },

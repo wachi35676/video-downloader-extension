@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Fifty videos</title>
+<!-- For measuring what the button costs: a long feed that is scrolled all the time and never stops changing. -->
+<style>body{margin:0;font:15px system-ui}header{position:sticky;top:0;height:56px;background:#fff;z-index:2;border-bottom:1px solid #ddd}main{width:600px;margin:auto}article{padding:16px 0;border-bottom:1px solid #ddd}article video{width:100%;height:338px;border-radius:16px;background:#000;display:block}.bar{display:flex;gap:16px}</style>
+<header>Feed</header><main></main>
+<script>
+  const main = document.querySelector("main"), count = Number(new URLSearchParams(location.search).get("videos") ?? 50);
+  for (let i = 0; i < 50; i++) {
+    const post = document.createElement("article");
+    post.innerHTML = `<p><b>Person ${i}</b> ${"some words ".repeat(20)}</p>${i < count ? `<video src="/media/${i % 2 ? "a" : "b"}.mp4?${i}" muted loop preload="none"></video>` : `<div style="height:338px"></div>`}<div class="bar">${"<button>Like</button>".repeat(5)}</div><span class="time"></span>`;
+    main.append(post);
+  }
+  setInterval(() => document.querySelectorAll(".time").forEach((el, i) => (el.textContent = `${i} ${Math.round(performance.now() / 1000)} s ago`)), 500);
+</script>
