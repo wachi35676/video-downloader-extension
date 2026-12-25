@@ -16,7 +16,7 @@ import { Segments } from "./segments.js";
  * joinTracks(). `promised`: there ought to be sound; `silent`: the site says
  * that none is right.
  */
-async function writeVideo(job, { quality = {}, promised, silent }, join) {
+export async function writeVideo(job, { quality = {}, promised, silent }, join) {
   const { audioOnly } = quality;
   const video = await newVideo(job);
   let found;
