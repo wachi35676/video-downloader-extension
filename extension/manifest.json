@@ -16,6 +16,7 @@
   "host_permissions": [
     "<all_urls>"
   ],
+  "incognito": "not_allowed",
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -91,11 +92,5 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  },
-  "externally_connectable": {
-    "matches": [
-      "http://127.0.0.1/*",
-      "http://localhost/*"
-    ]
   }
 }

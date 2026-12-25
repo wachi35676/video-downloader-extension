@@ -19,12 +19,12 @@
 //   via      "browser", "offscreen" or "page"
 //   size, ext             of a file that was looked at
 //   job                   the offscreen document's
-//   file                  what it, or the page, made: { url, ext, size, silent }
+//   file                  what it, or the page, made: { url, ext, size, silent, lesser }
 //   asked, name, downloadId   the browser's download
 //   named    … and it was told the name (save.js)
 //   wrong    … is something else than what was looked at
 
-import { isWeb, mayAsk } from "./address.js";
+import { fetchFor, isWeb, mayAsk } from "./address.js";
 import { download, drop, findDownload, isNameless, listed, watch } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { doJob, Lost } from "./jobs.js";
@@ -74,6 +74,10 @@ export async function attempt(save, tools) {
   }
 }
 
+// Whose request it is (address.js). What a player has loaded itself, the
+// browser let it load, wherever that is.
+const askerOf = ({ now: { option }, documentUrl }) => (option.own ? option.url : documentUrl);
+
 // --- Looking ------------------------------------------------------------------------
 
 async function choose(save, { signal }) {
@@ -106,14 +110,10 @@ async function choose(save, { signal }) {
 
 async function lookAt(save, referrer, signal) {
   const { n, option } = save.now;
-  const url = option.url.replace(/#.*/s, "") + (referrer ? tagOf(n) : "");
   let extraTime = null;
-  const get = async (headers, extra) => {
+  const get = (headers, extra) => {
     const time = extra ? (extraTime ??= AbortSignal.timeout(EXTRA)) : AbortSignal.timeout(save.options.length ? ANSWER.more : ANSWER.last);
-    const res = await fetch(url, { headers, credentials: "include", cache: "no-store", signal: AbortSignal.any([signal, time]) });
-    if (mayAsk(res.url, save.documentUrl)) return res;
-    res.body?.cancel().catch(() => {});
-    throw new Failure("refused", `led to ${res.url}`);
+    return fetchFor(askerOf(save), option.url, { headers, cache: "no-store", signal: AbortSignal.any([signal, time]) }, referrer ? tagOf(n) : "");
   };
   if (referrer) await setRule(n, referrer);
   try {
@@ -122,7 +122,7 @@ async function lookAt(save, referrer, signal) {
     return found;
   } catch (e) {
     if (signal.aborted) throw new Cancelled();
-    if (e instanceof Failure) throw e;
+    if (e.final) throw new Failure("refused", e.message);
     if (e instanceof LookError) throw new Failure(e.reason === "empty" ? "notVideo" : e.reason, e.message);
     throw new Failure(navigator.onLine ? "network" : "offline", e.message);
   } finally {
@@ -155,12 +155,12 @@ async function fetchFile(save, { hear, signal, again }) {
       key: now.job,
       url: option.url.replace(/#.*/s, ""),
       tag: tagOf(n),
-      init: { credentials: "include", cache: "no-store" },
+      init: { cache: "no-store" },
       ext: now.ext,
       duration: option.duration ?? save.duration ?? undefined,
       ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look", "quick"),
       ...pick(save, "tabId", "frameId"),
-      page: save.documentUrl ?? "",
+      page: askerOf(save) ?? "",
     };
     now.file = await doJob(job, (m) => (heard(m, hear), m.type === "stream-live" && leave()), { again: known });
     await keep();
@@ -251,7 +251,7 @@ async function saveFile(save, { hear, signal, again }) {
     if (now.wrong) throw new Failure("notVideo", "the browser got something else");
     const tell = ({ progress, paused, asking }) => hear({ state: "downloading", live: false, progress, paused: paused || !!asking, asking });
     const item = await watch(now.downloadId, tell, save.options.length ? PATIENCE.more : PATIENCE.last);
-    check(item, now);
+    check(save, item);
     return item;
   } finally {
     leave();
@@ -276,10 +276,11 @@ async function ask(save, url) {
   throw new Failure("disk", "no name was good enough");
 }
 
-function check(item, now) {
+function check(save, item) {
+  const { now } = save;
   const { fileSize, bytesReceived, exists } = item;
   const size = Math.max(fileSize, bytesReceived);
-  if (!nameFor(now, item)) throw new Failure("notVideo", item.mime);
+  if (!nameFor(save, item)) throw new Failure("notVideo", item.mime);
   const wanted = now.file?.size ?? now.size;
   if (!size) throw new Failure("notVideo", "empty");
   if (wanted && size < wanted * 0.99) throw new Failure("network", `${size} of ${wanted} bytes`);
@@ -287,8 +288,10 @@ function check(item, now) {
 }
 
 /** The name for a download of ours. Null: it is not what was looked at. */
-export function nameFor(now, { mime, totalBytes }) {
+export function nameFor(save, { mime, totalBytes, finalUrl }) {
+  const { now } = save;
   if (now.via === "browser") {
+    if (isWeb(finalUrl) && !mayAsk(finalUrl, askerOf(save))) return null;
     if (/^(text\/html|application\/(json|xml|xhtml))/.test(mime)) return null;
     if (now.size && totalBytes > 0 && Math.abs(totalBytes - now.size) > now.size * 0.01) return null;
   }

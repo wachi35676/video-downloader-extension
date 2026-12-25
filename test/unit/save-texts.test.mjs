@@ -23,7 +23,7 @@ test("every language has every text, with the same places to fill in", () => {
     assert.deepEqual(Object.keys(texts).toSorted(), Object.keys(english).toSorted(), lang);
     for (const [key, { message, placeholders = {} }] of Object.entries(texts)) {
       assert.deepEqual(Object.keys(placeholders), Object.keys(english[key].placeholders ?? {}), `${lang} ${key}`);
-      for (const [, name] of message.matchAll(/\$(\w+)\$/g)) assert.ok(name.toLowerCase() in placeholders, `${lang} ${key}: $${name}$`);
+      for (const [, name] of message.matchAll(/\$(\w+)\$/g)) assert.ok(name.toLowerCase() in placeholders,`${lang} ${key}: $${name}$`);
     }
   }
 });

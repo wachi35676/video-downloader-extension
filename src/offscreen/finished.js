@@ -51,12 +51,13 @@ export async function saveStream(job, url, options = {}) {
     const plan = await makePlan(net, manifest, quality, skip);
     if (silent && serverOf(plan) === silent.server) throw silent.error;
     if (plan.live) return record(job, liveSource(job.net, plan.live, quality), options);
-    const { promised, files } = plan;
-    if (files) return saveMedia(job, { ...options, candidates: [files.picture, files.sound].filter(Boolean), exact: true, promised });
+    const { promised, files, lesser } = plan;
+    if (files) return { ...(await saveMedia(job, { ...options, candidates: [files.picture, files.sound].filter(Boolean), exact: true, promised })), lesser };
     const segments = new Segments(net, [plan.picture, plan.sound].filter(Boolean));
     job.progress = () => segments.progress;
     try {
-      return await writeVideo(job, { ...options, promised }, (writer, hooks) => joinSegments(plan, segments, writer, hooks));
+      const video = await writeVideo(job, { ...options, promised }, (writer, hooks) => joinSegments(plan, segments, writer, hooks));
+      return { ...video, lesser };
     } catch (e) {
       // What is missing in one version may be there in the next.
       const lost = e instanceof HttpError || e instanceof StalledError;

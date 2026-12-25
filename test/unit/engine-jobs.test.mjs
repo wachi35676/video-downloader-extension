@@ -33,9 +33,9 @@ test("a sign of life every second, and at once when the job says something else"
 });
 
 test("the last message stays until the worker has no more use for it", async () => {
-  await start("b", async () => ({ blob: new Blob(["xyz"]), ext: ".mp4", silent: true })).done;
-  const { type, silent, files: [file] } = kept("b");
-  assert.deepEqual([type, silent, file.size, file.ext], ["stream-done", true, 3, ".mp4"]);
+  await start("b", async () => ({ blob: new Blob(["xyz"]), ext: ".mp4", silent: true, lesser: 360 })).done;
+  const { type, silent, lesser, files: [file] } = kept("b");
+  assert.deepEqual([type, silent, lesser, file.size, file.ext], ["stream-done", true, 360, 3, ".mp4"]);
   await revoke("b");
   assert.equal(kept("b"), undefined);
 });

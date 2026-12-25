@@ -56,8 +56,8 @@ async function askNow() {
 
 /**
  * Has the document do `job`. `again`: it was told so before the worker was
- * stopped, and this only goes on waiting. Gives { url, ext, size, silent }.
- * `hear` gets the messages on the way.
+ * stopped, and this only goes on waiting. Gives { url, ext, size, silent,
+ * lesser }. `hear` gets the messages on the way.
  */
 export async function doJob(job, hear, { again = false } = {}) {
   const result = new Promise((resolve, reject) => jobs.set(job.key, { resolve, reject, hear, heard: Date.now() }));
@@ -71,8 +71,8 @@ export async function doJob(job, hear, { again = false } = {}) {
       await open();
       send(job);
     }
-    const { files, silent = false } = await result;
-    return { ...files[0], silent };
+    const { files, silent = false, lesser } = await result;
+    return { ...files[0], silent, lesser };
   } finally {
     jobs.delete(job.key);
   }
@@ -88,7 +88,7 @@ function route(m) {
 }
 
 chrome.runtime.onMessage.addListener((m, sender) => {
-  if (!sender.tab && /^stream-/.test(m?.type)) route(m);
+  if (sender.url === chrome.runtime.getURL("offscreen.html") && /^stream-/.test(m?.type)) route(m);
 });
 
 /** Now and then: is the document still there? `slept`: ms this PC was asleep. */

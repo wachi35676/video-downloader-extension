@@ -10,9 +10,8 @@
 //   <!-- #if youtube --> ... <!-- #endif -->   (HTML)
 // along with the YouTube modules, the sandbox page and its manifest entry,
 // and the yt_* messages in _locales.
-// Blocks marked `#if dev` (the development bridge, see background.js) and
-// the manifest's externally_connectable exist only in extension/ itself;
-// both packaged editions drop them.
+// Blocks marked `#if dev` tell the tests something and exist only in extension/
+// itself; both packaged editions drop them.
 //
 // Every build also writes dist/THIRD_PARTY_LICENSES.txt: the license of each
 // npm package bundled into that edition, as their licenses require. And
@@ -149,7 +148,6 @@ function writeEdition(name, youtube) {
     } else if (entry.isDirectory()) fs.cpSync(from, to, { recursive: true, filter: (f) => !f.endsWith(".svg") });
     else if (entry.name === "manifest.json") {
       const manifest = JSON.parse(fs.readFileSync(from, "utf8"));
-      delete manifest.externally_connectable;
       manifest.version_name = `${manifest.version} (${new Date().toISOString().slice(0, 16).replace("T", " ")})`;
       if (!youtube) {
         delete manifest.sandbox;
