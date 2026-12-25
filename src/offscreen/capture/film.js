@@ -1,0 +1,137 @@
+// Everything a player handed over for one film, and what to make of it.
+//
+// A player gives its pieces in any order (somebody seeks), some twice, and in
+// several qualities as the line gets faster or slower. What the person sees is
+// the browser's sum of all that. Here it becomes one list of frames for the
+// picture and one for the sound: in order, nothing twice, in one quality as
+// far as there is one.
+
+import { ALL_FORMATS, BufferSource, EncodedPacketSink, Input } from "mediabunny";
+import { concat, cutterFor } from "./cut.js";
+
+const PRIMING = 0.1; // s
+
+export class ProtectedError extends Error {}
+
+/**
+ * Where a piece's frames lie in time.
+ * @typedef {object} Run  one track of one piece
+ * @property {"video"|"audio"} type
+ * @property {number} quality    index into film.qualities
+ * @property {number} piece      index into film.pieces
+ * @property {number} first      the first of the piece's frames that counts
+ * @property {Float64Array} at   when each frame is shown, in decoding order
+ * @property {Float64Array} lasts
+ * @property {Uint8Array} key    1 where decoding can begin
+ */
+
+export class Film {
+  /** @param {{ write(bytes: Uint8Array): number, read(at: number, size: number): Promise<Uint8Array> }} store */
+  constructor(store) {
+    this.store = store;
+    this.buffers = new Map(); // SourceBuffer id -> { cutter, init }
+    this.inits = [];
+    this.pieces = []; // { init, at, size, offset, from, to }
+    this.qualities = []; // { type, codec, width, height, config, bytes }
+    this.runs = [];
+  }
+
+  /** The same buffer again: its type changed. */
+  buffer(id, mime, source = 0) {
+    this.buffers.set(id, { source, mime, cutter: cutterFor(mime), init: this.buffers.get(id)?.init ?? null });
+  }
+
+  reset(id) {
+    this.buffers.get(id)?.cutter.reset();
+  }
+
+  async append(id, bytes, { offset = 0, from = 0, to = Infinity } = {}) {
+    const buffer = this.buffers.get(id);
+    if (!buffer) return;
+    for (const { kind, bytes: whole } of buffer.cutter.push(bytes)) {
+      if (kind === "init") buffer.init = this.#init(whole);
+      else await this.#piece(id, buffer, whole, { offset, from, to });
+    }
+  }
+
+  #init(bytes) {
+    // Players repeat it at every change of quality.
+    const same = this.inits.findIndex((init) => init.bytes.byteLength === bytes.byteLength && init.bytes.every((b, i) => b === bytes[i]));
+    if (same >= 0) return same;
+    if (isProtected(bytes)) throw new ProtectedError();
+    return this.inits.push({ bytes, qualities: {} }) - 1;
+  }
+
+  async #piece(id, buffer, bytes, { offset, from, to }) {
+    const init = buffer.init;
+    if (init === null && !/mpeg|aac/i.test(buffer.mime)) return; // nothing can be made of it
+    const piece = { source: buffer.source, buffer: id, init, size: bytes.byteLength, at: this.store.write(bytes), offset };
+    const n = this.pieces.push(piece) - 1;
+    await this.#read(n, bytes, { metadataOnly: true }, (type, track, packets) => {
+      // What exactly the track is can only be read from a piece with a key frame.
+      const known = init === null ? {} : this.inits[init].qualities;
+      const quality = known[type] ?? (packets.some((p) => p.key) ? this.#quality(type, track) : null);
+      if (quality === null) return;
+      known[type] = quality;
+      // The page can have everything outside a window of time thrown away. The
+      // decoder still wants the bit of sound just before the very beginning.
+      const inside = (p) => p.at + p.lasts > from - (type === "audio" && !from ? PRIMING : 0) && p.at < to;
+      const first = packets.findIndex(inside);
+      if (first < 0) return;
+      const kept = packets.slice(first, packets.findLastIndex(inside) + 1);
+      this.runs.push({
+        type,
+        quality,
+        piece: n,
+        first,
+        at: Float64Array.from(kept, (p) => p.at),
+        lasts: Float64Array.from(kept, (p) => p.lasts),
+        key: Uint8Array.from(kept, (p) => p.key),
+        bytes: kept.reduce((sum, p) => sum + p.bytes, 0),
+      });
+    });
+  }
+
+  /** Opens a piece as the small file it is together with its init, and hands out its tracks' frames. */
+  async #read(n, bytes, options, each) {
+    const piece = this.pieces[n];
+    const input = new Input({ source: new BufferSource(piece.init === null ? bytes : concat([this.inits[piece.init].bytes, bytes])), formats: ALL_FORMATS });
+    try {
+      for (const track of await input.getTracks()) {
+        if (!track.isVideoTrack() && !track.isAudioTrack()) continue;
+        const packets = [];
+        for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, options)) {
+          packets.push({ at: packet.timestamp + piece.offset, lasts: packet.duration, key: packet.type === "key" ? 1 : 0, bytes: packet.byteLength, packet });
+        }
+        if (!packets.length) continue;
+        const type = track.isVideoTrack() ? "video" : "audio";
+        const config = await track.getDecoderConfig();
+        await each(type, { codec: await track.getCodec(), config, width: config?.codedWidth ?? 0, height: config?.codedHeight ?? 0 }, packets);
+      }
+    } finally {
+      input.dispose();
+    }
+  }
+
+  #quality(type, { codec, config, width, height }) {
+    const key = [type, config.codec, width, height, config.sampleRate, config.numberOfChannels, config.description ? Array.from(new Uint8Array(config.description.buffer ?? config.description, config.description.byteOffset ?? 0, config.description.byteLength)).join() : ""].join(" ");
+    const known = this.qualities.findIndex((q) => q.key === key);
+    return known >= 0 ? known : this.qualities.push({ key, type, codec, config, width, height }) - 1;
+  }
+
+  /** The frames of `piece`, with their data. */
+  async frames(piece, type) {
+    let out = [];
+    const { at, size } = this.pieces[piece];
+    await this.#read(piece, await this.store.read(at, size), {}, (t, _, packets) => {
+      if (t === type) out = packets;
+    });
+    return out;
+  }
+}
+
+/** Sample entries of encrypted tracks (encv, enca) and WebM's ContentEncryption. */
+export function isProtected(init) {
+  const text = Array.from(init, (b) => String.fromCharCode(b)).join("");
+  return /encv|enca/.test(text) || (init[0] === 0x1a && text.includes("\x50\x35")); // 0x5035: ContentEncryption
+}

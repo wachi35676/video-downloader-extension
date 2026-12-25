@@ -1,0 +1,48 @@
+// Pieces of film for the capture tests, made with ffmpeg on first use, and a
+// strict comparison: the very same frames, at the same times.
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+export const DIR = path.resolve(import.meta.dirname, "../../.test/media/capture-unit");
+const ff = (...args) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args], { cwd: DIR });
+
+/** 12 s, pieces of 2 s, a key frame every second, B-frames; three pictures and two sounds, and the same as WebM. */
+export function media() {
+  if (fs.existsSync(path.join(DIR, "done"))) return DIR;
+  fs.mkdirSync(DIR, { recursive: true });
+  const picture = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=12"];
+  const sound = ["-f", "lavfi", "-i", "sine=frequency=440:beep_factor=4:duration=12"];
+  const x264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0", "-bf", "2", "-preset", "veryfast"];
+  ff(...picture, ...sound, "-filter_complex", "[0:v]split=3[a][b0][c0];[b0]scale=426:240[b];[c0]scale=256:144[c]", "-map", "[a]", "-map", "[b]", "-map", "[c]", "-map", "1:a", "-map", "1:a", ...x264, "-b:v:0", "900k", "-b:v:1", "300k", "-b:v:2", "120k", "-c:a", "aac", "-b:a:0", "128k", "-b:a:1", "64k", "-f", "dash", "-seg_duration", "2", "-use_template", "1", "-use_timeline", "0", "-init_seg_name", "init-$RepresentationID$.mp4", "-media_seg_name", "seg-$RepresentationID$-$Number%02d$.m4s", "all.mpd");
+  ff(...picture, "-c:v", "libvpx-vp9", "-b:v", "300k", "-g", "30", "-deadline", "realtime", "-cpu-used", "8", "-f", "webm", "-cluster_time_limit", "2000", "-live", "1", "v.webm");
+  ff(...sound, "-c:a", "libopus", "-b:a", "64k", "-f", "webm", "-cluster_time_limit", "1000", "a.webm");
+  fs.writeFileSync(path.join(DIR, "done"), "");
+  return DIR;
+}
+
+export const bytes = (name) => new Uint8Array(fs.readFileSync(path.join(DIR, name)));
+export const segment = (track, n) => bytes(`seg-${track}-${String(n).padStart(2, "0")}.m4s`);
+export const init = (track) => bytes(`init-${track}.mp4`);
+
+/** Every packet of a file: [time shown in ms, hash of its data]. */
+export function packets(file, type) {
+  const out = execFileSync("ffprobe", ["-v", "error", "-select_streams", type[0], "-show_packets", "-show_data_hash", "md5", "-show_entries", "packet=pts_time,data_hash,flags", "-of", "json", file], { encoding: "utf8", maxBuffer: 1 << 28 });
+  return JSON.parse(out).packets.map((p) => [Math.round(p.pts_time * 1000), p.data_hash]);
+}
+
+/** Keeps pieces in memory, the way the offscreen document keeps them in a file. */
+export function memoryStore() {
+  const kept = [];
+  let size = 0;
+  return {
+    write(b) {
+      const at = size;
+      kept.push([at, b.slice()]);
+      size += b.byteLength;
+      return at;
+    },
+    read: async (at) => kept.find(([a]) => a === at)[1],
+  };
+}
