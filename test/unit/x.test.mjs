@@ -81,6 +81,8 @@ test("the biggest H.264 file first, then smaller ones, other codecs, and the str
     { url: url("vid/avc1/864x1080/d.mp4?tag=29") },
   ]);
   assert.deepEqual(options.map((o) => [o.kind, o.codec, o.width]), [["file", "avc1", 864], ["file", "avc1", 1280], ["file", "avc1", 720], ["file", "hevc", 1080], ["stream", undefined, undefined]]);
+  // A file without sound is the whole video, so the worker need not go on to the others. The stream has its sound apart.
+  assert.deepEqual(options.map((o) => !!o.silent), [true, true, true, true, false]);
 });
 
 test("a feed: every video gets its own files, whatever else the page has loaded", () => {

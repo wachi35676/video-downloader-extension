@@ -25,9 +25,13 @@ const isStream = (url) => /\.m3u8(?:[?#]|$)/.test(url);
 
 // The codec stands in front of the size, except in files from before 2023:
 // those are H.264 too. All of them have AAC sound (or none).
+//
+// `silent`: X's data does not say which videos have no sound, but its files are
+// always the whole video. So one without sound is right as it is, and there is
+// no use in trying the others for it.
 function describe({ url, bitrate }) {
   const [, codec = "avc1", width, height] = /\/vid\/(?:(\w+)\/)?(\d+)x(\d+)\//.exec(url) ?? [];
-  return { kind: "file", url, width: Number(width) || undefined, height: Number(height) || undefined, bitrate: bitrate || undefined, codec };
+  return { kind: "file", url, width: Number(width) || undefined, height: Number(height) || undefined, bitrate: bitrate || undefined, codec, silent: true };
 }
 
 /**
