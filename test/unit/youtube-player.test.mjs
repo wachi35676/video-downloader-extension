@@ -49,12 +49,12 @@ test("an advert in front: the video behind it, whichever id the player reports",
 
 test("the small player and hover previews go by the player alone", () => {
   assert.deepEqual(on(player({ playing: A }), "https://www.youtube.com/"), { id: A, sure: true });
+  assert.deepEqual(on(player({ playing: A }), `https://www.youtube.com/shorts/${B}`), { id: A, sure: true });
   assert.deepEqual(on(player({ id: "inline-preview-player", playing: B }), `https://www.youtube.com/watch?v=${A}`), { id: B, sure: true });
 });
 
-test("an embed that was given another video ends up with what it plays", () => {
-  const { id, sure } = on(player({ playing: B }), `https://www.youtube.com/embed/${A}`);
-  assert.deepEqual([id, sure], [B, false]);
+test("an embed that was given another video: the one it plays, at once", () => {
+  assert.deepEqual(on(player({ playing: B }), `https://www.youtube.com/embed/${A}`), { id: B, sure: true });
 });
 
 test("nothing loaded, or a player that throws", () => {

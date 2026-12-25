@@ -71,7 +71,9 @@ function playerScript(id) {
 
 // --- The player reply -----------------------------------------------------------
 
-async function askPlayer(id, { page, token, client = CLIENT, cookies = false, signal }) {
+// The signatures in a reply are made for one version of the player script; the
+// request names it by this number.
+async function askPlayer(id, { page, token, version, client = CLIENT, cookies = false, signal }) {
   const own = page?.client ?? {};
   const yt = await Innertube.create({
     lang: "en", // youtube-status.js reads its reasons
@@ -84,7 +86,7 @@ async function askPlayer(id, { page, token, client = CLIENT, cookies = false, si
     enable_session_cache: false,
     fetch: (input, init) => fetch(input, { ...init, signal, credentials: cookies ? "include" : "omit" }),
   });
-  yt.session.player = { signature_timestamp: page?.signatureTimestamp ?? (await playerScript(page?.playerId)).signature_timestamp };
+  yt.session.player = { signature_timestamp: version ?? (await playerScript(page?.playerId)).signature_timestamp };
   try {
     return await yt.getBasicInfo(id, { client, po_token: token });
   } catch (e) {
@@ -107,11 +109,13 @@ const pageOf = ({ tabId, frameId }, id) => Promise.race([askWorker({ type: "yout
  * be recorded from its start?
  */
 async function open(id, page, tabId, signal) {
-  playerScript(page?.playerId).catch(() => {}); // meanwhile
+  // The page knows the script's number, so the first save after YouTube changed
+  // its player need not wait for the script to be loaded and taken apart.
+  const version = (await Promise.race([playerScript(page?.playerId).catch(() => null), wait(250)]))?.signature_timestamp || page?.signatureTimestamp;
 
   const tokenFor = (files) => askWorker({ type: "youtube-token", tabId, files }).catch(() => null);
   const known = await tokenFor(page?.files ?? []);
-  const ask = (options) => askPlayer(id, { page, token: known?.token, signal, ...options });
+  const ask = (options) => askPlayer(id, { page, token: known?.token, version, signal, ...options });
   let info = await ask();
   let problem = problemOf(info.playability_status);
   // Some videos open only for a person's own session. Nothing else is asked
@@ -122,7 +126,7 @@ async function open(id, page, tabId, signal) {
   }
   if (problem) throw problem;
   const live = info.basic_info.is_live ? await openLive(info, ask, known?.token) : null;
-  return { page, info, tokenFor, live };
+  return { page, info, tokenFor, live, version, ask };
 }
 
 async function openLive(info, ask, token) {
@@ -163,14 +167,17 @@ async function waitForToken({ page, tokenFor }, all, parts, signal) {
 
 /** Downloads an open()ed video (not live) and returns the finished file. */
 async function download(video, { quality, newFile, onProgress, signal }) {
-  const { info, page } = video;
+  const script = await playerScript(video.page?.playerId);
+  let { info } = video;
+  // The page may run another build of the script than the one taken apart here.
+  if (script.signature_timestamp && script.signature_timestamp !== video.version) info = await video.ask({ version: script.signature_timestamp });
   const { formats = [], adaptive_formats = [] } = info.streaming_data ?? {};
   const all = [...formats, ...adaptive_formats];
   const chosen = chooseFormats(all, quality, info.basic_info.duration);
   if (!chosen) throw allProtected(all) ? new Unplayable("errDrm") : new UserError(quality?.audioOnly ? "errNoAudio" : "errNoTracks");
   const parts = [chosen.video, chosen.audio].filter(Boolean);
 
-  const [script, token] = await Promise.all([playerScript(page?.playerId), waitForToken(video, all, parts, signal)]);
+  const token = await waitForToken(video, all, parts, signal);
   const files = await Promise.all(
     parts.map(async (f) => {
       const url = new URL(await f.decipher(script));
@@ -219,7 +226,7 @@ async function join(files, { newFile, onProgress, signal }) {
  * A second, independent way to the same file, for when this one breaks (a new
  * player script, a refusal). Optional: the module exports
  * `downloadBackup(request, options)`, called like saveYouTube(), returning a
- * Blob or File.
+ * Blob or File. A UserError it throws is what the person gets to read.
  */
 async function backup() {
   try {
@@ -254,7 +261,7 @@ export async function saveYouTube(request, options) {
     try {
       return { file: await other.downloadBackup(request, options) };
     } catch (e2) {
-      throw options.signal.aborted || e2 instanceof BotCheck ? e2 : e;
+      throw options.signal.aborted || e2 instanceof UserError ? e2 : e; // the one that says more
     }
   }
 }

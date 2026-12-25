@@ -7,6 +7,7 @@
 //                  still       it sends nothing at all (a poster, not started)
 //                  advert=<ms> an advert plays in front that long
 //                  small       the small player, while the address is another page's
+//                  build       the page runs another build of the player script than base.js (read in site.mjs)
 
 const started = Date.now();
 const { kind, options, videos, advert } = SITE;
