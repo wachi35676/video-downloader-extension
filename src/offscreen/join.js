@@ -41,6 +41,28 @@ export function packedAudioStart(bytes) {
   return null;
 }
 
+/**
+ * A segment (see segments.js) as Mediabunny reads it: { input, base, isTs, wraps }.
+ * `base` has to be added to its times; `wraps`: they start over now and then.
+ */
+export function openSegment({ bytes, init }, segment, initInput = null) {
+  let whole = bytes;
+  if (init) {
+    whole = new Uint8Array(init.length + bytes.length);
+    whole.set(init);
+    whole.set(bytes, init.length);
+  }
+  if (isLocked(whole)) throw new UserError("errDrm");
+  const packed = packedAudioStart(bytes);
+  const isTs = whole[0] === 0x47;
+  return {
+    input: new Input({ source: new BufferSource(whole), formats: ALL_FORMATS, ...(isTs && initInput && { initInput }) }),
+    base: (packed ?? 0) + (segment.shift ?? 0),
+    isTs,
+    wraps: isTs || packed != null,
+  };
+}
+
 async function packetsOf(track, base) {
   const sink = new EncodedPacketSink(track);
   const packets = [];
@@ -84,21 +106,10 @@ class Lane {
   }
 
   async #open(segment) {
-    const { bytes, init } = await this.#segments.get(segment);
-    const found = { video: null, audio: null, wraps: false };
-    if (!bytes.length) return found;
-    let whole = bytes;
-    if (init) {
-      whole = new Uint8Array(init.length + bytes.length);
-      whole.set(init);
-      whole.set(bytes, init.length);
-    }
-    if (isLocked(whole)) throw new UserError("errDrm");
-    const packed = packedAudioStart(bytes);
-    const base = (packed ?? 0) + (segment.shift ?? 0);
-    const isTs = whole[0] === 0x47;
-    found.wraps = isTs || packed != null;
-    const input = new Input({ source: new BufferSource(whole), formats: ALL_FORMATS, ...(isTs && this.#earlier && { initInput: this.#earlier }) });
+    const got = await this.#segments.get(segment);
+    if (!got.bytes.length) return { video: null, audio: null, wraps: false };
+    const { input, base, isTs, wraps } = openSegment(got, segment, this.#earlier);
+    const found = { video: null, audio: null, wraps };
     let tracks;
     try {
       tracks = await input.getTracks();
@@ -121,7 +132,8 @@ class Lane {
 
 // --- The clock -----------------------------------------------------------
 
-const near = (time, reference, wraps) => (wraps ? time + TS_WRAP * Math.round((reference - time) / TS_WRAP) : time);
+/** `time`, or if its clock wraps, the nearest to `reference` of all that it may stand for. */
+export const near = (time, reference, wraps) => (wraps ? time + TS_WRAP * Math.round((reference - time) / TS_WRAP) : time);
 
 // Decoding can only start with a key frame, and the few pictures shown before
 // it but sent after it need ones that are not there.

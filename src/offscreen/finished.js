@@ -16,7 +16,7 @@ import { Segments } from "./segments.js";
  * joinTracks(). `promised`: there ought to be sound; `silent`: the site says
  * that none is right.
  */
-async function writeVideo(job, { quality = {}, promised, silent }, join) {
+export async function writeVideo(job, { quality = {}, promised, silent }, join) {
   const { audioOnly } = quality;
   const video = await newVideo(job);
   let found;
@@ -45,9 +45,11 @@ export async function saveStream(job, url, options = {}) {
     if (/^text\/|json/.test(manifest.type)) throw new UserError("errNotVideo");
     return asFile();
   }
+  let silent = null; // { error, server } of an attempt that ended in silence
   for (let skip = 0; ; ) {
     const net = job.net.branch();
     const plan = await makePlan(net, manifest, quality, skip);
+    if (silent && serverOf(plan) === silent.server) throw silent.error;
     if (plan.live) return record(job, liveSource(job.net, plan.live, quality), options);
     const { promised, files } = plan;
     if (files) return saveMedia(job, { ...options, candidates: [files.picture, files.sound].filter(Boolean), exact: true, promised });
@@ -59,6 +61,7 @@ export async function saveStream(job, url, options = {}) {
       // What is missing in one version may be there in the next.
       const lost = e instanceof HttpError || e instanceof StalledError;
       if (!lost || plan.next == null) throw e;
+      if (e instanceof StalledError) silent = { error: e, server: serverOf(plan) };
       console.warn("trying another version of the stream", e);
       skip = plan.next;
     } finally {
@@ -67,12 +70,15 @@ export async function saveStream(job, url, options = {}) {
   }
 }
 
+const serverOf = ({ picture, sound }) => (picture ?? sound)?.[0] && new URL((picture ?? sound)[0].url).origin;
+
 /**
  * Plain files. `exact`: `candidates` are the picture and the sound of this
  * very video. Otherwise they are media files the page fetched, newest first,
  * for a player without a manifest: those as long as the player's `duration`
- * count, others are preloaded neighbours or adverts. Either way there ought to
- * be sound: where there is none, its file may just not have been loaded yet.
+ * count, others are preloaded neighbours or adverts, and none is better than
+ * one of these. Either way there ought to be sound: where there is none, its
+ * file may just not have been loaded yet.
  */
 export async function saveMedia(job, { candidates, duration, exact = false, quality = {}, promised = true, silent = false }) {
   const wanted = exact && quality.audioOnly ? candidates.slice(-1) : candidates;
@@ -83,6 +89,8 @@ export async function saveMedia(job, { candidates, duration, exact = false, qual
     // Of a pair, both are needed.
     if (failed && (exact || !files.length)) throw failed;
     const { picture, sound } = exact ? pair(files) : await pick(files, duration, quality);
+    // The file that is missing may be the one that was refused.
+    if (failed && (!sound || !(picture || quality.audioOnly))) throw failed;
     if (quality.audioOnly ? !sound : !picture && !sound) throw new UserError(quality.audioOnly ? "errNoAudio" : "errNoTracks");
     const used = files.filter((f) => f === picture?.file || f === sound?.file);
     for (const file of files) if (!used.includes(file)) file.close();
@@ -134,7 +142,8 @@ function pair(files) {
 
 async function pick(files, duration, quality) {
   // Two clips in a feed are often about as long. The one that fits best sets
-  // how close the others have to be.
+  // how close the others have to be. Some sites give their player a rounded
+  // length, in whole seconds.
   const known = Number.isFinite(duration);
   const lengths = new Map();
   await Promise.all(
@@ -143,7 +152,8 @@ async function pick(files, duration, quality) {
       lengths.set(f, known ? Math.abs(length - duration) : 0);
     })
   );
-  const closest = Math.min(...[...lengths.values()].filter((d) => d <= Math.max(2, duration * 0.02 || 0)));
+  const allowed = Number.isInteger(duration) ? 1.1 : Math.max(0.35, duration * 0.003 || 0);
+  const closest = Math.min(...[...lengths.values()].filter((d) => d <= allowed));
   const fitting = files.filter((f) => lengths.get(f) <= closest + 0.3);
 
   const pictures = await Promise.all(
@@ -156,6 +166,8 @@ async function pick(files, duration, quality) {
     }))
   );
   const picture = sortVersions(pictures, quality)[0] ?? null;
+  // Sound that fits, but only other videos' pictures: the right one is missing.
+  if (!picture && !quality.audioOnly && files.some((f) => f.pictures.length)) return { picture: null, sound: null };
   const sounds = fitting.flatMap((f) => f.sounds);
   return { picture, sound: sounds.find((s) => s.file === picture?.file) ?? sounds[0] ?? null };
 }
