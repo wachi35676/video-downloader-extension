@@ -19,7 +19,7 @@
 import { codecsOf, isSoundOnly, linesOf, sortSounds, sortVersions } from "./choose.js";
 import { isMpd, planDash } from "./dash.js";
 import { isHls, lockedWith, parseHls } from "./hls.js";
-import { HttpError, MOST_TEXT } from "./net.js";
+import { HttpError, MOST_BYTES } from "./net.js";
 import { UserError } from "./errors.js";
 
 const VERSIONS_TRIED = 3;
@@ -40,13 +40,16 @@ export async function readManifest(net, address) {
   }
   const none = new Error("not a manifest");
   let answer;
+  let sure = false;
   try {
     await net.read(address, {
       opened: (a) => (answer = a),
       write(chunk, at) {
         if (at === 0) text = "";
         text += decoder.decode(chunk, { stream: true });
-        if (text.length > MOST_TEXT || (text.length >= 4096 && !isOne())) throw none;
+        sure ||= text.length >= 4096 && isOne(); // looked at once: that is not for nothing when it is long
+        if (text.length >= 4096 && !sure) throw none;
+        if (text.length > MOST_BYTES) throw new UserError("errDamaged");
       },
     });
   } catch (e) {

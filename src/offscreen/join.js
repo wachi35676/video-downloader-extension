@@ -6,8 +6,9 @@
 // stream was cut (a discontinuity), its clock starts anew; there the next part
 // goes right behind the last one, picture and sound by the same amount.
 
-import { ALL_FORMATS, BufferSource, EncodedPacket, EncodedPacketSink, Input } from "mediabunny";
-import { UserError } from "./errors.js";
+import { ALL_FORMATS, BufferSource, EncodedPacket, EncodedPacketSink, Input, UnsupportedInputFormatError } from "mediabunny";
+import { UserError, damaged } from "./errors.js";
+import { mostFrom } from "./guard.js";
 import { isLocked } from "./mp4.js";
 
 const TS_WRAP = 2 ** 33 / 90_000; // MPEG-TS clocks start over after this many seconds
@@ -42,7 +43,7 @@ export function packedAudioStart(bytes) {
 }
 
 /**
- * A segment (see segments.js) as Mediabunny reads it: { input, base, isTs, wraps }.
+ * A segment (see segments.js) as Mediabunny reads it: { input, size, base, isTs, wraps }.
  * `base` has to be added to its times; `wraps`: they start over now and then.
  */
 export function openSegment({ bytes, init }, segment, initInput = null) {
@@ -57,16 +58,19 @@ export function openSegment({ bytes, init }, segment, initInput = null) {
   const isTs = whole[0] === 0x47;
   return {
     input: new Input({ source: new BufferSource(whole), formats: ALL_FORMATS, ...(isTs && initInput && { initInput }) }),
+    size: whole.length,
     base: (packed ?? 0) + (segment.shift ?? 0),
     isTs,
     wraps: isTs || packed != null,
   };
 }
 
-async function packetsOf(track, base) {
+async function packetsOf(track, base, most) {
   const sink = new EncodedPacketSink(track);
   const packets = [];
+  let bytes = 0;
   for (let p = await sink.getFirstPacket(); p; p = await sink.getNextPacket(p)) {
+    if ((bytes += p.byteLength) > most) throw new UserError("errDamaged");
     packets.push(base ? p.clone({ timestamp: p.timestamp + base }) : p);
   }
   return packets;
@@ -89,7 +93,9 @@ class Lane {
   /** { video, audio, wraps }: each a described track with its `packets`, or null. */
   open(i) {
     if (!this.#opened.has(i)) {
-      const opened = this.#open(this.list[i]);
+      const opened = this.#open(this.list[i]).catch((e) => {
+        throw damaged(e);
+      });
       opened.catch(() => {});
       this.#opened.set(i, opened);
     }
@@ -108,21 +114,19 @@ class Lane {
   async #open(segment) {
     const got = await this.#segments.get(segment);
     if (!got.bytes.length) return { video: null, audio: null, wraps: false };
-    const { input, base, isTs, wraps } = openSegment(got, segment, this.#earlier);
+    const { input, size, base, isTs, wraps } = openSegment(got, segment, this.#earlier);
     const found = { video: null, audio: null, wraps };
-    let tracks;
-    try {
-      tracks = await input.getTracks();
-    } catch (e) {
-      // The wrong key gives noise.
-      throw segment.key ? new UserError("errEncrypted", e.message) : e;
-    }
+    const tracks = await input.getTracks().catch((e) => {
+      if (segment.key) throw new UserError("errEncrypted", e.message); // the wrong key gives noise
+      // Some servers send a web page once the address has expired.
+      throw e instanceof UnsupportedInputFormatError ? new UserError("errNotVideo") : e;
+    });
     for (const kind of this.kinds) {
       const same = tracks.filter((t) => t.type === kind);
       const track = same.find((t) => t.id === this.#ids[kind]) ?? same[0];
       if (!track) continue;
       this.#ids[kind] ??= track.id;
-      found[kind] = { ...(await describe(track)), packets: await packetsOf(track, base) };
+      found[kind] = { ...(await describe(track)), packets: await packetsOf(track, base, mostFrom(size)) };
       if (!found[kind].codec || !found[kind].packets.length) found[kind] = null;
     }
     if (isTs) this.#earlier ??= input;
@@ -142,8 +146,11 @@ function fromKeyFrame(packets) {
   return key < 0 ? [] : packets.slice(key).filter((p) => p.timestamp >= packets[key].timestamp);
 }
 
-/** Where a run of packets starts and ends: { first, last, end }, in seconds of its own clock. */
-function span(packets) {
+/**
+ * Where a run of packets starts and ends: { first, last, end }, in seconds of
+ * its own clock. `alone`: how long a picture stays that has none beside it.
+ */
+function span(packets, alone = 0) {
   let first = Infinity;
   let last = -Infinity;
   let end = -Infinity;
@@ -153,7 +160,7 @@ function span(packets) {
     end = Math.max(end, p.timestamp + p.duration);
   }
   // Some containers do not say how long the last picture stays.
-  if (end <= last && packets.length > 1) end = last + (last - first) / (packets.length - 1);
+  if (end <= last) end = last + (packets.length > 1 ? (last - first) / (packets.length - 1) : alone);
   return { first, last, end };
 }
 
@@ -188,7 +195,7 @@ class Clock {
     if (!track || !this.fits(track)) return nothing;
 
     if (!fresh) {
-      const own = span(track.packets);
+      const own = span(track.packets, list[i].duration);
       const raw = near(own.first, before.raw, wraps);
       const offset = before.offset ?? before.start - before.raw;
       const start = raw + offset;
@@ -200,7 +207,7 @@ class Clock {
     }
     const packets = this.kind === "video" ? fromKeyFrame(track.packets) : track.packets;
     if (!packets.length) return nothing;
-    const own = span(packets);
+    const own = span(packets, list[i].duration);
     const start = started ? before.end : 0;
     return { index: i, offset: start - own.first, start, end: start + own.end - own.first, raw: own.first, fresh: true };
   }
@@ -388,7 +395,7 @@ export async function joinSegments({ picture, sound, together, skipped = new Set
   async function* pictures() {
     let config = video.config;
     let marked = false; // the parameters were changed once: repeat them from now on
-    let until = 0; // where the last picture ended
+    let until = 0; // the last picture stays at least that long
     for (let i = 0; i < picture.length; i++) {
       const { offset, start, end, fresh, empty } = await clock.at(i);
       if (!empty) {
@@ -412,12 +419,16 @@ export async function joinSegments({ picture, sound, together, skipped = new Set
         // If there still is something in the way, this segment runs a touch
         // faster, to be in step again at its end.
         const late = until - start > 0.002 && end - until > 0.1 ? until - start : 0;
-        const pace = 1 - late / (end - start);
+        const pace = late ? 1 - late / (end - start) : 1;
+        const { last } = span(packets);
         for (const p of packets) {
-          const time = end - (end - (p.timestamp + offset)) * pace;
+          const left = end - (p.timestamp + offset);
+          const time = end - left * pace;
+          const duration = (p.duration || (p.timestamp < last ? 0 : left)) * pace;
           const data = extra && p.type === "key" ? joinBytes(extra, p.data) : p.data;
-          yield new EncodedPacket(data, p.type, time, p.duration * pace);
-          until = Math.max(until, time + p.duration * pace);
+          yield new EncodedPacket(data, p.type, time, duration);
+          // How long pictures stay is often said wrongly, by a few milliseconds.
+          until = Math.max(until, time + duration / 2);
         }
       }
       pictureLane.release(i);

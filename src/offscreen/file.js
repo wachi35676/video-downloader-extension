@@ -1,8 +1,9 @@
 // One plain file, fetched as it is: for servers that want a Referer or
 // cookies, which chrome.downloads cannot send along.
 
-import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
+import { ALL_FORMATS, Input } from "mediabunny";
 import { UserError } from "./errors.js";
+import { blobSource, guarded } from "./guard.js";
 
 const PIECE = 2 * 2 ** 20;
 const AT_ONCE = 6;
@@ -20,7 +21,7 @@ export async function fetchFile(job, { url, ext }) {
       job.total = () => size;
       job.progress = () => (size ? net.received / size : 0);
     };
-    answer = await net.read(url, { to: PIECE - 1, orWhole: true, opened, write });
+    answer = await net.read(url, { to: PIECE - 1, orWhole: true, opened, write: guarded(write) });
     const { size, ranges } = answer;
     let next = PIECE;
     const work = async () => {
@@ -60,7 +61,7 @@ export function extension(type, wanted) {
 
 // Servers answer with a web page, too, and with status 200.
 async function inspect(blob) {
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const input = new Input({ source: blobSource(blob), formats: ALL_FORMATS });
   try {
     const tracks = await input.getTracks();
     if (!tracks.length) throw new Error("no tracks");
