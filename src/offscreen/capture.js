@@ -142,6 +142,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
   const sources = new Set(); // MediaSources that are the wanted video
   let duration = look.duration;
   let rounds = 0;
+  let whole = null; // the film as it could be saved, if it only were in one quality
   let limit = setTimeout(() => reject(new UserError("rec_notStarted")), START);
   const until = (ms, key) => {
     clearTimeout(limit);
@@ -206,6 +207,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
       case "left":
         throw new UserError("rec_left");
       case "stuck":
+        if (whole) return resolve(whole); // the player does not repeat what it has given
         throw new UserError("rec_stuck", clock(m.at));
       case "covered":
         return covered();
@@ -223,13 +225,14 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
     if (wrong.length) throw new Error(`not what the browser played: ${wrong.join("; ")}`);
     const holes = missing(tracks, duration, HOLE);
     const again = joined([...holes, ...tracks.flatMap((t) => t.strange)], 1);
-    if (!again.length) return resolve({ film, tracks });
+    if (!holes.length) whole = { film, tracks };
+    if (!again.length) return resolve(whole);
     if (rounds++ < ROUNDS) {
       log("again", again);
-      return port.tell({ type: "again", ranges: again });
+      return port.tell({ type: "again", ranges: again, must: holes.length > 0 });
     }
-    if (holes.length) throw new UserError("rec_holes");
-    resolve({ film, tracks }); // whole, but not in one quality
+    if (!whole) throw new UserError("rec_holes");
+    resolve(whole);
   }
 
   port.listen(hear, () => reject(new UserError("rec_left")));

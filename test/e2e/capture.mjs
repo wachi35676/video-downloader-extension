@@ -17,6 +17,7 @@ const PAGES = {
   scrambled: { film: "film" },
   adaptive: { film: "film" },
   mixed: { film: "film", mixed: true },
+  stubborn: { film: "film", mixed: true },
   evicts: { film: "film" },
   sequence: { film: "film" },
   transport: { film: "film", mixed: true },

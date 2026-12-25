@@ -24,6 +24,7 @@ const ALIKE = 0.8; // see likeness()
 const PLAIN = 6; // pictures with less detail than this say nothing
 const HOLE = 0.25; // s; shorter ones are in the film itself, players skip them
 const STUCK = 6000; // ms without anything new
+const NUDGES = 6; // times to get a player going again
 const INPUT = 1000; // ms: what happens to the video so soon after a click or a key comes from the person
 const THEIRS = 10_000; // ms: … and then it is left alone
 const TAIL = 3000; // ms to wait for a last piece that is shorter than what gaps() lets pass
@@ -60,8 +61,9 @@ function players(root = document, found = []) {
  *   stuck     { at }  the player does not go on
  *   left      the page shows something else now
  * @param {AbortSignal} options.signal
- * @returns {{ again(ranges: [number, number][]): void, over: Promise<void> }}
- *   again: has these stretches fetched once more; over: the video has been given back
+ * @returns {{ again(ranges: [number, number][], must?: boolean): void, over: Promise<void> }}
+ *   again: has these stretches fetched once more (must: they are missing; otherwise it would only be nicer);
+ *   over: the video has been given back
  */
 export function drive({ look, quick, recorder, tell, signal }) {
   let theirs = -Infinity; // when the person last did something with the video
@@ -71,9 +73,11 @@ export function drive({ look, quick, recorder, tell, signal }) {
   const ours = { to: -1, play: false, pause: false }; // what was last done here, which is not theirs
   let current = null; // number of the MediaSource it plays
   let wanted = []; // stretches to be fetched once more
+  let patience = NUDGES;
   let wake = null;
-  const again = (ranges) => {
+  const again = (ranges, must = true) => {
     wanted = ranges;
+    patience = must ? NUDGES : 1;
     wake?.();
   };
 
@@ -304,7 +308,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
       // A player that has enough in hand waits, too, until the playhead comes nearer.
       if (Date.now() - news > STUCK && (quick || ahead < 1)) {
         news = Date.now();
-        if (++nudges > 6) {
+        if (++nudges > patience) {
           tell({ type: "stuck", at: next });
           return "end";
         }

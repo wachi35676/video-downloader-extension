@@ -32,7 +32,7 @@ export function start(onlyH264) {
         driver.over.catch((e) => tell({ type: "failed", text: String(e?.stack ?? e) }));
         return;
       case "again":
-        return driver?.again(data.ranges);
+        return driver?.again(data.ranges, data.must);
       case "stop": // done, given up, or this is another frame of the page
         return stop();
     }

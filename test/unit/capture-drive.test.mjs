@@ -344,3 +344,18 @@ test("a player that does not go on is given up", async () => {
   const { last } = await run([video], seen(1, { duration: 40 }), { until: "stuck", ms: 120_000 });
   assert.equal(Math.round(last.at), 20);
 });
+
+test("… and soon, when it was only asked for something nicer", async () => {
+  let done = false;
+  const video = new Video({ duration: 40, dead: (at) => done && at >= 4 && at < 12 });
+  const { driver, messages, end } = await run([video], seen(1, { duration: 40 }));
+  done = true;
+  video.go();
+  const from = Date.now();
+  driver.again([[4, 12]], false);
+  for (let i = 0; i < 100 && messages.at(-1).type !== "stuck"; i++) await life(500);
+  clearInterval(video.timer);
+  assert.equal(messages.at(-1).type, "stuck");
+  assert.ok(Date.now() - from < 20_000, `${Date.now() - from} ms`);
+  await end();
+});
