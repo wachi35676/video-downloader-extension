@@ -12,6 +12,12 @@ export class UserError extends Error {
   }
 }
 
+/** For an error of whatever reads the media: unless it says something else, the media is at fault. */
+export function damaged(e) {
+  if (userError(e).key !== "errDownloadFailed") return e;
+  return Object.assign(new UserError("errDamaged"), { cause: e });
+}
+
 /** { key, substitutions } for the service worker; substitutions may nest. */
 export const errorPayload = (e) => ({ key: e.key, substitutions: e.substitutions.map((s) => (s instanceof UserError ? errorPayload(s) : String(s))) });
 

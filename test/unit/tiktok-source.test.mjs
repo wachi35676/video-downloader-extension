@@ -55,6 +55,12 @@ test("addresses that need no Referer come first, the others say which one", () =
   ]);
 });
 
+test("http: addresses are asked for with https:, as TikTok's own player does", () => {
+  const { options } = toSource(posts.feed);
+  const plain = JSON.parse(JSON.stringify(posts.feed).replaceAll("https:", "http:"));
+  assert.deepEqual(toSource(plain).options, options);
+});
+
 test("photos with music are no video", () => {
   assert.ok(posts.photo.imagePost);
   assert.equal(toSource(posts.photo), null);

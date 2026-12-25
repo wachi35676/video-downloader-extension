@@ -50,7 +50,7 @@ const box = (n, id) => ({ id: `xgwrapper-${n}-${id}` });
 const playerParts = ({ id, desc, video }) => {
   const { PlayAddrStruct: play, bitrateInfo, duration, codecType, bitrate } = video;
   const videoSource = { id, duration, width: play?.Width, height: play?.Height, url: play?.UrlList, urlKey: play?.UrlKey, codecType, bitrate, format: "MP4" };
-  return [{ bitrateInfo, id, desc, playUrl: play?.UrlList[0], duration }, { videoSource, bitrateInfo, id, urlList: play?.UrlList, duration }, { bitrateInfo, id, containerId: `xgwrapper-0-${id}` }];
+  return [{ bitrateInfo, id, desc, playUrl: play?.UrlList[0], duration, videoInfo: video }, { videoSource, bitrateInfo, id, urlList: play?.UrlList, duration }, { bitrateInfo, id, containerId: `xgwrapper-0-${id}` }];
 };
 const inFeed = (post, duration) =>
   player([{ playerItemId: post.id }, box(0, post.id)], [{ currentItemId: other.id, items: [other, post] }, { item: post }, ...playerParts(post)], duration);
@@ -96,6 +96,18 @@ test("a small card: put together from what its player got, the user from its lin
   assert.deepEqual([post.id, post.author, post.desc], [explore.id, "explore_user_1", explore.desc]);
   assert.deepEqual(post.video.bitrateInfo, explore.video.bitrateInfo);
   assert.deepEqual(post.video.PlayAddrStruct.UrlList, explore.video.PlayAddrStruct.UrlList);
+  assert.deepEqual(page.requests, []);
+});
+
+test("a plain <video> without a box: only the components around it know the post", async () => {
+  page.links = [{ href: `https://www.tiktok.com/@explore_user_1/video/${explore.id}` }];
+  const length = explore.video.duration + 0.4;
+  // A small card while TikTok's little window is open: the player leaves out its inner parts.
+  const card = await findPost(player([{}], [{ items: [other] }, playerParts(explore)[0]], length));
+  assert.deepEqual([card.id, card.author, card.desc, card.video], [explore.id, "explore_user_1", explore.desc, explore.video]);
+  // One of the creator's other videos, next to the open one.
+  const videoProps = { src: explore.video.playAddr, bitrate: explore.video.bitrate, horizontal: false };
+  assert.equal(await findPost(player([{}], [{ itemList: [other, explore], currentItemId: other.id }, { item: explore, index: 1, playing: false }, videoProps], length)), explore);
   assert.deepEqual(page.requests, []);
 });
 

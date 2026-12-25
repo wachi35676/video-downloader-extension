@@ -18,6 +18,10 @@ export function containerFor({ video, audio }) {
   return "mp4";
 }
 
+// Each one leaves a line in the file's index, which grows in memory. That many
+// are a day of video.
+const MOST_PACKETS = 2 ** 23;
+
 /** Writes packets into a file, in the container that suits them. */
 export class Writer {
   #writable;
@@ -27,6 +31,9 @@ export class Writer {
   #moov;
   container = null;
   output = null; // Mediabunny's
+  limit = () => Infinity; // bytes of all packets
+  #packets = 0;
+  #packed = 0;
   bytes = 0;
   seconds = 0;
 
@@ -76,6 +83,8 @@ export class Writer {
   }
 
   async write(kind, packet, config) {
+    this.#packed += packet.byteLength;
+    if (++this.#packets > MOST_PACKETS || this.#packed > this.limit()) throw new UserError("errDamaged");
     await this.#sources[kind].add(packet, { decoderConfig: config });
     this.seconds = Math.max(this.seconds, packet.timestamp + packet.duration);
   }

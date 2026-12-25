@@ -12,9 +12,13 @@
   dialog { border: 0; padding: 16px; }
   #lightbox { width: 700px; } #lightbox video { width: 100%; }
   #menu { inset: auto; left: 420px; top: 100px; width: 200px; height: 160px; margin: 0; border: 1px solid #ccc; background: #fff; }
-  #crumbs { background: #fff; }
+  .veil.light { background: rgb(0 0 0 / .2); }
+  #dots { position: absolute; right: 12px; top: 12px; width: 36px; height: 36px; }
+  #rows { position: absolute; right: 12px; top: 52px; width: 180px; margin: 0; padding: 0; list-style: none; background: #fff; }
+  #rows li { height: 36px; cursor: pointer; }
+  #chat { position: absolute; left: 720px; top: 90px; width: 280px; height: 300px; overflow: auto; background: #eee; }
 </style>
-<header>Site header</header>
+<header>Site header<x-part id="part"></x-part></header>
 <main>
   <!-- A link over everything, and a video that takes no part in clicks. -->
   <div class="player" id="link"><video src="/media/a.mp4" autoplay muted loop style="pointer-events:none"></video><a href="#clicked"></a></div>
@@ -22,13 +26,26 @@
   <div class="player" id="layer"><video src="/media/b.mp4" autoplay muted loop></video><div class="layer" style="cursor:pointer"></div></div>
   <!-- An opaque picture over the video until it plays. -->
   <div class="player" id="poster"><video src="/media/a.mp4" muted preload="metadata"></video><img class="layer" alt="" style="width:100%;height:100%;object-fit:cover" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><rect width='100%25' height='100%25' fill='%23467'/></svg>"></div>
+  <!-- The site's own button in the corner, and the menu that it opens. -->
+  <div class="player" id="owner"><video src="/media/b.mp4" autoplay muted loop></video><button id="dots">⋯</button><ul id="rows" hidden><li id="row1">Save</li><li id="row2">Not interested</li><li id="row3">Copy link</li><li id="row4">Report</li></ul></div>
+  <!-- Beside the first video; it scrolls all the time when asked to. -->
+  <div id="chat"><p style="height:3000px">A chat</p></div>
 </main>
 <div class="veil" id="veil"><div class="login">Sign in to go on</div></div>
 <dialog id="modal"><p>A dialog without a video</p></dialog>
 <dialog id="lightbox" closedby="any"><video src="/media/a.mp4" muted loop controls></video></dialog>
+<x-menu id="tray"></x-menu>
 <div popover="manual" id="menu">A menu over the corner of the first video</div>
 <script>
   window.events = [];
-  for (const type of ["click", "pointerdown", "mousedown", "pointerup", "mouseup", "dblclick"]) document.addEventListener(type, (e) => events.push(`${type} ${e.target.id || e.target.localName}`), true);
+  for (const type of ["click", "pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "auxclick", "contextmenu", "touchstart", "touchend"]) document.addEventListener(type, (e) => events.push(`${type} ${e.target.id || e.target.localName}`), true);
   layer.onclick = () => layer.querySelector("video").pause();
+  dots.onclick = () => (rows.hidden = !rows.hidden);
+  part.attachShadow({ mode: "open" }).innerHTML = "<dialog><p>A dialog of a component's own</p></dialog>";
+  { // a component's own menu, over the same corner: no event of it gets out
+    const root = tray.attachShadow({ mode: "closed" });
+    root.innerHTML = "<div popover=manual style='inset:auto;left:500px;top:90px;width:180px;margin:0;padding:0;border:0;background:#fff'><button style='width:100%;height:120px'>An entry</button></div>";
+    window.openTray = (on) => root.firstChild.togglePopover(on);
+  }
+  setInterval(() => window.chatty && (chat.scrollTop = chat.scrollTop > 2000 ? 0 : chat.scrollTop + 20), 40);
 </script>
