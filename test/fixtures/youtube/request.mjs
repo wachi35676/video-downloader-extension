@@ -3,9 +3,9 @@
 
 import { VideoPlaybackAbrRequest } from "googlevideo/protos";
 
-/** Token sizes, in bytes: a real one, and the stand-in sent before it is ready. */
-export const REAL = 120;
-export const STAND_IN = 21;
+/** Token sizes, in bytes, as seen on 25 December 2026: a real one, and the stand-in sent before it is ready. */
+export const REAL = 99;
+export const STAND_IN = 10;
 
 /** @returns {string} the body, base64 */
 export function playerRequest({ stamp, token, video = 136, audio = 251, buffered = false }) {
@@ -18,7 +18,7 @@ export function playerRequest({ stamp, token, video = 136, audio = 251, buffered
     preferredAudioFormatIds: [id(audio)],
     preferredSubtitleFormatIds: [],
     videoPlaybackUstreamerConfig: new Uint8Array(2000).fill(7),
-    streamerContext: { poToken: token, clientInfo: { clientName: 1, clientVersion: "2.0" }, sabrContexts: [], unsentSabrContexts: [] },
+    streamerContext: { ...(token && { poToken: token }), clientInfo: { clientName: 1, clientVersion: "2.0" }, sabrContexts: [], unsentSabrContexts: [] },
     field1000: [],
   };
   return Buffer.from(VideoPlaybackAbrRequest.encode(message).finish()).toString("base64");

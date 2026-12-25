@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>On air</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- A channel next to a film. -->
+<video id="a" muted></video><video id="b" muted loop></video>
+<script type="module">
+  import { $, hls, ready } from "./generic-play.js";
+  hls($("#a"), "/live/red/master.m3u8");
+  hls($("#b"), "/m/film/master.m3u8");
+  ready($("#a"), $("#b"));
+</script>

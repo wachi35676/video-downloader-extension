@@ -3,23 +3,27 @@
 //   (youtube-formats.js) -> their addresses made valid by YouTube's own player
 //   script (in the sandbox) and the page player's token -> both files fetched
 //   side by side, in pieces (youtube-remote.js) -> joined while they arrive
-//   into one MP4 with Mediabunny (copied, not re-encoded).
+//   into one MP4 (finished.js, join.js).
 // Live streams use the player reply's HLS manifest instead, recorded like any
 // other live HLS stream; recording from the start goes through youtube-live.js.
 //
 // The page has everything a session needs (visitor id, player version), and
 // its player has the token for this video (extension/youtube-token.js). So a
-// save takes one request to YouTube before the download itself, and that one
-// goes without the person's cookies.
+// save takes one request to YouTube before the download itself. None of these
+// requests carries the person's cookies: a video that only they may see is left
+// to the second way (backup()), which goes by their own player's requests.
 
-import { BufferTarget, Conversion, CustomSource, Input, MP4, Mp4OutputFormat, Output, StreamTarget, WEBM } from "mediabunny";
+import { CustomSource, Input, MP4, WEBM } from "mediabunny";
 import { Innertube, Platform, Player } from "youtubei.js/web";
 import { fileName } from "../../extension/youtube-token.js";
 import { UserError } from "./errors.js";
+import { writeVideo } from "./finished.js";
+import { joinTracks } from "./join.js";
+import { AUDIO_BLOB_TYPE } from "./output.js";
 import { callSandbox } from "./sandbox-bridge.js";
 import { allProtected, chooseFormats } from "./youtube-formats.js";
 import { Gate, RemoteFile, sizeOf } from "./youtube-remote.js";
-import { BotCheck, needsSignIn, problemOf, Unplayable } from "./youtube-status.js";
+import { BotCheck, problemOf, Unplayable } from "./youtube-status.js";
 
 // youtubei.js ships no evaluator for browsers; the sandbox page may eval.
 Platform.shim.eval = (data) => callSandbox("eval", { code: data.output });
@@ -27,8 +31,8 @@ Platform.shim.eval = (data) => callSandbox("eval", { code: data.output });
 const CLIENT = "MWEB";
 const LIVE_CLIENT = "ANDROID";
 const CONNECTIONS = 4;
-const IN_MEMORY = 200 * 1024 * 1024; // files up to this size never touch the disk before they are saved
-// The player has its real token a few seconds after the page opened. Until
+// The player shows its real token when it asks for more: after 5 seconds of
+// play, as its first answer holds 20 seconds and it keeps 15 in reserve. Until
 // then it uses a stand-in, which googlevideo serves only this much for.
 const TOKEN_WAIT = 10_000;
 const STAND_IN_BYTES = 1_000_000;
@@ -73,7 +77,7 @@ function playerScript(id) {
 
 // The signatures in a reply are made for one version of the player script; the
 // request names it by this number.
-async function askPlayer(id, { page, token, version, client = CLIENT, cookies = false, signal }) {
+async function askPlayer(id, { page, token, version, client = CLIENT, signal }) {
   const own = page?.client ?? {};
   const yt = await Innertube.create({
     lang: "en", // youtube-status.js reads its reasons
@@ -84,7 +88,7 @@ async function askPlayer(id, { page, token, version, client = CLIENT, cookies = 
     retrieve_innertube_config: false,
     retrieve_player: false,
     enable_session_cache: false,
-    fetch: (input, init) => fetch(input, { ...init, signal, credentials: cookies ? "include" : "omit" }),
+    fetch: (input, init) => fetch(input, { ...init, signal, credentials: "omit" }),
   });
   yt.session.player = { signature_timestamp: version ?? (await playerScript(page?.playerId)).signature_timestamp };
   try {
@@ -108,7 +112,7 @@ const pageOf = ({ tabId, frameId }, id) => Promise.race([askWorker({ type: "yout
  * (if the stream has one) for a fresh DASH manifest address, and `dvr`: can it
  * be recorded from its start?
  */
-async function open(id, page, tabId, signal) {
+async function open(id, page, { tabId, signal, look }) {
   // The page knows the script's number, so the first save after YouTube changed
   // its player need not wait for the script to be loaded and taken apart.
   const version = (await Promise.race([playerScript(page?.playerId).catch(() => null), wait(250)]))?.signature_timestamp || page?.signatureTimestamp;
@@ -116,17 +120,11 @@ async function open(id, page, tabId, signal) {
   const tokenFor = (files) => askWorker({ type: "youtube-token", tabId, files }).catch(() => null);
   const known = await tokenFor(page?.files ?? []);
   const ask = (options) => askPlayer(id, { page, token: known?.token, version, signal, ...options });
-  let info = await ask();
-  let problem = problemOf(info.playability_status);
-  // Some videos open only for a person's own session. Nothing else is asked
-  // for with their cookies.
-  if (needsSignIn(problem) && page?.signedIn) {
-    info = await ask({ cookies: true });
-    problem = problemOf(info.playability_status);
-  }
+  const info = await ask();
+  const problem = problemOf(info.playability_status);
   if (problem) throw problem;
   const live = info.basic_info.is_live ? await openLive(info, ask, known?.token) : null;
-  return { page, info, tokenFor, live, version, ask };
+  return { page, look, info, tokenFor, live, version, ask };
 }
 
 async function openLive(info, ask, token) {
@@ -153,20 +151,32 @@ async function openLive(info, ask, token) {
   };
 }
 
-/** The token googlevideo wants for `parts`, as soon as the page's player has it. */
-async function waitForToken({ page, tokenFor }, all, parts, signal) {
+/**
+ * The token googlevideo wants for `parts`, as soon as the page's player shows
+ * it. A player that is paused, or that has the whole video (a Short under 20
+ * seconds), asks for no more: nothing to wait for then, only the second way is
+ * left (backup()). While an advert runs, the video's turn is still to come.
+ */
+async function waitForToken({ page, look, tokenFor }, all, parts, signal) {
   const files = [...(page?.files ?? []), ...all.map((f) => fileName(f.itag, f.last_modified_ms))];
   const small = parts.every((f) => f.content_length <= STAND_IN_BYTES);
-  for (const until = Date.now() + TOKEN_WAIT; ; await wait(150)) {
+  let now = page;
+  let looked = Date.now();
+  for (let until = looked + TOKEN_WAIT; ; await wait(150)) {
     signal.throwIfAborted();
     const found = await tokenFor(files);
     if (found?.real || (found && small)) return found.token;
-    if (Date.now() > until) throw new UserError("yt_errNoToken");
+    if (now?.more === false || Date.now() > until) throw new UserError("yt_errNoToken");
+    if (now?.advert) until = Date.now() + TOKEN_WAIT;
+    if (Date.now() - looked < 1000) continue;
+    now = await look();
+    looked = Date.now();
   }
 }
 
-/** Downloads an open()ed video (not live) and returns the finished file. */
-async function download(video, { quality, newFile, onProgress, signal }) {
+/** Downloads an open()ed video (not live) for `job` and returns the finished file. */
+async function download(job, video, quality) {
+  const { signal } = job.net;
   const script = await playerScript(video.page?.playerId);
   let { info } = video;
   // The page may run another build of the script than the one taken apart here.
@@ -186,38 +196,33 @@ async function download(video, { quality, newFile, onProgress, signal }) {
       return { url: url.href, size: f.content_length || (await sizeOf(url.href, signal)) };
     })
   );
-  return join(files, { newFile, onProgress, signal });
+  return join(job, files, { quality, promised: parts.some((f) => f.has_audio) });
 }
 
-/** Joins `files` (one with the picture, one with the sound; or one with both) into one MP4 while they arrive. */
-async function join(files, { newFile, onProgress, signal }) {
-  const total = files.reduce((sum, f) => sum + f.size, 0);
-  const inMemory = total <= IN_MEMORY;
-  const handle = inMemory ? null : await newFile();
-  const target = inMemory ? new BufferTarget() : new StreamTarget(await handle.createWritable(), { chunked: true });
-  // In memory, the index can go to the front, where players that stream want it.
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: inMemory ? "in-memory" : false }), target });
+/** What the job says of itself from now on. */
+const tell = (job, done, total) => Object.assign(job, { bytes: () => done, total: () => total, progress: () => done / total });
 
-  let done = 0;
-  const failed = new AbortController(); // one file failing stops the other
+/** Joins `files` (one with the picture, one with the sound; or one with both) while they arrive. */
+async function join(job, files, options) {
+  const over = new AbortController(); // one file failing stops the other
+  const signal = AbortSignal.any([job.net.signal, over.signal]);
   const gate = new Gate(CONNECTIONS);
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  let done = 0;
+  tell(job, done, total);
   const inputs = files.map(({ url, size }) => {
-    const file = new RemoteFile(url, size, { gate, signal: AbortSignal.any([signal, failed.signal]), onBytes: (n) => onProgress((done += n), total) });
+    const file = new RemoteFile(url, size, { gate, signal, onBytes: (n) => tell(job, (done += n), total) });
     return new Input({ formats: [MP4, WEBM], source: new CustomSource({ getSize: () => size, read: (start, end) => file.read(start, end) }) });
   });
   try {
-    const conversions = await Promise.all(inputs.map((input) => Conversion.init({ input, output, composable: true, showWarnings: false })));
-    await output.start();
-    await Promise.all(conversions.map((c) => c.execute()));
-    await output.finalize();
-  } catch (e) {
-    failed.abort(e);
-    await output.cancel().catch(() => {});
-    throw signal.aborted ? signal.reason : e;
+    const tracks = (await Promise.all(inputs.map((input) => input.getTracks()))).flat();
+    const picture = options.quality?.audioOnly ? null : tracks.find((track) => track.isVideoTrack());
+    const sound = tracks.findLast((track) => track.isAudioTrack());
+    return await writeVideo(job, options, (writer, hooks) => joinTracks({ picture, sound }, writer, hooks));
   } finally {
-    inputs.forEach((i) => i.dispose());
+    over.abort();
+    inputs.forEach((input) => input.dispose());
   }
-  return inMemory ? new Blob([target.buffer]) : handle.getFile();
 }
 
 // --- Entry point --------------------------------------------------------------------
@@ -225,8 +230,10 @@ async function join(files, { newFile, onProgress, signal }) {
 /**
  * A second, independent way to the same file, for when this one breaks (a new
  * player script, a refusal). Optional: the module exports
- * `downloadBackup(request, options)`, called like saveYouTube(), returning a
- * Blob or File. A UserError it throws is what the person gets to read.
+ * `downloadBackup(request, { quality, newFile, onProgress, signal })`,
+ * returning a Blob or File. `request` is saveYouTube()'s, `newFile()` gives the
+ * handle of a temporary file, `onProgress(done, total)` hears of bytes. A
+ * UserError it throws is what the person gets to read.
  */
 async function backup() {
   try {
@@ -241,27 +248,33 @@ async function backup() {
 const final = (e, page) => e instanceof BotCheck || e.key === "errDrm" || (e instanceof Unplayable && !page?.playable);
 
 /**
- * Saves the video of `request` ({ url, tabId, frameId } from the worker).
- * Returns { file }, or { live } for a live stream (see open()).
- * `onProgress(done, total)` reports bytes; `newFile()` gives the handle of a
- * new temporary file.
+ * Saves the video of `request` ({ url, tabId, frameId, quality } from the
+ * worker). Returns what perform() (jobs.js) wants to hear of a finished file,
+ * or { live } for a live stream (see open()).
  */
-export async function saveYouTube(request, options) {
-  const id = new URL(request.url).searchParams.get("v");
+export async function saveYouTube(job, request) {
+  const { url, tabId, quality } = request;
+  const { signal } = job.net;
+  const id = new URL(url).searchParams.get("v");
   if (!id) throw new UserError("yt_errNoId");
-  const page = await pageOf(request, id);
+  const look = () => pageOf(request, id);
+  const page = await look();
   try {
-    const video = await open(id, page, request.tabId, options.signal);
-    return video.live ? { live: video.live } : { file: await download(video, options) };
+    const video = await open(id, page, { tabId, signal, look });
+    return video.live ? { live: video.live } : await download(job, video, quality);
   } catch (e) {
-    if (options.signal.aborted) throw options.signal.reason;
+    signal.throwIfAborted();
     const other = final(e, page) ? null : await backup();
     if (!other) throw e;
     console.warn("YouTube: trying the other way", e);
+    const onProgress = (done, total) => tell(job, done, total);
+    onProgress(0, null);
     try {
-      return { file: await other.downloadBackup(request, options) };
+      const file = await other.downloadBackup(request, { quality, newFile: job.newFile, onProgress, signal });
+      return quality?.audioOnly ? { blob: new Blob([file], { type: AUDIO_BLOB_TYPE }), ext: ".m4a" } : { blob: new Blob([file], { type: "video/mp4" }), ext: ".mp4" };
     } catch (e2) {
-      throw options.signal.aborted || e2 instanceof UserError ? e2 : e; // the one that says more
+      signal.throwIfAborted();
+      throw e2 instanceof UserError ? e2 : e; // the one that says more
     }
   }
 }

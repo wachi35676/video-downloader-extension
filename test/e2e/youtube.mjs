@@ -8,8 +8,10 @@
 // one it is.
 
 import assert from "node:assert/strict";
-import { start } from "../kit.mjs";
-import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, VISITOR, WATCH } from "../fixtures/youtube/site.mjs";
+import path from "node:path";
+import { probe, start } from "../kit.mjs";
+import { nameOf } from "../../src/page/youtube-player.js";
+import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
 
 const site = await serve();
 const t = await start("youtube-e2e", { args: site.browser, fresh: true });
@@ -27,8 +29,8 @@ const said = () => t.worker.evaluate(() => said.splice(0));
 const url = (path) => `https://www.youtube.com/${path}`;
 const own = (from) => site.log.slice(from).filter((e) => e.path === "/youtubei/v1/player" || e.path.startsWith("/s/player/") || (e.host.endsWith("googlevideo.com") && e.method === "GET"));
 
-/** Saves what is on screen and checks that it is `video`, whole, H.264 with AAC, without cookies. */
-async function saves(video, { options, title, playerRequests = 1 } = {}) {
+/** Saves what is on screen and checks that it is `video`, whole, under its name, H.264 with AAC, without cookies. */
+async function saves(video, { options, playerRequests = 1 } = {}) {
   const from = site.log.length;
   await said();
   const r = await t.save(undefined, options);
@@ -37,7 +39,8 @@ async function saves(video, { options, title, playerRequests = 1 } = {}) {
   assert.ok(Math.abs(r.file.seconds - video.seconds) < 0.15, `wanted ${video.seconds} s (${video.id}), got ${r.file.seconds} s`);
   assert.match(r.file.video, /^h264 /);
   assert.equal(r.file.audio, "aac");
-  if (title) assert.equal(r.file.name, title);
+  // A second file of that name is "… (1)".
+  assert.equal(r.file.name.replace(/ \(\d+\)(?=\.mp4$)/, ""), `${nameOf({ ...video, short: video.tall })}.mp4`);
   const asked = own(from);
   assert.deepEqual(asked.filter((e) => e.cookies), [], "no cookies in the extension's requests");
   assert.deepEqual(asked.filter((e) => e.status >= 400), [], "nothing refused");
@@ -52,9 +55,35 @@ async function fails(key, options) {
   const { text } = (await said()).at(-1) ?? {};
   assert.equal(r.state, "failed", JSON.stringify(r));
   assert.equal(r.file, null);
-  const wanted = await t.worker.evaluate((k) => chrome.i18n.getMessage("yt_errYouTube", chrome.i18n.getMessage(k)), key);
+  const wanted = await t.worker.evaluate((k) => chrome.i18n.getMessage(k), key);
   assert.equal(text, wanted);
   return { took: r.took, text };
+}
+
+/**
+ * Presses "Download" in the popup, opened for this tab, and waits for the file.
+ * It opens as a tab here, which hides the video: let that play first, as far as
+ * its token.
+ */
+async function popup(quality = "best") {
+  const before = new Set(t.files());
+  const { id, tab } = await t.worker.evaluate(async () => ({ id: chrome.runtime.id, tab: (await chrome.tabs.query({ active: true }))[0].id }));
+  const page = await t.ctx.newPage();
+  try {
+    await page.goto(`chrome-extension://${id}/popup.html?tabId=${tab}`);
+    await page.waitForSelector(".item");
+    const titles = await page.$$eval(".item .title", (all) => all.map((e) => e.value));
+    await page.selectOption(".item .quality", quality);
+    await page.click(".item .actions button");
+    for (let i = 0; i < 300; i++) {
+      const file = t.files().find((f) => !before.has(f));
+      if (file) return { titles, file: probe(path.join(t.downloads, file)) };
+      await t.wait(200);
+    }
+    throw new Error(`no file; the popup says: ${await page.textContent(".item .note")}`);
+  } finally {
+    await page.close();
+  }
 }
 
 const seconds = (list) => `median ${[...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]} s, worst ${Math.max(...list)} s`;
@@ -80,17 +109,17 @@ const shown = () => t.page.evaluate(() => document.querySelector(".html5-video-p
 
 try {
   await check("feed: every Short of it, one after the other", async () => {
-    await t.open(url(`shorts/${SHORTS[0].id}`), 2500);
+    await t.open(url(`shorts/${SHORTS[0].id}?late=0`), 2500);
     const took = [];
     for (const [i, v] of SHORTS.entries()) {
       if (i) await key("ArrowDown"), await t.wait(1200);
-      took.push((await saves(v, { title: `Stand-in Channel - ${v.title}.mp4` })).took);
+      took.push((await saves(v)).took);
     }
     return `${took.length} of ${SHORTS.length}, ${seconds(took)}`;
   });
 
   await check("feed: back up, and right after a swipe", async () => {
-    await t.open(url(`shorts/${SHORTS[5].id}`), 2500);
+    await t.open(url(`shorts/${SHORTS[5].id}?late=0`), 2500);
     const order = [6, 7, 6, 5, 4, 5];
     let at = 5;
     for (const i of order) {
@@ -102,37 +131,29 @@ try {
     return `${order.length} of ${order.length}`;
   });
 
-  await check("feed: loaded ahead, and never asked for again", async () => {
-    await t.open(url(`shorts/${SHORTS[2].id}?once&late=0`), 1500);
-    for (const v of SHORTS.slice(3, 5)) {
-      await key("ArrowDown");
-      await t.wait(1000);
-      await saves(v);
-    }
-  });
-
-  await check("first second: the player's token comes 4 s after the page", async () => {
-    await t.open(url(`shorts/${SHORTS[8].id}?late=4000`), 0);
-    const { took } = await saves(SHORTS[8]);
+  await check("first second: the player shows its token after 5 seconds of play", async () => {
+    await t.open(url(`shorts/${SHORTS[10].id}`), 0);
+    const { took } = await saves(SHORTS[10]);
     return `${took} s`;
   });
 
   await check("watch page", async () => {
     await t.open(url(`watch?v=${WATCH.id}`), 2500);
-    const { took } = await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    const { took } = await saves(WATCH);
     return `${took} s`;
   });
 
-  await check("advert in front: the video, not the advert", async () => {
-    await t.open(url(`watch?v=${WATCH.id}&advert=20000`), 2000);
+  await check("advert in front: the video, not the advert, as soon as that is over", async () => {
+    await t.open(url(`watch?v=${WATCH.id}&advert=12000`), 1500);
     assert.equal(await shown(), ADVERT.id, "the stand-in shows the advert");
-    await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    const { took } = await saves(WATCH);
+    return `${took} s`;
   });
 
   await check("small player", async () => {
     await t.open(url(`watch?v=${WATCH.id}&small`), 2500);
     assert.equal(await t.page.evaluate(() => location.pathname), "/feed/trending");
-    await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    await saves(WATCH);
   });
 
   await check("hover preview", async () => {
@@ -143,17 +164,42 @@ try {
   for (const host of ["youtube.com", "youtube-nocookie.com"])
     await check(`embed on another site: ${host}`, async () => {
       await t.open(`https://other-site.test/?host=${host}&id=${WATCH.id}`, 3000);
-      await saves(WATCH, { title: `${WATCH.title}.mp4` });
+      await saves(WATCH);
     });
 
   await check("dubbed: the original language", async () => {
-    await t.open(url(`watch?v=${DUBBED.id}`), 2500);
+    await t.open(url(`watch?v=${DUBBED.id}&late=0`), 2500);
     const { asked } = await saves(DUBBED);
     assert.deepEqual([...new Set(asked.filter((e) => e.itag === 140).map((e) => e.track))], ["original"]);
   });
 
+  await check("popup: a Short, and only the one on screen", async () => {
+    await t.open(url(`shorts/${SHORTS[11].id}`), 7500);
+    const { titles, file } = await popup();
+    assert.deepEqual(titles, [SHORTS[11].title]);
+    assert.ok(Math.abs(file.seconds - SHORTS[11].seconds) < 0.15, JSON.stringify(file));
+    assert.match(file.video, /^h264 /);
+    assert.equal(file.audio, "aac");
+  });
+
+  await check("popup: an embed on another site", async () => {
+    await t.open(`https://other-site.test/?host=youtube-nocookie.com&id=${WATCH.id}`, 7500);
+    const { titles, file } = await popup();
+    assert.equal(titles.length, 1);
+    assert.ok(Math.abs(file.seconds - WATCH.seconds) < 0.15, JSON.stringify(file));
+    assert.match(file.video, /^h264 /);
+  });
+
+  await check("popup: sound only", async () => {
+    await t.open(url(`watch?v=${WATCH.id}`), 7500);
+    const { file } = await popup("audio");
+    assert.match(file.name, /\.m4a$/);
+    assert.deepEqual([file.video, file.audio], [null, "aac"]);
+    assert.ok(Math.abs(file.seconds - WATCH.seconds) < 0.15, JSON.stringify(file));
+  });
+
   await check("the page runs another build of the player script", async () => {
-    await t.open(url(`shorts/${SHORTS[4].id}?build`), 2500);
+    await t.open(url(`shorts/${SHORTS[4].id}?build&late=0`), 2500);
     // Not at hand yet, and slow: the page's number is tried first, and is wrong.
     site.answer = ({ url }) => url.pathname.startsWith("/s/player/") && new Promise((r) => setTimeout(r, 1500));
     await saves(SHORTS[4], { playerRequests: 2 });
@@ -164,28 +210,39 @@ try {
 
   await check("only the stand-in token, and a file small enough for it", async () => {
     await t.open(url(`shorts/${TINY.id}?never`), 1500);
-    await saves(TINY, { title: `Stand-in Channel - ${TINY.title}.mp4` });
+    const { file } = await saves(TINY);
+    assert.match(file.name, /^Stand-in Channel - #tags #only/);
   });
 
-  await check("only the stand-in token, and a bigger file: says what to do, asks for nothing it won't get", async () => {
-    await t.open(url(`shorts/${SHORTS[3].id}?never`), 1500);
-    const from = site.log.length;
-    const { took } = await fails("yt_errNoToken");
-    assert.equal(own(from).filter((e) => e.host.endsWith("googlevideo.com")).length, 0);
-    return `${took} s`;
-  });
+  for (const [name, address] of [
+    ["the player has the whole Short, and only the stand-in token", `shorts/${SHORTS[3].id}`],
+    ["paused, and only the stand-in token", `shorts/${SHORTS[12].id}?paused`],
+  ])
+    await check(`${name}: said at once, nothing asked for that won't come`, async () => {
+      await t.open(url(address), 1500);
+      const from = site.log.length;
+      const { took } = await fails("yt_errNoToken");
+      assert.equal(own(from).filter((e) => e.host.endsWith("googlevideo.com")).length, 0);
+      assert.ok(took < 5, `${took} s`);
+      return `${took} s`;
+    });
 
-  await check("a bot check: said so, and nothing else tried", async () => {
-    await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
-    site.answer = ({ url, res }) => {
-      if (url.pathname !== "/youtubei/v1/player") return false;
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you’re not a bot" } }));
-      return true;
-    };
-    const from = site.log.length;
-    await fails("yt_errBotCheck");
-    assert.deepEqual(own(from).filter((e) => !e.path.startsWith("/s/player/")).map((e) => e.path), ["/youtubei/v1/player"]);
-  });
+  for (const [name, reason, key] of [
+    ["a bot check: said so, and nothing else tried", "Sign in to confirm you\u2019re not a bot", "yt_errBotCheck"],
+    ["private, though this person's own player shows it: asked once, without cookies", "This is a private video. Please sign in to verify that you may see it.", "yt_errPrivate"],
+  ])
+    await check(name, async () => {
+      await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
+      site.answer = ({ url, res }) => {
+        if (url.pathname !== "/youtubei/v1/player") return false;
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ playabilityStatus: { status: "LOGIN_REQUIRED", reason } }));
+        return true;
+      };
+      const from = site.log.length;
+      await fails(key);
+      const asked = own(from).filter((e) => !e.path.startsWith("/s/player/"));
+      assert.deepEqual(asked.map((e) => [e.path, e.cookies]), [["/youtubei/v1/player", null]]);
+    });
 
   await check("too many requests (429): the same", async () => {
     await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
@@ -196,7 +253,7 @@ try {
   });
 
   await check("googlevideo refuses: said so, not asked again and again", async () => {
-    await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
+    await t.open(url(`shorts/${SHORTS[1].id}?late=0`), 2500);
     site.answer = ({ host, req, res }) => host.endsWith("googlevideo.com") && req.method === "GET" && (res.writeHead(403).end(), true);
     const from = site.log.length;
     await fails("yt_errRefused");
@@ -204,7 +261,7 @@ try {
   });
 
   await check("a line that breaks now and then", async () => {
-    await t.open(url(`shorts/${SHORTS[9].id}`), 2500);
+    await t.open(url(`shorts/${SHORTS[9].id}?late=0`), 2500);
     let n = 0;
     site.answer = ({ host, req, res }) => {
       if (!host.endsWith("googlevideo.com") || req.method !== "GET" || ++n > 2) return false;
@@ -218,7 +275,7 @@ try {
 
   await check("ordinary line (40 Mbit/s, 60 ms): the progress moves", async () => {
     Object.assign(site, { mbps: 40, delay: 60 });
-    await t.open(url(`shorts/${SHORTS[13].id}`), 2500);
+    await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
     const { took, messages, asked } = await saves(SHORTS[13]);
     const steps = new Set(messages.filter((m) => m.state === "downloading").map((m) => Math.round((m.progress ?? 0) * 100)));
     assert.ok(steps.size >= 6, `steps: ${[...steps]}`);

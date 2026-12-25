@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { YTNodes } from "youtubei.js/web";
-import { BotCheck, needsSignIn, problemOf } from "../../src/offscreen/youtube-status.js";
+import { BotCheck, problemOf } from "../../src/offscreen/youtube-status.js";
 
 const said = (status, reason, error_screen) => problemOf({ status, reason, error_screen })?.key ?? null;
 
@@ -22,12 +22,6 @@ test("the reason is often only on the error screen", () => {
   assert.equal(said("UNPLAYABLE", "Video unavailable", screen), "yt_errCountry");
   const gone = new YTNodes.PlayerErrorMessage({ subreason: { simpleText: "This video has been removed by the uploader" } });
   assert.deepEqual(problemOf({ status: "ERROR", reason: "Video unavailable", error_screen: gone }).substitutions, ["Video unavailable: This video has been removed by the uploader"]);
-});
-
-test("which of them a signed-in person may get past", () => {
-  assert.equal(needsSignIn(problemOf({ status: "LOGIN_REQUIRED", reason: "Sign in to confirm your age" })), true);
-  assert.equal(needsSignIn(problemOf({ status: "UNPLAYABLE", reason: "Join this channel to get access" })), true);
-  for (const status of [{ status: "OK" }, { status: "ERROR", reason: "Video unavailable" }, { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you're not a bot" }]) assert.equal(needsSignIn(problemOf(status)), false);
 });
 
 test("each reason in words a person can use", () => {
