@@ -1,12 +1,17 @@
-// DASH support for Mediabunny, which reads HLS but not DASH: mpd-parser turns
-// the MPD into HLS-style playlists, which are served to Mediabunny as virtual
-// .m3u8 files through a CustomPathedSource. Segment URLs stay the real ones.
-// Live (dynamic) MPDs are re-parsed whenever Mediabunny refreshes a playlist.
+// DASH manifests (MPD), read with mpd-parser.
+//
+// A finished one becomes a plan of segments (see plan.js). A live one goes to
+// Mediabunny, which reads HLS but not DASH: the MPD is turned into HLS-style
+// playlists, served as virtual .m3u8 files through a CustomPathedSource with
+// the real segment addresses, and parsed again whenever a playlist is
+// refreshed.
 
 import { CustomPathedSource, BufferSource, UrlSource } from "mediabunny";
-import { parse, addSidxSegmentsToPlaylist } from "mpd-parser";
-import parseSidx from "mux.js/lib/tools/parse-sidx";
+import { parse, addSidxSegmentsToPlaylist, inheritAttributes, stringToMpdXml, toPlaylists } from "mpd-parser";
+import parseSidx from "mux.js/lib/tools/parse-sidx.js";
+import { codecsOf, sortSounds, sortVersions } from "./choose.js";
 import { UserError } from "./errors.js";
+import { boxes } from "./mp4.js";
 
 const VIRTUAL = "https://bvdl.invalid/";
 
@@ -17,6 +22,170 @@ class DrmError extends UserError {
 }
 
 export const isMpd = (text) => /<MPD[\s>]/.test(text.slice(0, 4096));
+
+// --- Finished streams ----------------------------------------------------
+
+const children = (node, name) => Array.from(node.childNodes).filter((n) => n.tagName === name);
+
+// mpd-parser hands on every attribute it finds, but not all of the elements
+// that matter here. So those are written into attributes first.
+function annotate(mpd) {
+  children(mpd, "Period").forEach((period, index) => {
+    children(period, "AdaptationSet").forEach((set, order) => {
+      const properties = [...children(set, "EssentialProperty"), ...children(set, "SupplementalProperty")].map((n) => [
+        n.getAttribute("schemeIdUri") ?? "",
+        n.getAttribute("value") ?? "",
+      ]);
+      const roles = children(set, "Role").map((n) => n.getAttribute("value"));
+      const has = (scheme, values) => properties.some(([s, v]) => scheme.test(s) && (!values || values.includes(v)));
+      for (const version of children(set, "Representation")) {
+        const mark = (name, value) => value && version.setAttribute(name, String(value));
+        version.setAttribute("vdl-period", String(index));
+        version.setAttribute("vdl-order", String(order));
+        mark("vdl-locked", children(set, "ContentProtection").length + children(version, "ContentProtection").length);
+        mark("vdl-trick", has(/trickmode/i) ? 1 : 0); // pictures for seeking
+        mark("vdl-hdr", has(/TransferCharacteristics/, ["16", "18"]) ? 1 : 0);
+        mark("vdl-main", roles.includes("main") ? 1 : 0);
+        // Commentary, or a voice that describes the picture.
+        mark("vdl-described", roles.some((r) => /description|commentary/.test(r)) || children(set, "Accessibility").some((n) => /^(1|description)$/.test(n.getAttribute("value") ?? "")) ? 1 : 0);
+      }
+    });
+  });
+}
+
+function versionOf(info) {
+  const { attributes: a } = info;
+  const type = (a.contentType ?? a.mimeType ?? "").split("/")[0];
+  const { video, audio } = codecsOf(a.codecs);
+  return {
+    info,
+    kind: type === "video" || type === "audio" ? type : type === "text" ? "text" : video ? "video" : audio ? "audio" : "text",
+    both: !!video && !!audio, // picture and sound in one
+    period: Number(a["vdl-period"]),
+    locked: !!a["vdl-locked"],
+    trick: !!a["vdl-trick"],
+    codecs: a.codecs ?? null,
+    bandwidth: a.bandwidth ?? 0,
+    width: a.width || null,
+    height: a.height || null,
+    hdr: !!a["vdl-hdr"],
+    language: a.lang ?? null,
+    name: a.label ?? "",
+    standard: !!a["vdl-main"],
+    described: !!a["vdl-described"],
+  };
+}
+
+function take(sorted) {
+  if (!sorted.length) return null;
+  const open = sorted.find((v) => !v.locked);
+  if (!open) throw new DrmError();
+  return open;
+}
+
+/** See plan.js. */
+export async function planDash(net, url, text, quality) {
+  const mpd = stringToMpdXml(text);
+  if (mpd.getAttribute("type") === "dynamic") return { live: { mpd: { url, text } } };
+  annotate(mpd);
+  const all = inheritAttributes(mpd, { manifestUri: url }).representationInfo.map(versionOf);
+  const periods = [...new Set(all.map((v) => v.period))];
+
+  // Each period (an advert, then the film) has its own versions. After the
+  // first, whatever is most like what was taken there.
+  let like = null;
+  const chosen = periods.map((period) => {
+    const versions = all.filter((v) => v.period === period && !v.trick);
+    const pictures = sortVersions(versions.filter((v) => v.kind === "video"), quality);
+    const close = like && pictures.filter((v) => v.width === like.width && v.height === like.height && codecsOf(v.codecs).video === codecsOf(like.codecs).video);
+    const picture = quality.audioOnly ? null : take(close?.length ? close : pictures);
+    const sounds = versions.filter((v) => v.kind === "audio");
+    const sound = sounds.length ? take(sortSounds(sounds, like?.spoken)) : null;
+    like ??= picture && { ...picture, spoken: sound?.language };
+    return { period, picture: picture ?? (sound ? null : take(pictures)), sound };
+  }).filter((c) => c.picture || c.sound);
+  if (!chosen.length) throw new UserError("errMpdNoTracks");
+
+  const promised = chosen.some((c) => c.sound || c.picture?.both) ? true : chosen[0].picture?.codecs ? false : null;
+  const whole = (v) => !v || isWholeFile(v.info);
+  if (chosen.length === 1 && whole(chosen[0].picture) && whole(chosen[0].sound)) {
+    const address = (v) => v?.info.attributes.baseUrl ?? null;
+    return { files: { picture: address(chosen[0].picture), sound: address(chosen[0].sound) }, promised };
+  }
+  const lists = { picture: [], sound: [] };
+  for (const c of chosen) {
+    const [picture, sound] = await Promise.all([segmentsOf(net, c.picture), segmentsOf(net, c.sound)]);
+    lists.picture.push(...picture);
+    lists.sound.push(...sound);
+  }
+  for (const list of Object.values(lists)) {
+    let start = 0;
+    for (const s of list) {
+      s.start = start;
+      start += s.duration;
+    }
+  }
+  const { picture, sound } = lists;
+  return {
+    picture: picture.length ? picture : null,
+    sound: sound.length ? sound : null,
+    together: !sound.length,
+    skipped: new Set(),
+    promised,
+  };
+}
+
+// Nothing but an address: one file from start to end. (WebM files have an
+// index of their own kind, which mpd-parser does not read.)
+const isWholeFile = ({ attributes, segmentInfo: { template, list, base } }) => !template && !list && (!base?.indexRange || /webm/.test(attributes.mimeType));
+
+// The pieces of a file that its index (a sidx box in bytes [from, to]) lists.
+async function indexed(net, url, from, to) {
+  const { bytes } = await net.bytes(url, { from, to });
+  const box = [...boxes(bytes)].find((b) => b.type === "sidx");
+  if (!box) throw new UserError("errMpdNoTracks");
+  const { timescale, firstOffset, references } = parseSidx(bytes.subarray(box.body, box.end));
+  let offset = from + box.end + firstOffset;
+  const pieces = [];
+  for (const { referenceType, referencedSize, subsegmentDuration } of references) {
+    // Long files have an index of indexes.
+    if (referenceType === 1) pieces.push(...(await indexed(net, url, offset, offset + referencedSize - 1)));
+    else pieces.push({ resolvedUri: url, byterange: { offset, length: referencedSize }, duration: subsegmentDuration / timescale });
+    offset += referencedSize;
+  }
+  return pieces;
+}
+
+async function segmentsOf(net, version) {
+  if (!version) return [];
+  const { info, period } = version;
+  const [playlist] = toPlaylists([info]);
+  if (playlist.sidx && !isWholeFile(info)) {
+    const { resolvedUri, byterange, map } = playlist.sidx;
+    const pieces = await indexed(net, resolvedUri, byterange.offset, byterange.offset + byterange.length - 1);
+    playlist.segments = pieces.map((piece) => ({ ...piece, map }));
+  }
+  // The media's own clock need not start with the period.
+  const { presentationTimeOffset = 0, timescale = 1 } = { ...info.attributes, ...info.segmentInfo.template, ...info.segmentInfo.list, ...info.segmentInfo.base };
+  const seconds = info.attributes.periodDuration ?? info.attributes.sourceDuration ?? 0;
+  const place = (s) => ({ url: s.resolvedUri, offset: Number(s.byterange?.offset ?? 0), length: s.byterange ? Number(s.byterange.length) : null });
+  const segments = playlist.segments ?? [{ resolvedUri: info.attributes.baseUrl, duration: seconds }];
+  // Counted from the length: the last one may turn out not to be there.
+  const counted = !!info.segmentInfo.template && !info.segmentInfo.segmentTimeline;
+  return segments.map((s, i) => ({
+    ...place(s),
+    duration: s.duration || 0,
+    start: 0,
+    part: period,
+    sequence: i,
+    map: s.map && s.map.resolvedUri !== s.resolvedUri ? { ...place(s.map), key: null } : s.map?.byterange ? { ...place(s.map), key: null } : null,
+    key: null,
+    shift: -presentationTimeOffset / timescale,
+    optional: counted && i === segments.length - 1,
+  }));
+}
+
+// --- Live streams --------------------------------------------------------
 
 // The best video of at most `maxLines` (else the smallest) and the best
 // audio; `audioOnly` keeps just the audio when there is a separate one.
@@ -38,14 +207,10 @@ function pickVariants(manifest, { maxLines = Infinity, audioOnly = false } = {})
 }
 
 // SegmentBase representations list their segments in a sidx box.
-async function resolveSidx(playlist, fetchInit) {
+async function resolveSidx(net, playlist) {
   if (!playlist?.sidx || playlist.segments?.length) return;
   const { resolvedUri, byterange } = playlist.sidx;
-  const res = await fetch(resolvedUri, {
-    ...fetchInit,
-    headers: { Range: `bytes=${byterange.offset}-${byterange.offset + byterange.length - 1}` },
-  });
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const { bytes } = await net.bytes(resolvedUri, { from: byterange.offset, to: byterange.offset + byterange.length - 1 });
   addSidxSegmentsToPlaylist(playlist, parseSidx(bytes.subarray(8)), resolvedUri);
 }
 
@@ -99,7 +264,8 @@ function mediaPlaylist(playlist, sequences) {
   return lines.join("\n") + "\n";
 }
 
-export function dashSource(mpdUrl, firstText, fetchInit, sourceOptions, quality) {
+/** `net` fetches the manifest, `sourceOptions` are for Mediabunny's own requests. */
+export function dashSource(net, mpdUrl, firstText, sourceOptions, quality) {
   let text = firstText;
   let fetchedAt = Date.now();
   let serverOffset = 0;
@@ -107,16 +273,15 @@ export function dashSource(mpdUrl, firstText, fetchInit, sourceOptions, quality)
 
   async function load() {
     if (Date.now() - fetchedAt > 1000) {
-      const res = await fetch(mpdUrl, fetchInit);
-      text = await res.text();
+      const answer = await net.text(mpdUrl);
+      text = answer.text;
       fetchedAt = Date.now();
-      const date = Date.parse(res.headers.get("date") ?? "");
-      if (date) serverOffset = date - fetchedAt;
+      if (answer.date) serverOffset = answer.date - fetchedAt;
     }
     const manifest = parse(text, { manifestUri: mpdUrl, NOW: Date.now(), clientOffset: serverOffset });
     const variants = pickVariants(manifest, quality);
     if (!variants.video && !variants.audio) throw new UserError("errMpdNoTracks");
-    await Promise.all([resolveSidx(variants.video, fetchInit), resolveSidx(variants.audio, fetchInit)]);
+    await Promise.all([resolveSidx(net, variants.video), resolveSidx(net, variants.audio)]);
     return variants;
   }
 

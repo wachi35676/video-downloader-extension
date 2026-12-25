@@ -15,9 +15,17 @@
     "message": "Video Downloader (recording)",
     "description": "Toolbar button tooltip while a live stream records"
   },
-  "notifyRefused": {
-    "message": "Couldn't get the video (the server refused)",
-    "description": "Notification"
+  "notifyFailed": {
+    "message": "Couldn't save “$p1$”: $p2$",
+    "description": "Notification, when the video's button is no longer there to say it. $1: title, $2: reason",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      },
+      "p2": {
+        "content": "$2"
+      }
+    }
   },
   "notifyRecording": {
     "message": "Recording the live stream. Stop and save it from the extension's button",
@@ -40,6 +48,45 @@
         "content": "$1"
       }
     }
+  },
+  "errRefused": {
+    "message": "The site refused the download"
+  },
+  "errGone": {
+    "message": "The video is no longer there"
+  },
+  "errPartMissing": {
+    "message": "A part of the video is missing on the server (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errServer": {
+    "message": "The site has a problem right now (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errStalled": {
+    "message": "The site stopped sending the video"
+  },
+  "errNetwork": {
+    "message": "The connection to the site broke off"
+  },
+  "errDisk": {
+    "message": "There isn't enough space on the disk"
+  },
+  "errNoSound": {
+    "message": "The sound is missing"
+  },
+  "errNotVideo": {
+    "message": "The site sent something other than a video"
   },
   "errEncrypted": {
     "message": "Can't get it because of encryption/DRM: $p1$",
@@ -73,6 +120,26 @@
   },
   "errDrm": {
     "message": "DRM-protected streams are not supported"
+  },
+  "errOffline": {
+    "message": "No internet connection",
+    "description": "Why a video could not be saved (this and the err… messages below)"
+  },
+  "errNotWritten": {
+    "message": "The file couldn't be written to the disk"
+  },
+  "errBlocked": {
+    "message": "The browser blocked the file"
+  },
+  "errNotFound": {
+    "message": "The video file wasn't found"
+  },
+  "errOther": {
+    "message": "Something went wrong"
+  },
+  "noteAsking": {
+    "message": "The browser asks if you want to keep it",
+    "description": "On-video button, while the browser asks about a file it finds unsafe. At most 40 characters"
   },
   "errMpdNoTracks": {
     "message": "The MPD has no playable tracks"
