@@ -1,0 +1,307 @@
+[
+ {
+  "data": {
+   "clip": {
+    "id": "3207364882",
+    "slug": "CulturedAmazingKuduDatSheffy-TiZ_-ixAGYR3y2Uy",
+    "title": "A day in the life of xQc",
+    "durationSeconds": 60,
+    "broadcaster": {
+     "id": "71092938",
+     "login": "xqc",
+     "displayName": "xQc",
+     "__typename": "User"
+    },
+    "__typename": "Clip"
+   }
+  },
+  "extensions": {
+   "operationName": "ClipFeedLandedClip"
+  }
+ },
+ {
+  "data": {
+   "clip": {
+    "id": "3207364882",
+    "playbackAccessToken": {
+     "signature": "0123456789abcdef0123456789abcdef01234567",
+     "value": "{\"authorization\":{\"forbidden\":false,\"reason\":\"\"},\"clip_slug\":\"CulturedAmazingKuduDatSheffy-TiZ_-ixAGYR3y2Uy\",\"expires\":1798270134,\"version\":3}",
+     "__typename": "PlaybackAccessToken"
+    },
+    "videoQualities": [
+     {
+      "frameRate": 0,
+      "quality": "1080",
+      "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/1080/index.mp4",
+      "__typename": "ClipVideoQuality"
+     },
+     {
+      "frameRate": 0,
+      "quality": "720",
+      "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/720/index.mp4",
+      "__typename": "ClipVideoQuality"
+     },
+     {
+      "frameRate": 0,
+      "quality": "480",
+      "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/480/index.mp4",
+      "__typename": "ClipVideoQuality"
+     },
+     {
+      "frameRate": 0,
+      "quality": "360",
+      "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/360/index.mp4",
+      "__typename": "ClipVideoQuality"
+     }
+    ],
+    "assets": [
+     {
+      "id": "7473b571-0118-4b71-afbd-177198bb05de/LANDSCAPE",
+      "aspectRatio": 1.7777777777777777,
+      "videoQualities": [
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 1080,
+        "quality": "1080",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/1080/index.mp4",
+        "videoCodec": "AVC",
+        "width": 1920,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 720,
+        "quality": "720",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/720/index.mp4",
+        "videoCodec": "AVC",
+        "width": 1280,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 480,
+        "quality": "480",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/480/index.mp4",
+        "videoCodec": "AVC",
+        "width": 852,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 360,
+        "quality": "360",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/landscape/avc/360/index.mp4",
+        "videoCodec": "AVC",
+        "width": 640,
+        "__typename": "ClipVideoQuality"
+       }
+      ],
+      "__typename": "ClipAsset"
+     },
+     {
+      "id": "7473b571-0118-4b71-afbd-177198bb05de/PORTRAIT",
+      "aspectRatio": 0.5625,
+      "videoQualities": [
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 1536,
+        "quality": "864",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/portrait/avc/864/index.mp4",
+        "videoCodec": "AVC",
+        "width": 864,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 1280,
+        "quality": "720",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/portrait/avc/720/index.mp4",
+        "videoCodec": "AVC",
+        "width": 720,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 852,
+        "quality": "480",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/portrait/avc/480/index.mp4",
+        "videoCodec": "AVC",
+        "width": 480,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 0,
+        "codecs": "",
+        "frameRate": 0,
+        "height": 640,
+        "quality": "360",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/7473b571-0118-4b71-afbd-177198bb05de/portrait/avc/360/index.mp4",
+        "videoCodec": "AVC",
+        "width": 360,
+        "__typename": "ClipVideoQuality"
+       }
+      ],
+      "__typename": "ClipAsset"
+     }
+    ],
+    "__typename": "Clip"
+   }
+  },
+  "extensions": {
+   "operationName": "VideoAccessToken_Clip"
+  }
+ },
+ {
+  "data": {
+   "games": [
+    {
+     "clips": {
+      "edges": [
+       {
+        "node": {
+         "id": "65830676",
+         "slug": "ChillyWonderfulShallotWutFace-7xX-uMiUG6f9BRwn",
+         "title": "I mustache you a question",
+         "durationSeconds": 10,
+         "broadcaster": {
+          "id": "1543616005",
+          "login": "tastyteacups",
+          "displayName": "tastyteacups",
+          "__typename": "User"
+         },
+         "__typename": "Clip"
+        },
+        "__typename": "ClipEdge"
+       }
+      ],
+      "__typename": "ClipConnection"
+     },
+     "__typename": "Game"
+    }
+   ]
+  },
+  "extensions": {
+   "operationName": "ClipFeedCategoryClips"
+  }
+ },
+ {
+  "data": {
+   "clip": {
+    "id": "65830676",
+    "playbackAccessToken": {
+     "signature": "0123456789abcdef0123456789abcdef01234567",
+     "value": "{\"authorization\":{\"forbidden\":false,\"reason\":\"\"},\"clip_slug\":\"ChillyWonderfulShallotWutFace-7xX-uMiUG6f9BRwn\",\"expires\":1798270134,\"version\":3}",
+     "__typename": "PlaybackAccessToken"
+    },
+    "videoQualities": [
+     {
+      "frameRate": 21.367250442504883,
+      "quality": "720",
+      "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/74fd82e4-e93c-427d-a338-88deb82f7182/landscape/h264/720/index.mp4",
+      "__typename": "ClipVideoQuality"
+     }
+    ],
+    "assets": [
+     {
+      "id": "74fd82e4-e93c-427d-a338-88deb82f7182/LANDSCAPE",
+      "aspectRatio": 1.7777777777777777,
+      "videoQualities": [
+       {
+        "bitrate": 149893,
+        "codecs": "av01.0.05M.08",
+        "frameRate": 21.367250442504883,
+        "height": 720,
+        "quality": "720",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/74fd82e4-e93c-427d-a338-88deb82f7182/landscape/av1/source/index.mp4",
+        "videoCodec": "AV1",
+        "width": 1280,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 104479,
+        "codecs": "av01.0.04M.08",
+        "frameRate": 30,
+        "height": 480,
+        "quality": "480",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/74fd82e4-e93c-427d-a338-88deb82f7182/landscape/av1/480/index.mp4",
+        "videoCodec": "AV1",
+        "width": 854,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 100530,
+        "codecs": "av01.0.01M.08",
+        "frameRate": 30,
+        "height": 360,
+        "quality": "360",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/74fd82e4-e93c-427d-a338-88deb82f7182/landscape/av1/360/index.mp4",
+        "videoCodec": "AV1",
+        "width": 640,
+        "__typename": "ClipVideoQuality"
+       }
+      ],
+      "__typename": "ClipAsset"
+     },
+     {
+      "id": "74fd82e4-e93c-427d-a338-88deb82f7182/PORTRAIT",
+      "aspectRatio": 0.5625,
+      "videoQualities": [
+       {
+        "bitrate": 118108,
+        "codecs": "av01.0.05M.08",
+        "frameRate": 21.367250442504883,
+        "height": 1280,
+        "quality": "720",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/74fd82e4-e93c-427d-a338-88deb82f7182/portrait/av1/source/index.mp4",
+        "videoCodec": "AV1",
+        "width": 720,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 87116,
+        "codecs": "av01.0.04M.08",
+        "frameRate": 30,
+        "height": 854,
+        "quality": "480",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/74fd82e4-e93c-427d-a338-88deb82f7182/portrait/av1/480/index.mp4",
+        "videoCodec": "AV1",
+        "width": 480,
+        "__typename": "ClipVideoQuality"
+       },
+       {
+        "bitrate": 83552,
+        "codecs": "av01.0.01M.08",
+        "frameRate": 30,
+        "height": 640,
+        "quality": "360",
+        "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/74fd82e4-e93c-427d-a338-88deb82f7182/portrait/av1/360/index.mp4",
+        "videoCodec": "AV1",
+        "width": 360,
+        "__typename": "ClipVideoQuality"
+       }
+      ],
+      "__typename": "ClipAsset"
+     }
+    ],
+    "__typename": "Clip"
+   }
+  },
+  "extensions": {
+   "operationName": "VideoAccessToken_Clip"
+  }
+ }
+]
