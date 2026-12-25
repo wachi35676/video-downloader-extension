@@ -33,6 +33,53 @@
       }
     }
   },
+  "errRefused": {
+    "message": "サイトが動画の送信を拒否しました (HTTP $p1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errGone": {
+    "message": "動画のアドレスが無効になっています (HTTP $p1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPartMissing": {
+    "message": "動画の一部がサーバーにありません (HTTP $p1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errServer": {
+    "message": "サイトのサーバーに問題があります (HTTP $p1$)",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errStalled": {
+    "message": "サイトからの動画の送信が止まりました"
+  },
+  "errNetwork": {
+    "message": "サイトに接続できません"
+  },
+  "errDisk": {
+    "message": "ディスクの空き容量が足りません"
+  },
+  "errNoSound": {
+    "message": "この動画の音声が見つかりませんでした"
+  },
+  "errNotVideo": {
+    "message": "サイトから動画ではないデータが届きました"
+  },
   "errEncrypted": {
     "message": "暗号化/DRMのため取得できません: $p1$",
     "placeholders": {

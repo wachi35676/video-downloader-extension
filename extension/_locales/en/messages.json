@@ -41,6 +41,57 @@
       }
     }
   },
+  "errRefused": {
+    "message": "The site refused to send the video (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errGone": {
+    "message": "The video's address no longer works (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errPartMissing": {
+    "message": "A part of the video is missing on the server (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errServer": {
+    "message": "The site's server has a problem (HTTP $p1$)",
+    "description": "$1: HTTP status",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
+  "errStalled": {
+    "message": "The site stopped sending the video"
+  },
+  "errNetwork": {
+    "message": "Can't reach the site"
+  },
+  "errDisk": {
+    "message": "Not enough free disk space"
+  },
+  "errNoSound": {
+    "message": "The sound of this video wasn't found"
+  },
+  "errNotVideo": {
+    "message": "The site sent something that isn't a video"
+  },
   "errEncrypted": {
     "message": "Can't get it because of encryption/DRM: $p1$",
     "description": "$1: error details",
