@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>TITLE</title>
+<!-- Vimeo's player as far as it matters here, not a copy of it: its settings are in the
+     page or fetched, and it plays the parts named in a list that is no manifest. -->
+<style>html,body{margin:0;height:100%;background:#000}.vp-video{position:relative;width:100%;height:100vh}video{width:100%;height:100%}</style>
+<div class="vp-video"><video muted loop playsinline></video></div>
+<script>SETTINGS</script>
+<script type="module">
+  const video = document.querySelector("video");
+  const id = location.pathname.split("/").pop();
+  const settings = window.playerConfig ?? (await (await fetch(`https://player.vimeo.com/video/${id}/config?h=0&s=0`)).json());
+  const { cdns, default_cdn } = settings.request.files.dash;
+
+  async function play() {
+    const list = await (await fetch(cdns[default_cdn].avc_url)).json();
+    const source = new MediaSource();
+    video.src = URL.createObjectURL(source);
+    await new Promise((resolve) => source.addEventListener("sourceopen", resolve, { once: true }));
+    const load = async ({ mime_type, codecs, base_url, init_segment, segments }) => {
+      const buffer = source.addSourceBuffer(`${mime_type}; codecs="${codecs}"`);
+      const add = (data) => new Promise((resolve) => (buffer.addEventListener("updateend", resolve, { once: true }), buffer.appendBuffer(data)));
+      await add(Uint8Array.from(atob(init_segment), (c) => c.charCodeAt(0)));
+      for (const { url } of segments) await add(await (await fetch(new URL(base_url + url, cdns[default_cdn].avc_url))).arrayBuffer());
+    };
+    await Promise.all([...list.video, ...list.audio].map(load));
+    source.endOfStream();
+    await video.play();
+  }
+  if (window.playerConfig && !new URLSearchParams(location.search).has("autoplay")) document.querySelector(".vp-video").addEventListener("click", play, { once: true });
+  else play();
+</script>

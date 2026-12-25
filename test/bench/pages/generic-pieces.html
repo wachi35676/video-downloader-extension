@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>In pieces</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- Numbered pieces, and no manifest anywhere. -->
+<video muted loop></video>
+<script type="module">
+  import { $, feed, files, pieces, ready } from "./generic-play.js";
+  await feed($("video"), files(pieces("film", 16, 0)), files(pieces("film", 16, 1)));
+  ready($("video"));
+</script>

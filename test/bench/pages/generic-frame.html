@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Player</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- The player that generic-frames.html and generic-parent.html show in a frame. -->
+<style>body{margin:0}video{width:100vw;height:100vh}</style><video muted loop></video>
+<script type="module">
+  import { $, hls, ready } from "./generic-play.js";
+  const clip = new URLSearchParams(location.search).get("clip");
+  if (clip) hls($("video"), `/m/${clip}/master.m3u8`);
+  else {
+    // From the page around it: the manifest itself.
+    const text = await new Promise((r) => addEventListener("message", (e) => r(e.data), { once: true }));
+    hls($("video"), URL.createObjectURL(new Blob([text], { type: "application/vnd.apple.mpegurl" })));
+  }
+  ready($("video"));
+</script>

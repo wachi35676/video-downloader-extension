@@ -30,8 +30,8 @@ YouTube-only code is wrapped in `// #if youtube` … `// #endif` (`<!-- #if yout
 ## Setup
 
 ```sh
-npm install
-npm run build     # builds extension/dist (full edition)
+npm ci --ignore-scripts   # exactly what package-lock.json names; no package runs anything of its own
+npm run build             # builds extension/dist (full edition)
 ```
 
 Open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and pick `extension/`.
@@ -72,10 +72,6 @@ Files are saved to `Downloads/<title>.mp4` (Chrome numbers duplicates).
 | `src/offscreen/youtube-live.js` | YouTube live from the start, like yt-dlp's `--live-from-start` (DASH segments by sequence number) |
 | `src/sandbox/main.js` | Sandbox page where eval is allowed (runs YouTube's player JS for deciphering) |
 | `scripts/build.mjs` | Builds the full and store editions |
-
-## Development bridge
-
-`extension/` (not the packaged editions) carries a small bridge for testing in a real, logged-in Chrome profile: pages on `localhost` / `127.0.0.1` can call `chrome.runtime.sendMessage(<extension id>, { cmd, ... })` to reload the extension, open the popup for a tab and press its buttons, read the queue, progress and recent downloads, stop a recording, and delete test downloads. See the `#if dev` block in `extension/background.js`. The packaged builds drop it, together with the manifest's `externally_connectable`.
 
 Libraries: [Mediabunny](https://mediabunny.dev) (MPL-2.0), [mpd-parser](https://github.com/videojs/mpd-parser) and [mux.js](https://github.com/videojs/mux.js) (Apache-2.0; mux.js only for sidx parsing), [youtubei.js](https://github.com/LuanRT/YouTube.js) and [googlevideo](https://github.com/LuanRT/googlevideo) (MIT; googlevideo reads the PO token from the player's requests). Each build writes `dist/THIRD_PARTY_LICENSES.txt` with the license of every bundled package.
 

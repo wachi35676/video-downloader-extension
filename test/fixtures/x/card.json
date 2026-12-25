@@ -1,0 +1,59 @@
+{
+ "data": {
+  "tweet_result_by_rest_id": {
+   "rest_id": "1349794411333394432",
+   "result": {
+    "__isTweetResult": "Tweet",
+    "__typename": "Tweet",
+    "card": {
+     "__typename": "Card",
+     "legacy": {
+      "__typename": "LegacyCard",
+      "binding_values": [
+       {
+        "key": "unified_card",
+        "value": {
+         "string_value": "{\"type\":\"video_website\",\"component_objects\":{\"details_1\":{\"type\":\"details\",\"data\":{\"title\":{\"content\":\"Sean Marks Media Session 1.14\",\"is_rtl\":false},\"subtitle\":{\"content\":\"youtube.com\",\"is_rtl\":false},\"destination\":\"browser_with_docked_media_1\"}},\"media_1\":{\"type\":\"media\",\"data\":{\"id\":\"13_1349774757969989634\",\"destination\":\"browser_with_docked_media_1\"}}},\"destination_objects\":{\"browser_with_docked_media_1\":{\"type\":\"browser_with_docked_media\",\"data\":{\"url_data\":{\"url\":\"https://www.youtube.com/watch?v=yUMUPyii1m8\",\"vanity\":\"youtube.com\"},\"media_id\":\"13_1349774757969989634\"}}},\"components\":[\"media_1\",\"details_1\"],\"media_entities\":{\"13_1349774757969989634\":{\"id\":1349774757969989600,\"id_str\":\"1349774757969989634\",\"media_url\":\"\",\"media_url_https\":\"https://pbs.twimg.com/amplify_video_thumb/1349774757969989634/img/b7B-_gc0mOUD6swn.jpg\",\"url\":\"\",\"display_url\":\"\",\"expanded_url\":\"\",\"type\":\"video\",\"original_info\":{\"width\":1280,\"height\":720},\"source_user_id\":18552281,\"source_user_id_str\":\"18552281\",\"video_info\":{\"aspect_ratio\":[16,9],\"duration_millis\":324484,\"variants\":[{\"bitrate\":288000,\"content_type\":\"video/mp4\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/vid/480x270/MREU_bAJlRR37g_U.mp4?tag=14\"},{\"bitrate\":832000,\"content_type\":\"video/mp4\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/vid/640x360/G4Ll8LaEww6LP6zh.mp4?tag=14\"},{\"content_type\":\"application/x-mpegURL\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/pl/DAbSHzR7NifE-l3O.m3u8?tag=14\"},{\"bitrate\":2176000,\"content_type\":\"video/mp4\",\"url\":\"https://video.twimg.com/amplify_video/1349774757969989634/vid/1280x720/AV7bMKd5YgI9is_d.mp4?tag=14\"}]},\"media_key\":\"13_1349774757969989634\"}}}",
+         "type": "STRING"
+        }
+       },
+       {
+        "key": "card_url",
+        "value": {
+         "string_value": "https://twitter.com",
+         "type": "STRING"
+        }
+       }
+      ],
+      "name": "unified_card",
+      "url": "card://1349792140885372929"
+     }
+    },
+    "core": {
+     "user_results": {
+      "rest_id": "18552281",
+      "result": {
+       "__typename": "User",
+       "core": {
+        "name": "Brooklyn Nets",
+        "screen_name": "BrooklynNets"
+       },
+       "rest_id": "18552281"
+      }
+     }
+    },
+    "details": {
+     "created_at_ms": 1610651040000,
+     "display_text_range": [
+      0,
+      97
+     ],
+     "full_text": "WATCH: Sean Marks' full media session after our acquisition of 8-time NBA All-Star James Harden 🎙"
+    },
+    "legacy": {},
+    "media_entities2": [],
+    "rest_id": "1349794411333394432"
+   }
+  }
+ }
+}

@@ -16,6 +16,7 @@
   "host_permissions": [
     "<all_urls>"
   ],
+  "incognito": "not_allowed",
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -70,6 +71,27 @@
       "run_at": "document_start",
       "all_frames": true,
       "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/bluesky.js"],
+      "matches": ["*://*.bsky.app/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/twitch.js"],
+      "matches": ["*://*.twitch.tv/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/vimeo.js"],
+      "matches": ["*://*.vimeo.com/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
     }
   ],
   "action": {
@@ -91,11 +113,5 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  },
-  "externally_connectable": {
-    "matches": [
-      "http://127.0.0.1/*",
-      "http://localhost/*"
-    ]
   }
 }

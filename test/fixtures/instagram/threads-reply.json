@@ -1,0 +1,146 @@
+{
+ "data": {
+  "mediaData": {
+   "edges": [
+    {
+     "node": {
+      "thread_items": [
+       {
+        "post": {
+         "id": "4057266306324181020_63269174602",
+         "pk": "4057266306324181020",
+         "user": {
+          "pk": "63269174602",
+          "username": "natgeo",
+          "id": "63269174602",
+          "full_name": "National Geographic"
+         },
+         "media_type": 2,
+         "original_height": 1280,
+         "original_width": 720,
+         "image_versions2": {
+          "candidates": [
+           {
+            "url": "https://scontent.cdninstagram.com/v/t51.71878-15/971769632_1180750841212390_7776068056602887966_n.jpg?efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHIuNjQwLnNkci52aWRlb19maXJzdF9mcmFtZV90aHVtYm5haWwuQzMuIUFiQ1F0N2tIWG9XIn0%3D&oe=6B33FE1E",
+            "height": 1136,
+            "width": 640
+           }
+          ]
+         },
+         "video_versions": [
+          {
+           "type": 101,
+           "url": "https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQNsuZy2jhTshpTd_o5tcHmoaGTzWICt6j-W2k2W6ZdJtubfW9e-1ue0WAOMc9s3s4Y5nk-H32G2W49owZdNrEfr45a6pCHlkJ4jELw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5JTlNUQUdSQU0uRkVFRC5DMy43MjAuZGFzaF9iYXNlbGluZV8xX3YxIiwieHB2X2Fzc2V0X2lkIjoxODAwMDcxNDQ0NDExMDYwMywiYXNzZXRfYWdlX2RheXMiOjMsInZpX3VzZWNhc2VfaWQiOjEwMTY0LCJkdXJhdGlvbl9zIjo0NSwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&oe=6B2FF139",
+           "height": 1280,
+           "width": 720,
+           "__typename": "XDTVideoVersion"
+          },
+          {
+           "type": 102,
+           "url": "https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQNsuZy2jhTshpTd_o5tcHmoaGTzWICt6j-W2k2W6ZdJtubfW9e-1ue0WAOMc9s3s4Y5nk-H32G2W49owZdNrEfr45a6pCHlkJ4jELw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5JTlNUQUdSQU0uRkVFRC5DMy43MjAuZGFzaF9iYXNlbGluZV8xX3YxIiwieHB2X2Fzc2V0X2lkIjoxODAwMDcxNDQ0NDExMDYwMywiYXNzZXRfYWdlX2RheXMiOjMsInZpX3VzZWNhc2VfaWQiOjEwMTY0LCJkdXJhdGlvbl9zIjo0NSwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&oe=6B2FF139",
+           "height": 1280,
+           "width": 720,
+           "__typename": "XDTVideoVersion"
+          },
+          {
+           "type": 103,
+           "url": "https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQNsuZy2jhTshpTd_o5tcHmoaGTzWICt6j-W2k2W6ZdJtubfW9e-1ue0WAOMc9s3s4Y5nk-H32G2W49owZdNrEfr45a6pCHlkJ4jELw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5JTlNUQUdSQU0uRkVFRC5DMy43MjAuZGFzaF9iYXNlbGluZV8xX3YxIiwieHB2X2Fzc2V0X2lkIjoxODAwMDcxNDQ0NDExMDYwMywiYXNzZXRfYWdlX2RheXMiOjMsInZpX3VzZWNhc2VfaWQiOjEwMTY0LCJkdXJhdGlvbl9zIjo0NSwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&oe=6B2FF139",
+           "height": 1280,
+           "width": 720,
+           "__typename": "XDTVideoVersion"
+          }
+         ],
+         "code": "DhOTjWTnTAc",
+         "carousel_media": null,
+         "product_type": "feed",
+         "is_dash_eligible": 1,
+         "number_of_qualities": 2,
+         "video_dash_manifest": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:mpeg:dash:schema:mpd:2011 DASH-MPD.xsd\" profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\" minBufferTime=\"PT2S\" type=\"static\" mediaPresentationDuration=\"PT45.056S\" FBManifestTimestamp=\"1798185809\"><Period id=\"0\" duration=\"PT45.056S\"><AdaptationSet id=\"0\" contentType=\"video\" subsegmentAlignment=\"true\" par=\"9:16\"><SupplementalProperty schemeIdUri=\"urn:mpeg:mpegB:cicp:TransferCharacteristics\" value=\"1\"/><Representation id=\"18000714636110603v\" bandwidth=\"878652\" codecs=\"avc1.64001f\" mimeType=\"video/mp4\" sar=\"1:1\" FBEncodingTag=\"dash_baseline_1_v1\" FBContentLength=\"4947368\" width=\"720\" height=\"1280\" frameRate=\"11988/500\" FBQualityClass=\"hd\" FBQualityLabel=\"720p\"><BaseURL>https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQNsuZy2jhTshpTd_o5tcHmoaGTzWICt6j-W2k2W6ZdJtubfW9e-1ue0WAOMc9s3s4Y5nk-H32G2W49owZdNrEfr45a6pCHlkJ4jELw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6ImlnLXhwdmRzLmZlZWQuaWd3d3ctQzMuZGFzaF9iYXNlbGluZV8xX3YxIiwidmlkZW9faWQiOm51bGwsIm9pbF91cmxnZW5fYXBwX2lkIjoyMzgyNjAxMTg2OTczNjcsImNsaWVudF9uYW1lIjoiaWciLCJ4cHZfYXNzZXRfaWQiOjE4MDAwNzE0NDQ0MTEwNjAzLCJhc3NldF9hZ2VfZGF5cyI6MywidmlfdXNlY2FzZV9pZCI6MTAxNjQsImR1cmF0aW9uX3MiOjQ1LCJiaXRyYXRlIjo4Nzg2NTIsInVybGdlbl9zb3VyY2UiOiJ3d3cifQ%3D%3D&amp;oe=6B2FF139</BaseURL><SegmentBase indexRange=\"892-1031\" timescale=\"11988\"><Initialization range=\"0-891\"/></SegmentBase></Representation><Representation id=\"18000714642110603v\" bandwidth=\"235590\" codecs=\"avc1.4d001e\" mimeType=\"video/mp4\" sar=\"1:1\" FBEncodingTag=\"dash_baseline_3_v1\" FBContentLength=\"1326523\" width=\"360\" height=\"640\" frameRate=\"11988/500\" FBQualityClass=\"sd\" FBQualityLabel=\"360p\"><BaseURL>https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQNsl9Hp5d4Tsatbbo6izCHtzN_OBP_5pLkJLtxCUsJ-fi3G7-MTfy1zfPlWpcqQg1NjUPDNZbQJ-78ir-Ne9l43Tsp1OFKGebAbgng.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6ImlnLXhwdmRzLmZlZWQuaWd3d3ctQzMuZGFzaF9iYXNlbGluZV8zX3YxIiwidmlkZW9faWQiOm51bGwsIm9pbF91cmxnZW5fYXBwX2lkIjoyMzgyNjAxMTg2OTczNjcsImNsaWVudF9uYW1lIjoiaWciLCJ4cHZfYXNzZXRfaWQiOjE4MDAwNzE0NDQ0MTEwNjAzLCJhc3NldF9hZ2VfZGF5cyI6MywidmlfdXNlY2FzZV9pZCI6MTAxNjQsImR1cmF0aW9uX3MiOjQ1LCJiaXRyYXRlIjoyMzU1OTAsInVybGdlbl9zb3VyY2UiOiJ3d3cifQ%3D%3D&amp;oe=6B300D5A</BaseURL><SegmentBase indexRange=\"887-1026\" timescale=\"11988\"><Initialization range=\"0-886\"/></SegmentBase></Representation></AdaptationSet><AdaptationSet id=\"1\" contentType=\"audio\" subsegmentStartsWithSAP=\"1\" subsegmentAlignment=\"true\"><Representation id=\"18000714597110603a\" bandwidth=\"66819\" codecs=\"mp4a.40.5\" mimeType=\"audio/mp4\" FBAvgBitrate=\"66819\" audioSamplingRate=\"48000\" FBEncodingTag=\"dash_ln_heaac_vbr3_audio\" FBContentLength=\"377456\"><AudioChannelConfiguration schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\" value=\"2\"/><BaseURL>https://scontent.cdninstagram.com/o1/v/t2/f2/m78/AQMO8SiI0Q_LhZYz0ISmfg02E9Eu7et1Kj24OrWeFFMYTEyGeFcgG0d8NmYWPryxA3yOKWCPcoCr1etRCI8fhh3shoZjpNo7htrABY4.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6ImlnLXhwdmRzLmZlZWQuaWd3d3ctQzMuZGFzaF9sbl9oZWFhY192YnIzX2F1ZGlvIiwidmlkZW9faWQiOm51bGwsIm9pbF91cmxnZW5fYXBwX2lkIjoyMzgyNjAxMTg2OTczNjcsImNsaWVudF9uYW1lIjoiaWciLCJ4cHZfYXNzZXRfaWQiOjE4MDAwNzE0NDQ0MTEwNjAzLCJhc3NldF9hZ2VfZGF5cyI6MywidmlfdXNlY2FzZV9pZCI6MTAxNjQsImR1cmF0aW9uX3MiOjQ1LCJiaXRyYXRlIjo2NzAxOSwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&amp;oe=6B3013EF</BaseURL><SegmentBase indexRange=\"824-1131\" timescale=\"48000\"><Initialization range=\"0-823\"/></SegmentBase></Representation></AdaptationSet></Period></MPD>\n",
+         "has_audio": true,
+         "caption": {
+          "text": "Color-changing concoctions and plenty of fizz! These young scientists are putting chemistry into action with the National Geographic Amazing Reactions Chemistry Set. 🧪\n\nAvailable now on Amazon: https://on.natgeo.com/BRTHBMHCS1221",
+          "pk": "17884449345632393"
+         },
+         "taken_at": 1797883855
+        },
+        "__typename": "XDTThreadItem"
+       }
+      ],
+      "id": "4057266306324181020",
+      "__typename": "XDTThread"
+     },
+     "__typename": "XDTUserTextPostsResponseEdge"
+    },
+    {
+     "node": {
+      "thread_items": [
+       {
+        "post": {
+         "id": "4055633627890692907_63269174602",
+         "pk": "4055633627890692907",
+         "user": {
+          "pk": "63269174602",
+          "username": "natgeo",
+          "id": "63269174602",
+          "full_name": "National Geographic"
+         },
+         "media_type": 2,
+         "original_height": 1280,
+         "original_width": 720,
+         "image_versions2": {
+          "candidates": [
+           {
+            "url": "https://scontent.cdninstagram.com/v/t51.71878-15/958298346_1144335531643295_4322181239498204486_n.jpg?efg=eyJ2ZW5jb2RlX3RhZyI6IkZFRUQueHBpZHIuNjQwLnNkci52aWRlb19maXJzdF9mcmFtZV90aHVtYm5haWwuQzMuIUFiQ1F0N2tIWG9XIn0%3D&oe=6B33F265",
+            "height": 1136,
+            "width": 640
+           }
+          ]
+         },
+         "video_versions": [
+          {
+           "type": 101,
+           "url": "https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQOhJSgZ7AgAAWe44KLiQJlCRnB3Kvcj3LWwVGLemhtKgu-AlouMX7mXORFvfoYgapCYolTTRLa9Shldku87aUs7xLz4ZVZIhNZ79Fw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5JTlNUQUdSQU0uRkVFRC5DMy43MjAuZGFzaF9iYXNlbGluZV8xX3YxIiwieHB2X2Fzc2V0X2lkIjoxODAwMDM3MzI0NTExMDYwMywiYXNzZXRfYWdlX2RheXMiOjYsInZpX3VzZWNhc2VfaWQiOjEwMTY0LCJkdXJhdGlvbl9zIjo1MCwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&oe=6B2FEF93",
+           "height": 1280,
+           "width": 720,
+           "__typename": "XDTVideoVersion"
+          },
+          {
+           "type": 102,
+           "url": "https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQOhJSgZ7AgAAWe44KLiQJlCRnB3Kvcj3LWwVGLemhtKgu-AlouMX7mXORFvfoYgapCYolTTRLa9Shldku87aUs7xLz4ZVZIhNZ79Fw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5JTlNUQUdSQU0uRkVFRC5DMy43MjAuZGFzaF9iYXNlbGluZV8xX3YxIiwieHB2X2Fzc2V0X2lkIjoxODAwMDM3MzI0NTExMDYwMywiYXNzZXRfYWdlX2RheXMiOjYsInZpX3VzZWNhc2VfaWQiOjEwMTY0LCJkdXJhdGlvbl9zIjo1MCwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&oe=6B2FEF93",
+           "height": 1280,
+           "width": 720,
+           "__typename": "XDTVideoVersion"
+          },
+          {
+           "type": 103,
+           "url": "https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQOhJSgZ7AgAAWe44KLiQJlCRnB3Kvcj3LWwVGLemhtKgu-AlouMX7mXORFvfoYgapCYolTTRLa9Shldku87aUs7xLz4ZVZIhNZ79Fw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5JTlNUQUdSQU0uRkVFRC5DMy43MjAuZGFzaF9iYXNlbGluZV8xX3YxIiwieHB2X2Fzc2V0X2lkIjoxODAwMDM3MzI0NTExMDYwMywiYXNzZXRfYWdlX2RheXMiOjYsInZpX3VzZWNhc2VfaWQiOjEwMTY0LCJkdXJhdGlvbl9zIjo1MCwidXJsZ2VuX3NvdXJjZSI6Ind3dyJ9&oe=6B2FEF93",
+           "height": 1280,
+           "width": 720,
+           "__typename": "XDTVideoVersion"
+          }
+         ],
+         "code": "DhIgUwBjbMr",
+         "carousel_media": null,
+         "product_type": "feed",
+         "is_dash_eligible": 1,
+         "number_of_qualities": 2,
+         "video_dash_manifest": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"urn:mpeg:dash:schema:mpd:2011 DASH-MPD.xsd\" profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\" minBufferTime=\"PT2S\" type=\"static\" mediaPresentationDuration=\"PT50S\" FBManifestTimestamp=\"1798185809\"><Period id=\"0\" duration=\"PT50S\"><AdaptationSet id=\"0\" contentType=\"video\" subsegmentAlignment=\"true\" par=\"9:16\"><SupplementalProperty schemeIdUri=\"urn:mpeg:mpegB:cicp:TransferCharacteristics\" value=\"1\"/><Representation id=\"18000373590110603v\" bandwidth=\"414323\" codecs=\"avc1.64001f\" mimeType=\"video/mp4\" sar=\"1:1\" FBEncodingTag=\"dash_baseline_1_v1\" FBContentLength=\"2589522\" width=\"720\" height=\"1280\" frameRate=\"15360/512\" FBQualityClass=\"hd\" FBQualityLabel=\"720p\"><BaseURL>https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQOhJSgZ7AgAAWe44KLiQJlCRnB3Kvcj3LWwVGLemhtKgu-AlouMX7mXORFvfoYgapCYolTTRLa9Shldku87aUs7xLz4ZVZIhNZ79Fw.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6ImlnLXhwdmRzLmZlZWQuaWd3d3ctQzMuZGFzaF9iYXNlbGluZV8xX3YxIiwidmlkZW9faWQiOm51bGwsIm9pbF91cmxnZW5fYXBwX2lkIjoyMzgyNjAxMTg2OTczNjcsImNsaWVudF9uYW1lIjoiaWciLCJ4cHZfYXNzZXRfaWQiOjE4MDAwMzczMjQ1MTEwNjAzLCJhc3NldF9hZ2VfZGF5cyI6NiwidmlfdXNlY2FzZV9pZCI6MTAxNjQsImR1cmF0aW9uX3MiOjUwLCJiaXRyYXRlIjo0MTQzMjMsInVybGdlbl9zb3VyY2UiOiJ3d3cifQ%3D%3D&amp;oe=6B2FEF93</BaseURL><SegmentBase indexRange=\"892-1043\" timescale=\"15360\"><Initialization range=\"0-891\"/></SegmentBase></Representation><Representation id=\"18000373587110603v\" bandwidth=\"114266\" codecs=\"avc1.4d001e\" mimeType=\"video/mp4\" sar=\"1:1\" FBEncodingTag=\"dash_baseline_3_v1\" FBContentLength=\"714168\" width=\"360\" height=\"640\" frameRate=\"15360/512\" FBQualityClass=\"sd\" FBQualityLabel=\"360p\"><BaseURL>https://scontent.cdninstagram.com/o1/v/t16/f2/m84/AQNCKNUGHDzSy9SRV3QPOjU2CIOk1A_-1hpWzqqUtMbbisVi6rKK1LASTnOoaoxLwOua1xcJQrvL7QV3qweaMX7BvC8_1Uqf0J-69zM.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6ImlnLXhwdmRzLmZlZWQuaWd3d3ctQzMuZGFzaF9iYXNlbGluZV8zX3YxIiwidmlkZW9faWQiOm51bGwsIm9pbF91cmxnZW5fYXBwX2lkIjoyMzgyNjAxMTg2OTczNjcsImNsaWVudF9uYW1lIjoiaWciLCJ4cHZfYXNzZXRfaWQiOjE4MDAwMzczMjQ1MTEwNjAzLCJhc3NldF9hZ2VfZGF5cyI6NiwidmlfdXNlY2FzZV9pZCI6MTAxNjQsImR1cmF0aW9uX3MiOjUwLCJiaXRyYXRlIjoxMTQyNjYsInVybGdlbl9zb3VyY2UiOiJ3d3cifQ%3D%3D&amp;oe=6B300BFA</BaseURL><SegmentBase indexRange=\"887-1038\" timescale=\"15360\"><Initialization range=\"0-886\"/></SegmentBase></Representation></AdaptationSet></Period></MPD>\n",
+         "has_audio": false,
+         "caption": {
+          "text": "El Niño is a recurring climate phenomenon that affects ocean temperatures and influences everything from rainfall to land temperatures. On December 9, many areas of the Pacific were more than 9 degrees Fahrenheit (5 degrees Celsius) warmer than average, according to data from NASA and NOAA. \n\nWatch how this powerful ocean pattern works and learn why some regions could experience wetter weather while others face unusual temperatures.",
+          "pk": "18142309450729794"
+         },
+         "taken_at": 1797689225
+        },
+        "__typename": "XDTThreadItem"
+       }
+      ],
+      "id": "4055633627890692907",
+      "__typename": "XDTThread"
+     },
+     "__typename": "XDTUserTextPostsResponseEdge"
+    }
+   ]
+  }
+ }
+}

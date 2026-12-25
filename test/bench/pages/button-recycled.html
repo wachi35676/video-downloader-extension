@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>A feed that reuses its players</title>
+<!--
+  Does with its elements what TikTok's feed was measured to do. The wheel turns:
+  the page moves to the next post, which gets the second player. Half a second
+  later the player of the post before is taken out of the page; up to three
+  seconds later the very same element is put into the post after the next one,
+  with another video. The pointer never moves.
+
+  ?same: all posts are of one length, and a site's script (see test/e2e/button.mjs) says which is which.
+-->
+<style>
+  body { margin: 0; background: #111; color: #fff; font: 15px system-ui; overflow: hidden; }
+  #feed { height: 100vh; overflow: hidden; }
+  article { height: 100vh; display: grid; place-items: center; }
+  .slot { position: relative; width: 380px; height: 676px; max-height: calc(100vh - 40px); border-radius: 16px; overflow: hidden; background: #222; }
+  .slot video { width: 100%; height: 100%; object-fit: cover; }
+  .slot b { position: absolute; left: 12px; bottom: 12px; }
+  .menu { position: absolute; right: 12px; top: 12px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; opacity: 0; }
+  .slot:hover .menu { opacity: 1; }
+</style>
+<div id="feed"></div>
+<script>
+  const isSame = location.search === "?same";
+  const clips = isSame ? ["white", "black", "white", "black"] : ["tall", "a", "b", "frag"];
+  if (isSame) window.whichIsIt = (video) => ({ id: `bench:${new URL(video.src).searchParams.get("post")}`, duration: 20, options: [] });
+  const posts = Array.from({ length: 12 }, (_, i) => {
+    const post = document.createElement("article");
+    post.innerHTML = `<div class="slot"><b>Post ${i}</b><div class="menu">⋯</div></div>`;
+    feed.append(post);
+    return post;
+  });
+  const players = [document.createElement("video"), document.createElement("video")];
+  const log = (window.log = []);
+  let at = 0;
+  function put(player, i) {
+    if (!posts[i]) return;
+    Object.assign(player, { muted: true, loop: true, poster: `/media/poster-${i}.jpg`, src: `/media/${clips[i % 4]}.mp4?post=${i}` });
+    posts[i].firstElementChild.prepend(player);
+    player.play().catch(() => {});
+    log.push(`${Math.round(performance.now())} player ${players.indexOf(player)} in post ${i}`);
+  }
+  put(players[0], 0);
+  put(players[1], 1);
+  let busy = false;
+  addEventListener("wheel", (e) => {
+    if (busy || !posts[at + 1]) return;
+    busy = true;
+    const old = players.find((p) => posts[at].contains(p));
+    at++;
+    const after = at + 1;
+    feed.scrollTo({ top: posts[at].offsetTop, behavior: "smooth" });
+    setTimeout(() => { old.pause(); old.removeAttribute("src"); old.load(); old.remove(); log.push(`${Math.round(performance.now())} player ${players.indexOf(old)} out`); }, 500);
+    setTimeout(() => { put(old, after); busy = false; }, window.late ?? 1500);
+  }, { passive: true });
+</script>

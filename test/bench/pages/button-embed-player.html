@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>An embedded player</title>
+<!-- Like an embedded YouTube video: title, "Watch later" and "Share" across the top, controls at the bottom. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; font: 13px system-ui; color: #fff; }
+  .player { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  video { width: 100%; height: 100%; }
+  .top, .bottom { transition: opacity .1s; }
+  .idle .top, .idle .bottom { opacity: 0; }
+  .shade { position: absolute; inset: 0 0 auto; height: 100px; background: linear-gradient(rgb(0 0 0 / .6), transparent); pointer-events: none; }
+  .title { position: absolute; left: 60px; top: 14px; color: #fff; font-size: 18px; text-decoration: none; max-width: calc(100% - 220px); overflow: hidden; white-space: nowrap; }
+  .right { position: absolute; right: 0; top: 0; display: flex; }
+  .right button { all: unset; width: 76px; height: 58px; text-align: center; cursor: pointer; }
+  .bottom { position: absolute; inset: auto 12px 0; height: 48px; display: flex; align-items: center; gap: 12px; }
+  .bottom button { all: unset; width: 40px; height: 40px; text-align: center; cursor: pointer; }
+</style>
+<div class="player idle" id="player">
+  <video src="/media/a.mp4" autoplay muted loop></video>
+  <div class="top"><div class="shade"></div><a class="title" href="#title">Title of the video that is embedded here</a><div class="right"><button id="later">◔<br>Watch later</button><button id="share">➦<br>Share</button></div></div>
+  <div class="bottom"><button id="play">▶</button><button id="mute">♪</button><button id="full" style="margin-left:auto">⛶</button></div>
+</div>
+<script>
+  let timer;
+  player.onmousemove = () => { player.classList.remove("idle"); clearTimeout(timer); timer = setTimeout(() => player.classList.add("idle"), 3000); };
+  player.onmouseleave = () => player.classList.add("idle");
+  const video = document.querySelector("video");
+  video.onclick = play.onclick = () => (video.paused ? video.play() : video.pause());
+  full.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : player.requestFullscreen());
+</script>
