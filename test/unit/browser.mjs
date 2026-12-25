@@ -57,6 +57,12 @@ export const page = (html = "<!DOCTYPE html><h1>Please sign in</h1>", type = "te
 export const status = (code) => ({ status: code, type: "text/html", body: Buffer.from("<h1>no</h1>"), size: 11, speed: 1e6, delay: 100 });
 export const silence = { hangs: true };
 export const refused = { refuses: true };
+/** The same answer, after a redirect to `url`. */
+export const leadsTo = (url, answer) => ({ ...answer, url });
+/** What the offscreen document never gets done with: its only thread is busy from then on. */
+export const sticky = { ...video(), sticks: true };
+/** … and what crashes it, together with the worker: they share a process. */
+export const deadly = { ...video(), crashes: true };
 /** Only for requests with a Referer of this site. */
 export const guarded = (site, answer) => (request) => (request.referer?.startsWith(site) ? answer : status(403));
 
@@ -112,7 +118,8 @@ export class Browser {
   rules = new Map();
   downloads = new Map(); // id -> item with `file` when something is on the disk
   notifications = [];
-  document = null; // the offscreen document: { jobs: Map(key -> { last, blob, timer }) }
+  document = null; // the offscreen document: { jobs: Map(key -> { last, blob, timer }), stuck }
+  documents = 0; // how many there were
   blobs = new Map();
   disk = new Set(); // names of the offscreen document's files
   tabs = new Map(); // documentId -> button
@@ -349,6 +356,7 @@ export class Browser {
         createDocument() {
           if (browser.document) throw new Error("Only a single offscreen document may be created.");
           browser.document = { jobs: new Map() };
+          browser.documents++;
         },
         closeDocument: () => browser.closeDocument(),
       }),
@@ -412,10 +420,12 @@ export class Browser {
         () => {
           if (answer.refuses) return reject(new TypeError("Failed to fetch"));
           const { status: code, type, body, size } = answer;
+          const at = answer.url ?? String(url).replace(/#.*/s, "");
+          const reply = (...parts) => resolve(Object.defineProperty(new Response(...parts), "url", { value: at }));
           const [, from, to] = /bytes=(\d+)-(\d+)/.exec(headers.Range ?? "") ?? [];
-          if (code !== 200 || from === undefined || answer.noRanges) return resolve(new Response(body, { status: code, headers: { "content-type": type, "content-length": String(size) } }));
+          if (code !== 200 || from === undefined || answer.noRanges) return reply(body, { status: code, headers: { "content-type": type, "content-length": String(size) } });
           const part = body.subarray(Number(from), Number(to) + 1);
-          resolve(new Response(part, { status: 206, headers: { "content-type": type, "content-range": `bytes ${from}-${Number(from) + part.length - 1}/${size}` } }));
+          reply(part, { status: 206, headers: { "content-type": type, "content-range": `bytes ${from}-${Number(from) + part.length - 1}/${size}` } });
         },
         answer.delay ?? 100,
         { owner: life }
@@ -550,6 +560,7 @@ export class Browser {
   #toOffscreen(m) {
     if (m.target !== "offscreen") return;
     if (!this.document) throw new Error("Could not establish connection. Receiving end does not exist.");
+    if (this.document.stuck) return new Promise(() => {});
     const { jobs } = this.document;
     if (m.type === "jobs") return [...jobs.values()].map((job) => job.last);
     if (m.type === "revoke") {
@@ -587,6 +598,16 @@ export class Browser {
     const answers = (m.candidates ?? [m.url]).map((url) => this.#ask(url + (m.tag ?? ""), "offscreen"));
     const bad = answers.find((a) => a.hangs || a.refuses || a.status >= 400 || a.type.startsWith("text/"));
     const [answer] = answers;
+    if (answer.sticks)
+      return void (job.timer = this.clock.set(() => {
+        this.document.stuck = true;
+        for (const { timer } of jobs.values()) this.clock.clear(timer);
+      }, 300));
+    if (answer.crashes)
+      return void (job.timer = this.clock.set(() => {
+        this.closeDocument();
+        this.kill();
+      }, 300));
     if (bad) return void (job.timer = this.clock.set(() => job.fail(bad.hangs || bad.refuses ? "network" : bad.status >= 400 ? "refused" : "other"), bad.hangs ? 60_000 : 200));
     if (answer.silent && !m.silent) return void (job.timer = this.clock.set(() => job.fail("silent"), 300));
     if (answer.live) {
