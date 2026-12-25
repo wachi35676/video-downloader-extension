@@ -169,10 +169,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 const withTokens = (fn) => withSession("ytTokens", fn);
 // Whole requests, for the second way of saving (youtube-requests.js).
 const withRequests = (fn) => withSession("ytRequests", fn);
+// Any page can send something to that server, but only YouTube's player means it.
+const YOUTUBE = /^https:\/\/([\w-]+\.)*youtube(-nocookie)?\.com$/;
 
 chrome.webRequest.onBeforeRequest.addListener(
   (d) => {
-    if (d.tabId < 0) return;
+    if (d.tabId < 0 || !YOUTUBE.test(d.initiator)) return;
     const raw = d.requestBody?.raw?.[0]?.bytes;
     const body = raw && new Uint8Array(raw);
     const request = readRequest(d.url, body);

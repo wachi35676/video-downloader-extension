@@ -30,10 +30,12 @@ export const SHORTS = Array.from({ length: 14 }, (_, i) => video(`short-${String
 const LANDSCAPE = { tall: false };
 export const WATCH = video("watch-video", 41, { ...LANDSCAPE, title: "A normal video" });
 export const LONG = video("long--video", 640, { ...LANDSCAPE, title: "A long video" });
+export const MINUTE = video("minutevideo", 75, { ...LANDSCAPE, title: "More than a minute", mbps: 0.8 });
+export const LONG_SHORT = video("long--short", 77, { title: "A Short of more than a minute", mbps: 0.8 });
 export const TINY = video("tiny--video", 5, { title: "#tags #only", mbps: 0.8 });
 export const ADVERT = video("advert-vide", 6.4, { ...LANDSCAPE, title: "Buy this" });
 export const DUBBED = video("dubbed-vide", 12, { ...LANDSCAPE, title: "A dubbed video", dubs: true });
-const VIDEOS = new Map([...SHORTS, WATCH, LONG, TINY, ADVERT, DUBBED].map((v) => [v.id, v]));
+const VIDEOS = new Map([...SHORTS, WATCH, LONG, MINUTE, LONG_SHORT, TINY, ADVERT, DUBBED].map((v) => [v.id, v]));
 
 // --- Media -------------------------------------------------------------------
 
@@ -135,7 +137,8 @@ function reply(body, base, every) {
  * else (return true when it did), or keep it waiting (return a promise).
  *
  * The page's own way of getting media (SABR) is not to be had here: whoever
- * tries it is told so at once. test/fixtures/youtube-backup has that.
+ * tries it gets something that is no media. test/fixtures/youtube-backup has
+ * that way.
  */
 export async function serve({ delay = 30, mbps = 300 } = {}) {
   make();
@@ -159,7 +162,7 @@ export async function serve({ delay = 30, mbps = 300 } = {}) {
   async function handle(req, res) {
     const host = req.headers.host.replace(/:\d+$/, "");
     const url = new URL(req.url, `https://${host}`);
-    const entry = { host, path: url.pathname, method: req.method, cookies: req.headers.cookie ?? null, origin: req.headers.origin ?? null, referer: req.headers.referer ?? null, at: Date.now(), status: 0 };
+    const entry = { host, path: url.pathname, method: req.method, cookies: req.headers.cookie ?? null, origin: req.headers.origin ?? null, referer: req.headers.referer ?? null, rn: url.searchParams.get("rn"), at: Date.now(), status: 0 };
     if (/youtube|googlevideo/.test(host)) site.log.push(entry);
     res.on("finish", () => Object.assign(entry, { status: res.statusCode, took: Date.now() - entry.at }));
     const chunks = [];
