@@ -93,16 +93,19 @@ function whatIsHere() {
   };
 }
 
+// Every pattern in the manifest is "*://*.x.com/*": this domain, and those below it.
+const isAmong = (host, patterns = []) => patterns.some((pattern) => `.${host}`.endsWith(pattern.slice(5, -2)));
+
 async function fill(tabId) {
   const { content_scripts: scripts } = chrome.runtime.getManifest();
+  const { exclude_matches: never } = scripts.find(({ js }) => js.includes("dist/button.js"));
   // By document: the frame may be on its way to another page, which has its own.
   const put = (documentId, files, world) => chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, files, world }).catch(() => {});
   // The page itself first: a frame in it may take for ever to load.
   for (const which of [{ frameIds: [0] }, { allFrames: true }]) {
     for (const { documentId, result } of await chrome.scripting.executeScript({ target: { tabId, ...which }, func: whatIsHere })) {
-      if (!result || result.button) continue;
-      // Every site's pattern is "*://*.x.com/*": this domain, and those below it.
-      const site = scripts.find(({ world, matches }) => world === "MAIN" && matches.some((pattern) => `.${result.host}`.endsWith(pattern.slice(5, -2))));
+      if (!result || result.button || isAmong(result.host, never)) continue;
+      const site = scripts.find(({ world, matches }) => world === "MAIN" && isAmong(result.host, matches));
       if (site && !result.site) await put(documentId, site.js, "MAIN");
       await put(documentId, ["dist/button.js"], "ISOLATED");
     }

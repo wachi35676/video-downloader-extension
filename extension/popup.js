@@ -39,7 +39,10 @@ async function inspectFrames() {
   // content script yet.
   const without = frames.filter((f) => !f.result);
   if (!without.length) return frames;
-  const add = ({ frameId }) => chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, files: ["dist/button.js"] }).catch(() => {});
+  const add = async ({ frameId }) => {
+    if (STORE_EDITION && onYouTube(await inFrame(frameId, () => location.href).catch(() => ""))) return; // no button there
+    await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, files: ["dist/button.js"] }).catch(() => {});
+  };
   await withTimeout(Promise.all(without.map(add))).catch(() => {});
   return (await ask()).filter((f) => f.result);
 }
