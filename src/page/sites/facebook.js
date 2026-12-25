@@ -52,23 +52,25 @@ async function ownPage(id) {
 const pathOf = (url) => (/^https?:/.test(url) ? new URL(url).pathname : null);
 
 /**
- * A second sign that the facts are about this very element, besides React's
- * props: it plays one of their files, or it is as long as they say. Exactly as
- * long when something speaks against it: it plays another file (perhaps the
- * same one, signed anew), or it is marked with the id of another video.
+ * A second sign that the facts are about this very element: it plays one of
+ * their files, or it is as long as they say. Exactly as long when there is any
+ * doubt: it plays another file (perhaps the same one, signed anew), it is
+ * marked with the id of another video, or only an id was found around it,
+ * which may be that of the page's main video.
  */
-function belongs(video, facts, seconds) {
+function belongs(video, facts, seconds, ownPlayer) {
   const plays = pathOf(video.currentSrc);
   if (plays && [facts.hd, facts.sd].some((url) => pathOf(url) === plays)) return true;
   const real = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null; // unknown until it loads, endless when live
   const off = real && seconds ? Math.abs(real - seconds) : null;
   const mark = markOf(video);
-  if (plays || (mark && facts.id && mark !== facts.id)) return off !== null && off < 0.2;
+  if (plays || !ownPlayer || (mark && facts.id && mark !== facts.id)) return off !== null && off < 0.2;
   return off === null || off <= Math.max(2, seconds * 0.03);
 }
 
 async function resolve(video) {
-  let facts = playerOf(video) ?? embedOf(video) ?? { id: idAround(video) ?? markOf(video) };
+  const own = playerOf(video) ?? embedOf(video);
+  let facts = own ?? { id: idAround(video) ?? markOf(video) };
   const add = (more) => {
     const { hd, sd, xml, streams, ...rest } = facts;
     facts = merge(sourceOf(facts) ? facts : rest, more); // addresses that no longer work make room for others
@@ -81,7 +83,7 @@ async function resolve(video) {
     if (!sourceOf(facts)) add(fromTexts(await ownPage(id), id));
   }
   const source = sourceOf(facts);
-  return source && belongs(video, facts, source.duration) ? source : null;
+  return source && belongs(video, facts, source.duration, !!own) ? source : null;
 }
 
 site({ name: "facebook", resolve });

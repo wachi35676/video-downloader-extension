@@ -168,10 +168,11 @@ test("a tab left open for days: addresses from the page's scripts, else from the
   assert.deepEqual(requests, []);
 });
 
-test("a player that only tells its id still gives the right video", async () => {
-  scripts = ["70001", "70002"].map((id) => script(JSON.stringify({ id, owner: { name: `Owner ${id}` }, title: "t", browser_native_hd_url: address(`page${id}`) })));
+test("only an id around the element: its length must agree", async () => {
+  scripts = ["70001", "70002"].map((id) => script(JSON.stringify({ id, owner: { name: `Owner ${id}` }, title: "t", playable_duration_in_ms: 10_000, browser_native_hd_url: address(`page${id}`) })));
   const [video] = draw([], [{ props: [{ videoID: "70002" }, { other: 1 }], duration: 10 }]);
   assert.deepEqual(saved(await answer(video)), ["facebook:70002", "Owner 70002 - t", "page70002"]);
+  for (const duration of [NaN, 11, Infinity]) assert.equal((await answer(Object.assign(video, { duration }))).source, null); // some other video on that page
 });
 
 test("nothing known: no answer, and no request", async () => {
