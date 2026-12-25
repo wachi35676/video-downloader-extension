@@ -101,8 +101,8 @@ export function factsOf(record, store = plainJson) {
   const facts = addresses(record, store);
   const story = read(record, "creation_story", store);
   const owner = ownerOf(record, store) ?? authorOf(story, store);
-  // Without a title of its own, a video's savable_title is its text, or made up: "NASA's video".
-  const saved = textAt(record, "savable_title", store);
+  // Without a title of its own, these give a video's text, or are made up: "NASA's video".
+  const saved = firstText(record, store, "savable_title", "title_with_fallback");
   return merge(facts, {
     live: (read(record, "is_live_streaming", store) ?? read(record, "is_live_stream", store)) || undefined,
     locked: isLocked(read(record, "drm_info", store)) || undefined,

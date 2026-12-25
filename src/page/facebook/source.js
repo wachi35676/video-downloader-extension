@@ -104,10 +104,9 @@ export function sourceOf(facts, now = Date.now()) {
   const streams = [...(facts.streams ?? []).filter((url) => usable(url, now)), ...whole.filter(isStream)];
 
   // Best first: the largest H.264 picture, and of the same size the whole file.
-  // That is the same encoding as the separate tracks, sound included, and needs
-  // no joining. The separate tracks still go before a smaller whole file, for
-  // when there is no HD file or it cannot be had: fbcdn refuses to send whole
-  // files of more than about 500 MB, but does send them piece by piece.
+  // That is the same picture as the separate tracks with the same sound, and
+  // needs no joining. The separate tracks still go before a smaller whole
+  // file, for when there is no HD file or it cannot be had.
   const options = [];
   if (!live) {
     for (const url of files) {
