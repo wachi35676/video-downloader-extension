@@ -291,6 +291,16 @@ test("a live stream is recorded until the button says stop", async () => {
   assert.equal(edge.badge, "");
 });
 
+test("saved in a lesser version than the site has: said by the job, or by the site's script", async () => {
+  const stream = { kind: "stream", url: M3U8 };
+  const of = async (servers, option) => (await save(servers, { source: source(option) })).button.last.lesser;
+  assert.equal(await of({ [M3U8]: video(1e6, { lesser: 360 }) }, stream), 360);
+  assert.equal(await of({ [M3U8]: video(1e6, { lesser: 360 }) }, { ...stream, lesser: 480 }), 360, "the job knows better");
+  assert.equal(await of({ [M3U8]: video() }, { ...stream, lesser: 480 }), 480);
+  assert.equal(await of({ [A]: video() }, { ...file(A), lesser: 480 }), 480);
+  for (const lesser of [undefined, null, 0, -1, 1.5, 10_000, "360", {}]) assert.equal(await of({ [A]: video() }, { ...file(A), lesser }), undefined, String(lesser));
+});
+
 test("the offscreen document crashes: once more, and then the next option", async () => {
   const edge = new Browser({ [M3U8]: video(50_000_000, { speed: 1e6 }), [A]: video() });
   const button = edge.button();
@@ -788,7 +798,7 @@ test("an advert in a page of the person's own network is not a part of it", asyn
 
 test("what a redirect finds in the person's own network is not saved", async () => {
   const inside = "http://192.168.1.1/a.mp4";
-  const servers = { [A]: leadsTo(inside, video()), [B]: leadsTo("https://other.example/b.mp4", video()), "http://nas.local/c.mp4": leadsTo(inside, video()) };
+  const servers = { [inside]: video(), [A]: leadsTo(inside, video()), [B]: leadsTo("https://other.example/b.mp4", video()), "http://nas.local/c.mp4": leadsTo(inside, video()) };
   failed(await save(servers, { source: source(file(A)) }), "refused");
   saved(await save(servers, { source: source(file(A), file(B)) }));
   const edge = new Browser(servers);
@@ -796,6 +806,47 @@ test("what a redirect finds in the person's own network is not saved", async () 
   button.click({ source: source(file("http://nas.local/c.mp4")) });
   await edge.run(20_000);
   assert.equal(button.state, "done");
+});
+
+test("… also when only the browser's own request is sent there", async () => {
+  const inside = "http://192.168.1.1/a.mp4";
+  const servers = { [A]: ({ by }) => (by === "download" ? leadsTo(inside, video()) : video()) };
+  const { edge, button } = await save(servers, { source: source(file(A)) });
+  saved({ edge, button });
+  assert.deepEqual(edge.requests.map((r) => r.by), ["look", "download", "offscreen"]);
+});
+
+test("a player in a page of the internet may be at a file inside, when it has really loaded it", async () => {
+  const url = "http://192.168.1.20:8096/a.mp4";
+  const loaded = await save({ [url]: video() }, { video: { src: url, count: 1, duration: 10, title: "A clip", frameUrl: SITE } });
+  saved(loaded);
+  // Only written there: nobody is asked.
+  const { edge, button } = await save({ [url]: video() }, { video: { src: url, count: 1, duration: null, title: "A clip", frameUrl: SITE } });
+  assert.deepEqual([button.state, edge.requests], ["failed", []]);
+});
+
+test("cookies go to the page's own site, and to no other", async () => {
+  const own = "https://media.site.example/a.mp4";
+  const { edge } = await save({ [own]: status(403), [A]: status(403) }, { source: source(file(own), file(A), { kind: "stream", url: own }, { kind: "stream", url: A }) });
+  assert.ok(edge.requests.length >= 4);
+  for (const { url, cookies, by } of edge.requests) assert.equal(cookies, url === own, `${by} ${url}`);
+});
+
+test("a page's own server may send on to another one, which is asked again as a stranger would", async () => {
+  const [own, elsewhere] = ["https://www.site.example/get/1", "https://files.example/1.mp4"];
+  const { edge, button } = await save({ [own]: leadsTo(elsewhere, video()), [elsewhere]: video() }, { source: source(file(own)) });
+  saved({ edge, button });
+  assert.deepEqual(edge.requests.map(({ url, by, cookies }) => [url, by, cookies]), [[own, "look", true], [elsewhere, "look", false], [own, "download", true]]);
+});
+
+test("what another site shows only to this person does not matter", async () => {
+  // Strangers get a trailer there, members the film. The page has named it, and
+  // would hear from the next request which of the two this person is.
+  const film = ({ cookies }) => video(cookies ? 50e6 : 5e6);
+  const probe = "https://evil.example/probe.mp4";
+  const { edge, button } = await save({ [A]: film, [probe]: video() }, { source: source(file(A), file(probe)) });
+  saved({ edge, button });
+  assert.ok(!edge.requests.some((r) => r.url === probe));
 });
 
 test("a page of the person's own network may name its own files", async () => {
