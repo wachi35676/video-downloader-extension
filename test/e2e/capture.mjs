@@ -82,6 +82,13 @@ const site = await serveCapture();
 const extension = path.join(ROOT, ".test", "capture-extension");
 fs.rmSync(extension, { recursive: true, force: true });
 fs.cpSync(path.join(ROOT, "extension"), extension, { recursive: true });
+if (calm) {
+  // The button always asks for the quick way.
+  const file = path.join(extension, "dist/button.js");
+  const text = fs.readFileSync(file, "utf8");
+  if (!text.includes("quick:!0")) throw new Error("the button does not ask for the quick way any more");
+  fs.writeFileSync(file, text.replaceAll("quick:!0", "quick:!1"));
+}
 const t = await start("p-capture", { extension, args: ["--autoplay-policy=document-user-activation-required"] });
 // A busy computer takes its time.
 for (let i = 0; !t.worker && i < 120; i++) t.worker = t.ctx.serviceWorkers()[0] ?? (await t.wait(1000));
@@ -98,7 +105,17 @@ const press = async (nth) => {
 };
 const state = async () => (await t.button())?.state;
 /** What the offscreen document had to say since the last call (devLog). */
-const story = () => t.worker.evaluate(() => globalThis.devLogs.splice(0));
+const story = () =>
+  t.worker.evaluate(() => {
+    if (!globalThis.heard) {
+      globalThis.heard = [];
+      chrome.runtime.onMessage.addListener((m) => {
+        if (m?.type === "dev-log") heard.push(m.text);
+        if (m?.type === "stream-failed") heard.push(`failed: ${JSON.stringify(m.error)}`);
+      });
+    }
+    return heard.splice(0);
+  });
 const until = async (test, ms) => {
   for (const end = Date.now() + ms; Date.now() < end; await t.wait(100)) {
     const value = await test();
@@ -121,7 +138,6 @@ const sound = () =>
 
 let bad = 0;
 try {
-  if (calm) await t.worker.evaluate(() => void (globalThis.recordCalmly = true));
   for (const [name, film] of names.map((n) => n.split(":"))) {
     const page = { ...PAGES[name], ...(film && { film, timeout: 900_000 }) };
     const { nth = 0, then = nth } = page;
