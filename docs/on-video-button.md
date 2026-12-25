@@ -75,6 +75,39 @@ the same page. After it has ended, a click saves it again, as "(1)".
 For the test kit the button's element has `data-video-button` and `data-state`
 (`idle`, `preparing`, `downloading`, `recording`, `done`, `failed`).
 
+## The last resort: recording
+
+Some players have no address that leads to a whole file: pieces that load only
+once, or that the site's own script has to unscramble. What the browser is given
+to play is ordinary video again, so it can be kept there. That takes a second
+yes from the person, because the page is loaded again for it and the video is
+played through in front of them.
+
+1. With each click the button says whether that would be possible: `canRecord`,
+   from `whyNot(video) === null` (`src/button/record.js`). Not for a video with an
+   address of its own, a camera, a live stream, protected video, or on YouTube, X,
+   Instagram, Facebook, TikTok and Reddit.
+2. When every option has failed, `save-state` says `failed` with `record: true`,
+   and the button offers it.
+3. The click on that offer sends `{ type: "save", id, record: true, quick, look, video }`.
+   `look` (`lookAt(video)`) is how the video is recognised after the page was loaded
+   again: its length, the picture at that moment, its place. `quick: true` mutes
+   the video and jumps along in it, about as fast as its player can load; `false`
+   lets it play as always.
+4. `extension/capture.js` registers the recorder for that site, loads the tab again
+   (or only the frame the video is in) and takes the registration away as soon as
+   the recorder has spoken. On no other page, and at no other time, is anything of
+   it there.
+5. The recorder (`src/page/capture/`) keeps what the player hands to the browser,
+   and has the video played through. `src/offscreen/capture.js` makes one MP4 of
+   it, in one quality and without encoding anything, and compares it with what the
+   browser says it has played. A hole or a doubt about which video it is: no file.
+
+While that goes on, `save-state` goes to the tab and frame (the document is a new
+one) and has two more fields: `path`, where the video is now (`elementAt(path)`), and
+`waiting`, `"play"` when the person has to press play and `"advert"` when something
+else is playing first.
+
 ## Source (a site script's answer; plain JSON)
 
 ```js
