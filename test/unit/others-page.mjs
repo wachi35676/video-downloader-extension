@@ -98,6 +98,7 @@ export async function load(name, address) {
   page(address);
   globalThis.window = new EventTarget();
   window.fetch = async (url) => new Response(window.replies?.[url] ?? null, { status: window.replies?.[url] ? 200 : 404 });
+  window.own = { fetch: window.fetch }; // as it was before the script
   globalThis.XMLHttpRequest ??= class {
     open() {}
     send() {}
