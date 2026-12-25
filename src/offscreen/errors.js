@@ -35,6 +35,19 @@ const REASONS = {
   errServer: "network",
   errNoSound: "silent",
   errAborted: "stopped",
+  // #if youtube
+  yt_errRefused: "refused",
+  yt_errNoToken: "refused",
+  yt_errBotCheck: "refused",
+  yt_errPrivate: "refused",
+  yt_errAge: "refused",
+  yt_errSignIn: "refused",
+  yt_errMembers: "refused",
+  yt_errPaid: "refused",
+  yt_errCountry: "refused",
+  yt_errNotStarted: "notFound",
+  yt_errUnplayable: "gone",
+  // #endif
 };
 
 /** Any error as a UserError. */

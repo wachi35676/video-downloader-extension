@@ -7,7 +7,7 @@
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
     "package": "node scripts/build.mjs package",
-    "test": "node --test \"test/unit/**/*.test.mjs\"",
+    "test": "node --test --test-concurrency=4 \"test/unit/**/*.test.mjs\"",
     "bench": "node test/bench/smoke.mjs"
   },
   "dependencies": {

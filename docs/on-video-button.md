@@ -18,6 +18,7 @@ service worker                       extension/save.js          options in order
                                        look.js, downloads.js      looks at an address first; the browser's own downloads
                                        jobs.js, rules.js          the offscreen document's jobs, and the Referer for them
                                        names.js, address.js       page text -> file name; which addresses are fetched
+                                       fresh.js                   a new build in the folder; pages that were open before
                                      extension/background.js    what each tab loaded
    |           ^
    v           |
@@ -27,11 +28,12 @@ offscreen document                   src/offscreen/             fetches and join
 1. `src/button` asks the page's own world about the `<video>` (event `vdl:ask`).
 2. The site's script, if there is one, answers with a **Source**.
 3. `src/button` sends `{ type: "save", id, video, source, siteError }` to the worker.
-4. The worker tries `source.options` in order, and after them only the address
-   the clicked player itself is at. When the site's script has no options (`null`,
-   or an empty list), `extension/seen.js` looks for the file or stream that belongs
-   to the player among all that the frame loaded. The first option that gives a
-   real video wins; the button only says "failed" when all of them failed.
+4. The worker tries `source.options` in order, and after them only what the
+   clicked player itself is at: the file at its own address, or the data behind it
+   that the page holds. When the site's script has no options (`null`, or an empty
+   list), `extension/seen.js` looks for the file or stream that belongs to the
+   player among all that the frame loaded. The first option that gives a real
+   video wins; the button only says "failed" when all of them failed.
 5. The worker reports `{ type: "save-state", id, … }` to the frame, see below.
 
 A plain file is looked at first (64 KB, one round trip): a refusal, a sign-in
@@ -52,7 +54,7 @@ get lost, and nothing may hang because of it.
 | `{ type: "save-check", id }`, when a running save has not been heard of for 10 s | the fields of `save-state`; `{ state: "cancelled" }` when the worker knows nothing of it (the browser was restarted) |
 | `{ type: "save-stop", id }` | ends a live recording and keeps its file; gives up any other save |
 
-`{ type: "save-state", id, state, progress, paused, live, silent, reason, text }`
+`{ type: "save-state", id, state, progress, paused, live, silent, lesser, reason, text }`
 goes to the frame of every button that waits for the save, at least every five
 seconds while it runs. The button answers `true` when the person can see that
 state now, and `false` when not; that decides whether a failure becomes a
@@ -64,16 +66,56 @@ shows finished downloads itself.)
 | `preparing` | |
 | `downloading` | `progress` 0..1, or null while the size is unknown. `paused: true`: in Edge's own list, or Edge asks something (then `text` says so) |
 | `recording` | the video has to play through to be saved (`progress`), or it is a live stream (`live: true`) |
-| `done` | the file is on the disk. `silent: true`: its sound could not be had |
+| `done` | the file is on the disk. `silent: true`: its sound could not be had. `lesser: 360`: it has only this many lines, and the site has better that could not be had; absent when there is nothing to say |
 | `failed` | `reason`: `offline`, `network`, `refused`, `gone`, `notVideo`, `protected`, `disk`, `diskFull`, `blocked` (the browser or Windows stopped the file), `notFound`, `other`. `text` only when it says more than that: "This video is private" |
 | `cancelled` | by the person, in Edge's list or with `save-stop`. Not an error |
+
+`{ type: "save-near" }` goes to every open page before the worker loads the
+extension again (see "A new build"). A frame whose button is up, or which is
+working on a click, answers `true`; the others do not answer at all.
 
 A second click on the same video while it is being saved joins that save. The
 same video means: the same `source.id` on the same site, or the same address in
 the same page. After it has ended, a click saves it again, as "(1)".
 
+The last resort is to load the page again and record the video while it plays.
+It is never done without being asked for:
+
+- A button that can offer it sends `canRecord: true` with its "save". If that save
+  fails, and recording could help, its `save-state` has `record: true`.
+- When the person agrees, the button sends another "save" with a new `id` and
+  `record: true, look, quick`. It has this one way and no other; a failure does not
+  offer it again.
+- The page is loaded anew meanwhile. The states of such a save therefore go to the
+  tab and frame, not to the document that was clicked in, and carry `path` (which
+  player it is) and `waiting` (the person has to start it, or an advert is on).
+
 For the test kit the button's element has `data-video-button` and `data-state`
 (`idle`, `preparing`, `downloading`, `recording`, `done`, `failed`).
+
+## The last resort: recording
+
+Some players have no address that leads to a whole file: pieces that load only
+once, or that the site's own script has to unscramble. What the browser is given
+to play is ordinary video again, so it can be kept there. The messages for it are
+above; this is what happens after the person has agreed.
+
+1. `whyNot(video)` (`src/button/record.js`) is behind `canRecord`: null, or why
+   there is nothing to offer. An address of its own, a camera, a live stream,
+   protected video; and never on YouTube, X, Instagram, Facebook, TikTok or Reddit.
+   `lookAt(video)` gives `look`, by which the video is recognised once the page is
+   there again: its length, the picture at that moment, its place.
+2. `extension/capture.js` registers the recorder for that site, loads the tab again
+   (or only the frame the video is in) and takes the registration away as soon as
+   the recorder has spoken. On no other page, and at no other time, is anything of
+   it there.
+3. The recorder (`src/page/capture/`) keeps what the player hands to the browser,
+   and has the video played through. `quick: true` mutes it and jumps along in it,
+   about as fast as its player can load; `false` lets it play as always. What the
+   person does to the video comes first, and in the end it is where it was.
+4. `src/offscreen/capture.js` makes one MP4 of it, in one quality and without
+   encoding anything, and compares it with what the browser says it has played. A
+   hole, or a doubt about which video it is: no file.
 
 ## Source (a site script's answer; plain JSON)
 
@@ -99,14 +141,74 @@ For the test kit the button's element has `data-video-button` and `data-state`
   without a Referer: it saves one refused request. What is sent is always the
   address of the page the player is in, as the browser itself would do.
 - `silent: true`, on the source or on one option, when the original has no sound
-  track, so that a file without sound is known to be right. Otherwise such a file
-  is only kept when no other option of the site has the sound.
+  track, so that a file without sound is known to be right. On an option it may
+  also mean: this file is everything the site has, so if it has no sound, there is
+  none. The button never says "no sound" about such a file. Without the mark, a
+  file without sound is only kept when no other option of the site has the sound.
+- `lesser: 360` on an option that has only this many lines, when the site has the
+  same video in better H.264 that the extension cannot get: the button says so.
 - `duration` lets the worker reject a file of another length (off by more than 2 s
   and 2 %). Leave it out rather than guess.
 - Addresses are `http(s)`. A page of the internet cannot name one in the person's
-  own network.
+  own network. The person's cookies only go to addresses of the site that the
+  frame itself is on (`extension/address.js`).
 - `null` when the script cannot tell. Never guess: saving a neighbour's video is
   worse than failing.
+
+## Sites without a script
+
+`extension/seen.js` finds out which file or stream belongs to the clicked
+`<video>`. The toolbar popup asks the same function. Nothing says it outright,
+so it collects facts from three sides and compares them (`match.js`):
+
+- `inspect(video)` in `src/button/inspect.js`: what the element says of itself.
+  It takes notes from the start of the page (when each player began to load, what
+  the frame asked the network for) and never touches the page.
+- `background.js` ("Stream detection"): manifests and media files that each tab
+  loaded, with the frame's `documentId`; those of the site's own workers, which
+  belong to no tab, apart from them.
+- `in-page.js`: functions that run in the frame only after a click. They read
+  manifests from the browser's cache, look behind a `blob:` address, and ask the
+  page's own player what it plays. No player is known by name except JW Player
+  and Video.js; any object that holds this `<video>` and an address counts.
+
+First goes out what cannot be it: another length, or asked for only when the
+player already had its film. What is left is compared, facts before hints: the
+seconds in the buffer against the pieces that were fetched, the length, the size
+of the picture; then what the player says, whose frame asked, and when. **If two
+films are left and nothing tells them apart, the answer is "can't tell"**, never
+the likelier one.
+
+`VideoInfo`, what `inspect()` returns:
+
+| Field | |
+|---|---|
+| `src` | its address now; `blob:srcObject` when a MediaSource was given without one; `""` when it has none yet |
+| `duration`, `live`, `growing` | seconds or null; endless; a live stream that shows how much there has been so far |
+| `width`, `height`, `buffered` | of the picture; `[from, to][]` |
+| `since`, `ready` | when it last began to load something, and when it knew the length (ms, the worker's clock) |
+| `others` | the same of every other player that this frame has had |
+| `requests` | what the frame asked for: `{ url, by, type, size, first, last, times, inside }`; `inside`: a service worker was asked first |
+| `addresses` | hints written near the player: `{ url, type, lines, by }`, `by` = `source`, `attribute`, `link`, `page` or `script` |
+| `camera`, `protected` | a camera, call or drawing; has keys for protected videos |
+| `titles` | `own`, `near`, `page`, `document`: where a name can come from |
+
+Options that only come from here, besides `file`, `stream` and `media`:
+
+- `{ kind: "page", url }`: only the page itself can load it (its service worker
+  answers for the address). `readInPage()` reads it there, piece by piece.
+- `ext`: the file's ending, when the address does not have one (`blob:`).
+- `texts: { address: manifest }`: the page's own copy of the manifests, for
+  addresses that were good for one request only.
+- `lines`: what a stream will be saved in: the biggest H.264 picture.
+
+When there is nothing to offer, `why` is the message that says so: `seenNotStarted`,
+`seenCamera`, `seenProtected`, `seenPieces` (loaded in pieces that no list names),
+`seenUnsure` (several videos fit) or `seenNothing`.
+
+`test/bench/pages/generic-*.html` has a page for each way a site can feed its
+player. `node test/e2e/generic.mjs` clicks them all and checks the files;
+`--answer` only shows what would be offered, which takes a tenth of the time.
 
 ## Rules
 
@@ -130,8 +232,27 @@ npm ci --ignore-scripts
 npm run build          # extension/dist, then load extension/ unpacked
 npm test               # unit tests (test/unit), no browser
 npm run bench          # local pages with awkward players, in the installed Edge
+node test/e2e/save.mjs         # from click to file: every kind of server, the worker stopped on purpose
 node test/try.mjs <address…>   # saves the biggest video of real pages
 ```
 
 `test/kit.mjs` drives the installed Edge off screen with a throwaway profile and
 checks each saved file with ffprobe. `test/bench/pages` are the local pages.
+`test/unit/browser.mjs` is a stand-in for Edge that runs the worker in Node, with
+a clock of its own and a worker that can be stopped at any call it makes.
+
+### A new build
+
+Of an extension that was added with "Load unpacked", Edge goes on running the
+service worker it saw first, also after a restart, next to new scripts in the
+pages. So every build writes a new number into `extension/dist/build.js`, and
+`extension/fresh.js` compares the one it was started with to the one in the
+folder: when Edge starts, and every few minutes. If they differ, the extension is
+loaded again, once for each number, while no save runs, the popup is closed and no
+button is up. **After a change in `extension/` run `npm run build`, too**, or Edge
+will not notice. (`test/kit.mjs` loads the extension again at every start, so tests
+always run what is in the folder.)
+
+Pages that are open while the extension is added, switched on or loaded again have
+no button, or one that reaches nobody any more. The dead one takes itself off, and
+the worker puts a new one in at its first start.

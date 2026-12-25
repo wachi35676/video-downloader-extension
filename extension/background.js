@@ -3,11 +3,21 @@
 //
 //   save.js        clicks on a video's own button and in the popup, until each
 //                  has its file; everything about downloads hangs on it
+//   capture.js     loads a page once more with a recorder in it, when no other
+//                  way led to the video and the person has said yes
+//   fresh.js       a new build in the extension's folder, and pages that were
+//                  open before the extension was
 //   this file      what every tab loads: streams and media files, so that a
 //                  player that shows only a blob: address can be saved too
 
+import "./capture.js";
 import "./save.js";
+import "./fresh.js";
 import { isStreamType, isStreamUrl, sameStream } from "./seen.js"; // which stream is whose
+// #if youtube
+import { keep, readPlayer, requestFor, wholeRequest } from "./youtube-requests.js";
+import { fileName, readRequest, remember, tokenFor } from "./youtube-token.js";
+// #endif
 
 // --- Stream detection ---------------------------------------------------
 // Players that use MSE expose only a blob: URL, so remember every HLS/DASH
@@ -145,145 +155,88 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   withStreams((streams) => delete streams[tabId]);
   withMedia((media) => delete media[tabId]);
   // #if youtube
-  withYouTubeBodies((bodies) => delete bodies[tabId]);
+  withTokens((tokens) => delete tokens[tabId]);
+  withRequests((requests) => delete requests[tabId]);
   // #endif
 });
 
 // #if youtube
-// --- YouTube PO tokens ---------------------------------------------------
-// YouTube's own player mints a PO token for the video it plays and sends it
-// inside its SABR requests (POST googlevideo.com/videoplayback). Keep the
-// latest few request bodies per tab; the offscreen document decodes them and
-// reuses that token for the download. Nothing is forged.
+// --- YouTube ---------------------------------------------------------------
+// Two things only a page of YouTube's has: the token its player got for the
+// video (youtube-token.js), kept as the player's requests go by; and what a
+// save needs to ask for the same video, read from the page on a click.
 
-let ytLock = Promise.resolve();
-function withYouTubeBodies(fn) {
-  const run = ytLock.then(async () => {
-    const { ytBodies = {} } = await chrome.storage.session.get("ytBodies");
-    fn(ytBodies);
-    await chrome.storage.session.set({ ytBodies });
-  });
-  ytLock = run.catch(() => {});
-  return run;
-}
-
-function toBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
+const withTokens = (fn) => withSession("ytTokens", fn);
+// Whole requests, for the second way of saving (youtube-requests.js).
+const withRequests = (fn) => withSession("ytRequests", fn);
 
 chrome.webRequest.onBeforeRequest.addListener(
   (d) => {
+    if (d.tabId < 0) return;
     const raw = d.requestBody?.raw?.[0]?.bytes;
-    if (d.tabId < 0 || d.method !== "POST" || !raw || raw.byteLength > 65536) return;
-    const body = toBase64(raw);
-    // Kept per page URL (YouTube navigates in place; /@channel/live has no
-    // video ID in it).
-    chrome.tabs.get(d.tabId).then((tab) => {
-      const page = tab.url ?? "";
-      if (!/^https:\/\/(www|m)\.youtube\.com\//.test(page)) return;
-      withYouTubeBodies((bodies) => {
-        const list = (bodies[d.tabId] ?? []).filter((b) => b.page === page);
-        list.push({ page, body });
-        bodies[d.tabId] = list.slice(-4);
-      });
-    }, () => {});
+    const body = raw && new Uint8Array(raw);
+    const request = readRequest(d.url, body);
+    if (request) withTokens((tokens) => (tokens[d.tabId] = remember(tokens[d.tabId] ?? [], request)));
+    const whole = wholeRequest(d.url, body);
+    if (whole) withRequests((requests) => (requests[d.tabId] = keep(requests[d.tabId] ?? [], whole)));
   },
   { urls: ["https://*.googlevideo.com/videoplayback*"] },
   ["requestBody"]
 );
-// #endif
 
-// #if dev
-// --- Development bridge --------------------------------------------------
-// extension/ only; packaged builds drop it. Pages on localhost drive the
-// extension through chrome.runtime.sendMessage(<extension id>, { cmd, ... }),
-// so it can be tested in a real, logged-in profile:
-//   reload                              reload the extension
-//   popup { tabId, click? }             open the popup for a tab, report its list;
-//                                       click: { index, button, quality }
-//   state { limit?, logs?, tabId? }     queue, active jobs, latest downloads, notifications,
-//                                       progress, offscreen devLog() lines, a tab's streams
-//   stop { key }                        stop a live recording and save it
-//   remove-downloads { ids }            delete test downloads (file and entry)
+// Runs in the page. `files` name the video as the player's requests do.
+function readYouTubePage(id) {
+  const config = (name) => globalThis.ytcfg?.get?.(name) ?? globalThis.ytcfg?.data_?.[name];
+  const client = config("INNERTUBE_CONTEXT")?.client;
+  if (!client) return null;
+  let reply;
+  let advert = false;
+  let more; // will its player ask for more of the video?
+  for (const player of document.querySelectorAll(".html5-video-player")) {
+    try {
+      const loaded = player.getPlayerResponse?.();
+      if (loaded?.videoDetails?.videoId !== id) continue;
+      reply = loaded;
+      advert ||= player.classList.contains("ad-showing");
+      const { buffered, duration, paused } = player.querySelector("video");
+      const whole = buffered.length === 1 && buffered.start(0) < 0.5 && buffered.end(0) > duration - 0.5;
+      more ||= advert || !(whole || paused);
+    } catch {}
+  }
+  const script = config("PLAYER_JS_URL") ?? document.querySelector('script[src*="/s/player/"]')?.src;
+  return {
+    client: { visitorData: client.visitorData, gl: client.gl },
+    playerId: script?.match(/\/player\/([\w-]+)\//)?.[1] ?? null,
+    signatureTimestamp: config("STS") ?? null,
+    playable: reply?.playabilityStatus?.status === "OK",
+    advert,
+    more: more ?? true,
+    formats: (reply?.streamingData?.adaptiveFormats ?? []).map((f) => [f.itag, f.lastModified]),
+  };
+}
 
-const devPopups = new Map(); // id -> resolve(result)
-const devProgress = {}; // job key -> latest stream-progress message
-const devLogs = []; // offscreen devLog() lines and stream failures, newest last
+/** What `func(id)` finds in the frame of the click, or in all of the tab's. */
+async function inPlayers({ tabId, frameId, id }, func) {
+  const target = frameId == null ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
+  const frames = await chrome.scripting.executeScript({ target, world: "MAIN", func, args: [id] });
+  return frames.map((f) => f.result).filter(Boolean);
+}
 
-chrome.runtime.onMessageExternal.addListener((m, sender, sendResponse) => {
-  (async () => {
-    switch (m.cmd) {
-      case "reload":
-        setTimeout(() => chrome.runtime.reload(), 100);
-        return { ok: true };
-      case "popup": {
-        const id = crypto.randomUUID();
-        const params = new URLSearchParams({ tabId: m.tabId, dev: id, click: JSON.stringify(m.click ?? null) });
-        const result = new Promise((resolve) => devPopups.set(id, resolve));
-        const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(`popup.html?${params}`), active: false });
-        const timeout = new Promise((resolve) => setTimeout(() => resolve({ error: "popup timeout" }), 60_000));
-        const out = await Promise.race([result, timeout]);
-        devPopups.delete(id);
-        chrome.tabs.remove(tab.id).catch(() => {});
-        return out;
-      }
-      case "state": {
-        const downloads = await chrome.downloads.search({ orderBy: ["-startTime"], limit: m.limit ?? 10 });
-        return {
-          ...(await chrome.storage.session.get(["queue", "active"])),
-          downloads: downloads.map((d) => ({ id: d.id, state: d.state, error: d.error, filename: d.filename, mime: d.mime, bytes: d.bytesReceived })),
-          notifications: await chrome.notifications.getAll(),
-          progress: devProgress,
-          logs: devLogs.slice(-(m.logs ?? 20)),
-          // A tab's recorded manifests and media files: [age in s, frame, host + path].
-          ...(m.tabId != null && {
-            streams: await Promise.all(
-              ["streams", "media"].map(async (key) =>
-                ((await chrome.storage.session.get(key))[key]?.[m.tabId] ?? []).map((s) => {
-                  const u = new URL(s.url);
-                  return [Math.round((Date.now() - s.time) / 1000), s.frameId, u.host + u.pathname.slice(0, 60)];
-                })
-              )
-            ),
-          }),
-        };
-      }
-      case "stop":
-        await chrome.runtime.sendMessage({ target: "offscreen", type: "stop", key: m.key }).catch(() => {});
-        return { ok: true };
-      case "refetch": {
-        // Fetch a tab's recorded streams whose URL contains m.match: status and start.
-        const { streams = {} } = await chrome.storage.session.get("streams");
-        const hits = (streams[m.tabId] ?? []).filter((s) => s.url.includes(m.match));
-        return Promise.all(
-          hits.map(async (s) => {
-            const res = await fetch(s.url, { credentials: "include" }).catch((e) => ({ status: String(e) }));
-            const text = res.text ? await res.text() : "";
-            return { age: Math.round((Date.now() - s.time) / 1000), status: res.status, start: text.slice(0, 160) };
-          })
-        );
-      }
-      case "remove-downloads":
-        for (const id of m.ids) {
-          await chrome.downloads.removeFile(id).catch(() => {});
-          await chrome.downloads.erase({ id });
-        }
-        return { ok: true };
-      default:
-        return { error: `unknown cmd ${m.cmd}` };
-    }
-  })().then(sendResponse, (e) => sendResponse({ error: String(e) }));
+async function youtubePage(question) {
+  const pages = await inPlayers(question, readYouTubePage);
+  const page = pages.find((p) => p.formats.length) ?? pages[0];
+  return page ? { ...page, files: page.formats.map((f) => fileName(...f)) } : null;
+}
+
+// Questions from the offscreen document (which has no tab; pages do).
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  if (sender.tab) return;
+  if (m.type === "youtube-token") chrome.storage.session.get("ytTokens").then(({ ytTokens = {} }) => sendResponse(tokenFor(ytTokens[m.tabId], m.files)));
+  else if (m.type === "youtube-page") youtubePage(m).then(sendResponse, () => sendResponse(null));
+  // These two are for the second way.
+  else if (m.type === "youtube-player") inPlayers(m, readPlayer).then((found) => sendResponse(found[0] ?? null), () => sendResponse(null));
+  else if (m.type === "youtube-request") chrome.storage.session.get("ytRequests").then(({ ytRequests = {} }) => sendResponse(requestFor(ytRequests[m.tabId], m)));
+  else return;
   return true;
-});
-
-chrome.runtime.onMessage.addListener((m) => {
-  if (m.type === "stream-progress") devProgress[m.key] = { progress: m.progress, seconds: Math.round(m.seconds), bytes: m.bytes };
-  if (m.type === "dev-log") devLogs.push(m.text);
-  if (m.type === "stream-failed") devLogs.push(`failed: ${JSON.stringify(m.error)}`);
-  if (devLogs.length > 200) devLogs.splice(0, devLogs.length - 200);
-  if (m.type === "dev-popup") devPopups.get(m.id)?.(m.result);
 });
 // #endif

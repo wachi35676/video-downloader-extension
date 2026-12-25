@@ -52,7 +52,7 @@ async function takeSlot() {
   fs.mkdirSync(LOCKS, { recursive: true });
   for (let said = false; ; await wait(1000)) {
     // One slot apart for short checks while the others are at work.
-    const names = process.env.VDL_LEAD ? ["lead"] : Array.from({ length: Math.max(0, slots()) }, (_, i) => `slot-${i}`);
+    const names = process.env.VDL_LEAD ? [process.env.VDL_LEAD === "1" ? "lead" : `lead-${process.env.VDL_LEAD}`] : Array.from({ length: Math.max(0, slots()) }, (_, i) => `slot-${i}`);
     for (const name of names) {
       const file = path.join(LOCKS, name);
       try {

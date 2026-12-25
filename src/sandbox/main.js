@@ -4,12 +4,13 @@
 
 window.addEventListener("message", async (e) => {
   const m = e.data;
+  if (e.source !== parent) return;
+  const answer = (message) => parent.postMessage(message, "*");
+  if (m?.op === "ping") answer({ op: "ready" });
   if (m?.op !== "eval") return;
   try {
-    e.source.postMessage({ op: "result", id: m.id, result: await new Function(m.code)() }, "*");
+    answer({ op: "result", id: m.id, result: await new Function(m.code)() });
   } catch (err) {
-    e.source.postMessage({ op: "result", id: m.id, error: String(err?.message ?? err) }, "*");
+    answer({ op: "result", id: m.id, error: String(err?.message ?? err) });
   }
 });
-
-parent.postMessage({ op: "ready" }, "*");
