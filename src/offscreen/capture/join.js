@@ -1,6 +1,7 @@
 // Writes the film a player was given into one ordinary MP4, nothing re-encoded.
 
 import { EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output } from "mediabunny";
+import { parameters, selfContained } from "./parameters.js";
 import { coverage, framesOf, groupsOf, layOut, stretchesOf } from "./timeline.js";
 
 const lines = (quality) => Math.min(quality.width, quality.height);
@@ -22,7 +23,10 @@ export function plan(film, sources) {
     });
     // The best one that is there for a good part of the film; the rest of it is then asked for again.
     const main = order.find((quality) => seconds.get(quality) >= most / 2);
-    const laid = layOut(groups, { main, order, anywhere: type === "audio" });
+    // Only what can lie in one track with it may fill in: the same codec for
+    // the picture, the very same kind of sound.
+    const fits = order.filter((quality) => quality === main || (type === "video" && film.qualities[quality].codec === film.qualities[main].codec));
+    const laid = layOut(groups.filter((group) => fits.includes(group.quality)), { main, order: fits, anywhere: type === "audio" });
     tracks.push({ type, main, quality: film.qualities[main], ...laid, start: laid.line[0].from, end: laid.line.at(-1).to });
   }
   return tracks;
@@ -43,7 +47,8 @@ export async function write(film, tracks, target, { signal, onProgress = () => {
     const source = track.type === "video" ? new EncodedVideoPacketSource(track.quality.codec) : new EncodedAudioPacketSource(track.quality.codec);
     const maximumPacketCount = track.line.reduce((n, part) => n + part.group.parts.reduce((m, p) => m + p.to - p.from, 0), 0);
     output[track.type === "video" ? "addVideoTrack" : "addAudioTrack"](source, { maximumPacketCount });
-    return { track, source, first: true, quality: track.main };
+    const mixed = track.strange.length > 0;
+    return { track, source, first: true, own: film.qualities.map((quality) => (mixed ? parameters(quality) : null)) };
   });
   await output.start();
 
@@ -53,15 +58,16 @@ export async function write(film, tracks, target, { signal, onProgress = () => {
   for (const { out, part } of parts) {
     signal?.throwIfAborted();
     for (const { run, i } of framesOf(part)) {
-      const key = `${run.piece} ${run.type}`;
-      if (!cache.has(key)) {
+      const piece = `${run.piece} ${run.type}`;
+      if (!cache.has(piece)) {
         for (const old of cache.keys()) if (cache.size > 4) cache.delete(old);
-        cache.set(key, await film.frames(run.piece, run.type));
+        cache.set(piece, await film.frames(run.piece, run.type));
       }
-      const { packet } = cache.get(key)[run.first + i];
-      const quality = film.qualities[run.quality];
-      const meta = out.first ? { decoderConfig: quality.config } : undefined;
-      await out.source.add(new EncodedPacket(packet.data, run.key[i] ? "key" : "delta", run.at[i] - shift, run.lasts[i]), meta);
+      const { packet } = cache.get(piece)[run.first + i];
+      const key = run.key[i] === 1;
+      const data = selfContained(packet.data, key, out.own[run.quality], out.own[out.track.main]);
+      const meta = out.first ? { decoderConfig: out.track.quality.config } : undefined;
+      await out.source.add(new EncodedPacket(data, key ? "key" : "delta", run.at[i] - shift, run.lasts[i]), meta);
       out.first = false;
     }
     onProgress(part.to / end);

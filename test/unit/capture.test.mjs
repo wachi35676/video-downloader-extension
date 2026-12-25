@@ -6,7 +6,7 @@ import { BufferTarget } from "mediabunny";
 import { Film, ProtectedError } from "../../src/offscreen/capture/film.js";
 import { plan, write } from "../../src/offscreen/capture/join.js";
 import { concat } from "../../src/offscreen/capture/cut.js";
-import { DIR, bytes, init, media, memoryStore, packets, segment } from "./capture-media.mjs";
+import { DIR, bytes, init, media, memoryStore, packets, pictures, segment } from "./capture-media.mjs";
 
 media();
 const SOURCE = new Set([1]);
@@ -109,6 +109,30 @@ test("begins in a poor quality, which is then replaced", async () => {
   const { file, tracks } = await save(f, "replaced");
   assert.deepEqual(tracks[0].strange, []);
   sameFrames(packets(file, "video"), packets(all(0), "video"), "picture");
+});
+
+test("two qualities in one file: every picture is decoded with its own parameters", async () => {
+  // Beginning, middle and end from different ones, so that the decoder has to go there and back.
+  const from = [2, 0, 0, 1, 0, 2];
+  const f = film();
+  let last = null;
+  for (let n = 1; n <= 6; n++) {
+    const quality = from[n - 1];
+    if (quality !== last) await f.append(V, init(quality));
+    last = quality;
+    await f.append(V, segment(quality, n));
+  }
+  await f.append(A, init(3));
+  for (let n = 1; n <= 6; n++) await f.append(A, segment(3, n));
+  const { file, tracks } = await save(f, "mixed");
+  assert.equal(tracks[0].quality.width, 640);
+  const is = pictures(file);
+  assert.equal(is.complaints, "");
+  const whole = [0, 1, 2].map((q) => pictures(all(q)).frames);
+  const should = from.flatMap((quality, i) => whole[quality].slice(i * 60, i * 60 + 60));
+  assert.equal(is.frames.length, 360);
+  const off = should.findIndex((picture, i) => String(picture) !== String(is.frames[i]));
+  assert.ok(off < 0, `picture ${off} differs: ${is.frames[off]} instead of ${should[off]}`);
 });
 
 test("the page shifts its pieces in time", async () => {

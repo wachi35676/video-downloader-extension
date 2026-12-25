@@ -1,7 +1,7 @@
 // Pieces of film for the capture tests, made with ffmpeg on first use, and a
 // strict comparison: the very same frames, at the same times.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -30,6 +30,13 @@ export const init = (track) => bytes(`init-${track}.mp4`);
 export function packets(file, type) {
   const out = execFileSync("ffprobe", ["-v", "error", "-select_streams", type[0], "-show_packets", "-show_data_hash", "md5", "-show_entries", "packet=pts_time,data_hash,flags", "-of", "json", file], { encoding: "utf8", maxBuffer: 1 << 28 });
   return JSON.parse(out).packets.map((p) => [Math.round(p.pts_time * 1000), p.data_hash]);
+}
+
+/** Every picture as it is shown: [size, hash], and what the decoder complained about. A wrong set of decoder parameters shows here and nowhere else. */
+export function pictures(file) {
+  const run = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-map", "0:v", "-noautoscale", "-fps_mode", "passthrough", "-f", "framehash", "-hash", "md5", "-"], { encoding: "utf8", maxBuffer: 1 << 28 });
+  const frames = run.stdout.split("\n").filter((line) => /^0,/.test(line)).map((line) => line.split(",").map((x) => x.trim()));
+  return { frames: frames.map((f) => [Number(f[4]), f[5]]), complaints: run.stderr.trim() };
 }
 
 /** Keeps pieces in memory, the way the offscreen document keeps them in a file. */
