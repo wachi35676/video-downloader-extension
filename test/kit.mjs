@@ -22,6 +22,17 @@ const SLOTS = Number(process.env.VDL_SLOTS ?? 6);
 const LOCKS = path.join(os.tmpdir(), "vdl-browser-slots");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Whoever uses this PC comes first: the browsers and ffmpeg inherit this.
+os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+
+// Edge signs a new profile in with the Windows account by itself
+// (msImplicitSignin). Tests must not carry anyone's account. A second
+// --disable-features replaces the first, so this repeats Playwright's own list.
+const OFF =
+  "AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding," +
+  "SuppressFullscreenFromUnfocusedView,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints," +
+  "NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion,msImplicitSignin";
+
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -74,9 +85,24 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
   const downloads = path.join(home, "downloads");
   const shots = path.join(home, "shots");
   for (const d of [downloads, shots]) fs.mkdirSync(d, { recursive: true });
+  // A new Edge profile copies the history Windows keeps of links and files
+  // opened outside the browser (ie_react), which is private: tell Edge that is
+  // done. Profiles from before this start over.
+  const clean = path.join(home, "profile", "made-by-kit-2");
+  if (!fs.existsSync(clean)) {
+    fs.rmSync(path.join(home, "profile"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    fs.mkdirSync(path.join(home, "profile"), { recursive: true });
+    fs.writeFileSync(path.join(home, "profile", "Local State"), JSON.stringify({ ie_react: { has_done_one_time_ie_import: true } }));
+    fs.writeFileSync(clean, "");
+  }
   const prefsFile = path.join(home, "profile", "Default", "Preferences");
   const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
   prefs.download = { ...prefs.download, default_directory: downloads, prompt_for_download: false, directory_upgrade: true };
+  // Edge moves its own bubbles (downloads, "Turn off extensions in developer
+  // mode") from an off-screen window to the nearest monitor: keep them shut.
+  prefs.browser = { ...prefs.browser, show_hub_popup_on_download_start: false, show_hub_popup_on_downloads_completed: false };
+  const never = String((BigInt(Date.now()) + 11644473600000n + 315360000000n) * 1000n); // "Not now", for ten years
+  prefs.extensions = { ...prefs.extensions, ui: { ...prefs.extensions?.ui, dev_mode_warning_snooze_end_time: never } };
   fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
   fs.writeFileSync(prefsFile, JSON.stringify(prefs));
   const ctx = await chromium
@@ -91,6 +117,7 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
         `--window-position=${visible ? "80,40" : "-3000,20"}`,
         "--autoplay-policy=no-user-gesture-required",
         "--mute-audio",
+        `--disable-features=${OFF}`,
         ...args,
       ],
     })
