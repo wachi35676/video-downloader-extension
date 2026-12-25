@@ -166,6 +166,54 @@ test("signed in, a story without the player's data: its number is in the address
   }
 });
 
+test("signed in, adverts between the posts, with one video or several to swipe", async () => {
+  const [one, two] = [first, second].map((m, i) => ({ ...m, id: `${m.pk}_9${i}`, caption: { text: `Buy ${i}` }, user: { pk: "9", username: "shop" } }));
+  const ad = (...items) => ({ data: { xdt_api__v1__feed__timeline__connection: { edges: [{ node: { media } }, { node: { ad: { ad_id: "1", media_id: "77", items } } }] } } });
+  const click = (item, reply) => resolve(page({ duration: lengthOf(item), above: player(item), scripts: [reply] }));
+  assert.equal((await click(one, ad(one))).title, "shop - Buy 0");
+  for (const item of [one, two]) {
+    const source = await click(item, ad(one, { ...two, caption: null, user: null }));
+    assert.equal(source.id, `instagram:${item.pk}`);
+    assert.equal(source.options[0].url, item.video_versions[0].url);
+  }
+  // The store gives such an advert the shape of a carousel, under a number that is not one.
+  const wrapped = { ...one, pk: "77_ad_carousel", id: undefined, carousel_media: [one, { ...two, user: null, caption: null }] };
+  assert.equal((await click(two, wrapped)).title, "shop - Buy 0");
+});
+
+test("signed in, the Reels tab: the next one is loading already, the one clicked is saved", async () => {
+  const reply = { data: { xdt_api__v1__clips__home__connection_v2: { edges: [first, second].map((m) => ({ node: { media: { ...m, id: `${m.pk}_9` } } })) } } };
+  for (const [shown, other] of [[first, second], [second, first]]) {
+    // Swiped, and the address is still that of the reel before.
+    const source = await resolve(page({ address: `https://www.instagram.com/reels/${other.code}/`, duration: lengthOf(shown), above: player(shown), scripts: [reply] }));
+    assert.equal(source.id, `instagram:${shown.pk}`);
+    // An element that has loaded nothing yet knows no length. Its player still says which reel it is for.
+    const waiting = await resolve(page({ address: `https://www.instagram.com/reels/${shown.code}/`, duration: NaN, top: 760, above: player(other), scripts: [reply] }));
+    assert.equal(waiting.id, `instagram:${other.pk}`);
+  }
+});
+
+test("signed in, stories of one length that go on by themselves: the player says which, not the address", async () => {
+  const item = (pk) => ({ pk, id: `${pk}_9`, code: `Cstory${pk}`, video_duration: 15, video_versions: [101, 102].map((type) => ({ type, url: `https://scontent.cdninstagram.com/${pk}.mp4` })), user: { pk: "9" }, caption: null });
+  const reply = { reels_media: [{ id: "9", user: { username: "someone" }, items: [item("51"), item("52")] }] };
+  const story = { address: "https://www.instagram.com/stories/someone/51/", duration: 15, scripts: [reply] };
+  const source = await resolve(page({ ...story, above: player(item("52"), { oz: false }) }));
+  assert.equal(source.id, "instagram:52");
+  assert.equal(source.title, "someone - Cstory52");
+  assert.ok(source.options.every((o) => o.url.endsWith("/52.mp4")));
+});
+
+test("signed in, a photo with music has no video, and the video next to it in the post is not taken for it", async () => {
+  const { video_versions, video_dash_manifest, ...photo } = { ...media, pk: "61", id: "61_9", code: "Cphoto61" };
+  photo.music_metadata = { music_info: { music_asset_info: { progressive_download_url: "https://scontent.cdninstagram.com/song.mp4" } } };
+  photo.media_type = 1;
+  const alone = { address: "https://www.instagram.com/p/Cphoto61/", duration: 30, scripts: [{ items: [photo] }] };
+  assert.equal(await resolve(page(alone)), null);
+  assert.equal(await resolve(page({ ...alone, above: [{ videoFBID: "61" }] })), null);
+  const mixed = { pk: "60", code: "Cmixed60", user: { username: "someone" }, carousel_media: [photo, reel] };
+  assert.equal(await resolve(page({ ...alone, address: "https://www.instagram.com/p/Cmixed60/", scripts: [mixed] })), null);
+});
+
 test("signed in, the older Redux store", async () => {
   const state = { posts: { byId: new Map([[reel.pk, { id: reel.pk, code: reel.code, ownerId: "253625977", caption: "From the store" }]]) }, users: { users: new Map([["253625977", { username: "433" }]]) } };
   assert.equal((await resolve(page({ duration: lengthOf(reel), above: [...player(reel), { store: redux(state) }] }))).title, "433 - From the store");
