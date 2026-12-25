@@ -163,8 +163,9 @@ async function save(name, video, expected, joined = false) {
   if (!button) return row.problems.push("no button");
   if (button.covered) return row.problems.push("something covers the button");
 
-  // Hold the picture still and keep it, to compare with the file later: what is
-  // on the screen, or the element's own picture where a dialog lies over it.
+  // Hold the picture still and keep it, to compare with the file later. What
+  // hides a part of it is left out: the button, the site's play sign, and
+  // anything one cannot see through, such as a sign-up box.
   const box = { x: video.x, y: video.y, width: video.width, height: video.height };
   const shown = await video.frame.evaluate(async (size) => {
     const box = (e) => (({ x, y, width, height }) => ({ x, y, width, height }))(e.getBoundingClientRect());
@@ -172,29 +173,24 @@ async function save(name, video, expected, joined = false) {
     player.pause();
     await new Promise((r) => setTimeout(r, 300));
     const p = box(player);
-    const over = [...document.querySelectorAll('div[role="dialog"]')].filter((e) => !e.contains(player)).map(box).some((d) => d.width > 0 && d.x < p.x + p.width && d.x + d.width > p.x && d.y < p.y + p.height && d.y + d.height > p.y);
-    let own = null;
-    if (over) {
-      const canvas = Object.assign(document.createElement("canvas"), { width: player.videoWidth, height: player.videoHeight });
-      canvas.getContext("2d").drawImage(player, 0, 0);
-      try {
-        own = { png: canvas.toDataURL("image/png").split(",")[1], width: canvas.width, height: canvas.height };
-      } catch {} // a file from another server may not be read
+    const N = 16;
+    const hidden = [];
+    for (let i = 0; i < N * N; i++) {
+      const [x, y, width, height] = [(i % N) * (p.width / N), Math.floor(i / N) * (p.height / N), p.width / N, p.height / N]; // from the player's corner
+      const there = document.elementsFromPoint(p.x + x + width / 2, p.y + y + height / 2);
+      const above = there.slice(0, Math.max(0, there.findIndex((e) => e.contains(player))));
+      if (above.some((e) => getComputedStyle(e).backgroundColor.startsWith("rgb("))) hidden.push({ x, y, width, height }); // "rgba(": see-through
     }
-    return { time: player.currentTime, seconds: player.duration, own };
+    return { time: player.currentTime, seconds: player.duration, hidden };
   }, { width: video.width, duration: video.duration });
   const shot = await t.shot(`${String(results.length).padStart(2, "0")} ${name}`.replace(/\W+/g, "-"));
-  let picture;
-  if (shown.own) {
-    const { png, width, height } = shown.own;
-    const own = shot.replace(/\.png$/, "-player.png");
-    fs.writeFileSync(own, Buffer.from(png, "base64"));
-    picture = { shot: own, time: shown.time, box: { x: 0, y: 0, width, height }, skip: [], window: [width, height] };
-  } else {
-    const playSign = { x: box.x + box.width / 2 - 45, y: box.y + box.height / 2 - 45, width: 90, height: 90 }; // the site's, on a paused player
-    const skip = [button, playSign].map(({ x, y, width, height }) => ({ x: x - 4, y: y - 4, width: width + 8, height: height + 8 }));
-    picture = { shot, time: shown.time, box, skip, window: await page.evaluate(() => [innerWidth, innerHeight]) };
-  }
+  const playSign = { x: box.x + box.width / 2 - 45, y: box.y + box.height / 2 - 45, width: 90, height: 90 };
+  const skip = [
+    ...[button, playSign].map(({ x, y, width, height }) => ({ x: x - 4, y: y - 4, width: width + 8, height: height + 8 })),
+    // With a margin: only the middle of each cell was looked at.
+    ...shown.hidden.map(({ x, y, width, height }) => ({ x: box.x + x - width / 2, y: box.y + y - height / 2, width: width * 2, height: height * 2 })),
+  ];
+  const picture = { shot, time: shown.time, box, skip, window: await page.evaluate(() => [innerWidth, innerHeight]) };
 
   const before = new Set(t.files());
   await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2, { steps: 4 });
@@ -223,7 +219,7 @@ async function save(name, video, expected, joined = false) {
   row.file = probe(path.join(t.downloads, file));
   row.seconds = shown.seconds;
   row.picture = picture;
-  row.covered = !!shown.own;
+  row.hidden = shown.hidden.length / 256; // the part of the player that could not be seen
   row.path = path.join(t.downloads, file);
   if (!joined && !(row.started <= 1500)) row.problems.push(`started after ${row.started} ms (a file from this PC right after it: ${(await control())?.started} ms)`);
   if (!expected.id || expected.sound === undefined) row.problems.push("the page does not say what is right");
@@ -312,7 +308,11 @@ const PARTS = {
     }
   },
 
-  /** Single threads: on a profile a sign-up box without an X stops visitors before the first video. */
+  /**
+   * Single threads: on a profile a sign-up box without an X stops visitors
+   * before the first video. Here it lies over a part of the player, so a button
+   * that hides behind dialogs is right to give "no button".
+   */
   async threads() {
     for (const code of ["DhOTjWTnTAc", "DhIgUwBjbMr", "DhRMj9SnQXY"]) {
       await open(`https://www.threads.com/@natgeo/post/${code}`);
@@ -376,7 +376,7 @@ console.log(`\n${cell("", 27)}${cell("result", 8)}${cell("player s", 10)}${cell(
 for (const r of results) {
   console.log(
     cell(r.name, 27) + cell(r.problems.length ? "FAIL" : "ok", 8) + cell(r.seconds?.toFixed(2), 10) + cell(r.file?.seconds, 8) + cell(r.file?.mb, 7) +
-      cell(r.file && `${r.file.video} ${r.file.audio ?? "(silent)"}`, 24) + cell(r.handed, 11) + cell(r.started, 12) + cell(r.likeness?.toFixed(3), 10) + (r.covered ? "(a dialog lay over the player) " : "") + (r.file?.name ?? r.problems.join("; "))
+      cell(r.file && `${r.file.video} ${r.file.audio ?? "(silent)"}`, 24) + cell(r.handed, 11) + cell(r.started, 12) + cell(r.likeness?.toFixed(3), 10) + (r.hidden ? `(${Math.round(r.hidden * 100)} % of the player was hidden) ` : "") + (r.file?.name ?? r.problems.join("; "))
   );
   if (r.file && r.problems.length) console.log(`${" ".repeat(27)}${r.problems.join("; ")}`);
 }
