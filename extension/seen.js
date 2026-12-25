@@ -1,0 +1,372 @@
+// Which file or stream does this <video> play?
+//
+// For the button on the video (save.js) and the toolbar popup (popup.js), on
+// every site that has no script of its own. Neither the page nor the browser
+// says which address feeds which player, so this collects what it could be:
+//
+//   - what the element says of itself: its address, its length, the size of its
+//     picture, what it has buffered, when it began to load (src/button/inspect.js)
+//   - what the tab was seen loading (background.js), and what is in it (manifests.js)
+//   - what the page's own player object says, if one can be found (in-page.js)
+//
+// and lets the facts decide (match.js). When they do not, there is no answer.
+
+import { askPlayers, findInside, joinParts, keepPart, measure, openBlob, readPart, readTexts, run } from "./in-page.js";
+import { bare, isManifest, isStreamType, isStreamUrl, parseManifest, sameStream } from "./manifests.js";
+import { fetchedFiles, match, sameLength, wholeFilms } from "./match.js";
+
+export { isStreamType, isStreamUrl, sameStream } from "./manifests.js";
+
+const MAX_READ = 16; // manifests read for one answer
+const MAX_TEXTS = 300_000; // characters of manifests an option may carry just in case
+const isWeb = (url) => /^https?:\/\//i.test(url ?? "");
+const isInline = (url) => /^data:[^,]*(mpegurl|dash)/i.test(url);
+const EXTENSIONS = { "video/webm": ".webm", "video/quicktime": ".mov", "video/x-matroska": ".mkv", "video/ogg": ".ogv" };
+
+/**
+ * Everything that can be offered for a video, best first. Each option is this
+ * very video as far as anyone can tell; when nobody can, there is none.
+ *
+ *   { kind: "file", url, ext?, size?, duration?, width?, height? }   `url` may be a blob: address of the page
+ *   { kind: "stream", url, live?, duration?, lines?, texts? }        `texts`: { address: manifest }, the page's own copy
+ *   { kind: "media", url, candidates, duration }                     picture and sound apart, or in several qualities
+ *   { kind: "page", url, duration? }                                 only the page can load it: see readInPage()
+ *
+ * @param {VideoInfo} video what inspect() said
+ * @param {Map} [cache] manifests already read (address -> text), for asking about several videos of a frame
+ * @returns {Promise<{ options: Option[], title: string|null, why: string|null, streams: Stream[] }>}
+ *   why: the message (_locales) that says why there is nothing
+ */
+export async function seen(video, tabId, frameId, documentId, cache = new Map()) {
+  const frame = { tabId, frameId, cache };
+  const [title, said] = await Promise.all([nameFor(video, frame), run(frame, askPlayers, [video.path ?? null, video.src], { world: "MAIN" })]);
+  const hints = [...(said ?? []).map((h) => ({ ...h, by: "player" })), ...(video.addresses ?? [])];
+  const { options = [], streams = [], why } = await find(video, frame, documentId, hints);
+  const answer = { options, title, why: options.length ? null : (why ?? "seenNothing"), streams };
+  // #if dev
+  globalThis.lastSeen = { video, hints, ...answer }; // for test/e2e/generic.mjs
+  // #endif
+  return answer;
+}
+
+async function find(video, frame, documentId, hints) {
+  if (video.camera) return { why: "seenCamera" };
+  const record = await recorded(video, frame, documentId);
+  if (!video.src) return notStarted(video, frame, hints);
+  const isStream = isStreamUrl(video.src) || record.manifests.some((m) => m.url === video.src);
+  if (isWeb(video.src) && !isStream) return video.protected ? { why: "seenProtected" } : { options: await filesFor(video, frame, hints, record) };
+
+  let held = null;
+  if (video.src.startsWith("blob:") && video.src !== "blob:srcObject") {
+    held = await run(frame, openBlob, [video.src]);
+    if (held && !held.text && !/^text|json/.test(held.type)) {
+      // The page holds the whole film: nothing to load a second time.
+      if (video.protected) return { why: "seenProtected" };
+      return { options: [{ kind: "file", url: video.src, ext: EXTENSIONS[held.type] ?? ".mp4", size: held.size, ...lengthOf(video) }] };
+    }
+  }
+  return streamsFor(video, frame, hints, record, held?.text);
+}
+
+const lengthOf = ({ duration }) => (duration ? { duration } : {});
+
+// --- What was loaded -------------------------------------------------------------
+
+const originOf = (url) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+
+function note(manifests, r, elsewhere) {
+  const same = manifests.find((m) => sameStream(m.url, r.url));
+  if (!same) return void manifests.push({ url: r.url, first: r.first, time: r.time, elsewhere, inside: !!r.inside });
+  if (r.time >= same.time) same.url = r.url;
+  Object.assign(same, { first: Math.min(same.first, r.first), time: Math.max(same.time, r.time), elsewhere: same.elsewhere && elsewhere, inside: same.inside || !!r.inside });
+}
+
+/**
+ * What the tab was seen loading that could belong to `video`: what the browser
+ * reported (background.js) and what the frame itself remembers. The same
+ * stream under a new token is one entry, with the latest address and the time
+ * it was first asked for.
+ */
+export async function recorded(video, { tabId, frameId }, documentId) {
+  const { streams = {}, media = {} } = await chrome.storage.session.get(["streams", "media"]);
+  // A frame that went on to another page keeps its number, not its documentId.
+  const mine = (r) => (r.documentId && documentId ? r.documentId === documentId : r.frameId === frameId);
+  const gone = (r) => r.frameId === frameId && !mine(r);
+  const worker = (r) => r.initiator === originOf(video.frameUrl) && r.time >= video.opened;
+
+  const manifests = [];
+  for (const r of streams[tabId] ?? []) if (!gone(r)) note(manifests, r, !mine(r));
+  for (const r of streams.workers ?? []) if (worker(r)) note(manifests, r, true);
+  for (const r of video.requests ?? []) if (isStreamUrl(r.url) || isStreamType(r.type)) note(manifests, { ...r, time: r.last }, false);
+
+  return { manifests, files: [...(media[tabId] ?? []).filter(mine), ...(media.workers ?? []).filter(worker)] };
+}
+
+/**
+ * For the popup, which lists what it cannot place too: the streams a frame
+ * loaded in its present view and that none of its videos claims (`claimed`).
+ */
+export async function unclaimed(tabId, { frameId, documentId, cache }, claimed) {
+  const { streams = {} } = await chrome.storage.session.get("streams");
+  const manifests = [];
+  for (const r of streams[tabId] ?? []) if (r.frameId === frameId && r.documentId === documentId && !r.old) note(manifests, r, false);
+  const isClaimed = (m) => claimed.some((s) => [s, ...s.children].some(({ url }) => sameStream(url, m.url)));
+  // Parts of a claimed stream, whose addresses have changed since.
+  const partOf = (m) => claimed.some((s) => s.master && !m.master && s.live === m.live && (s.live || sameLength(s.duration, m.duration, 0.1)));
+  const parsed = await readAll({ tabId, frameId, cache }, manifests.filter((m) => !isClaimed(m)).slice(-MAX_READ));
+  return wholeFilms(parsed).filter((m) => !m.unknown && !partOf(m));
+}
+
+/**
+ * Reads manifests ({ url, first, time, … }, or with their `text`) and what
+ * their variants say: the length, the encryption and the pieces of a master are
+ * in there.
+ */
+async function readAll(frame, entries, requests = []) {
+  const { cache } = frame;
+  for (const e of entries) if (e.text) cache.set(e.url, e.text);
+  const keep = (urls, texts) => urls.filter((url, i) => (texts?.[i] == null ? true : void cache.set(url, texts[i])));
+  const read = async (urls) => {
+    let missing = [...new Set(urls)].filter((url) => url && !cache.has(url));
+    if (!missing.length) return;
+    // In the frame that loaded them: its Referer, its cookies, its cache.
+    missing = keep(missing, await run(frame, readTexts, [missing]));
+    // The page's service worker may be the only one who knows them.
+    const inside = missing.filter((url) => entries.some((e) => e.url === url && e.inside));
+    if (inside.length) keep(inside, await run(frame, readTexts, [inside], { world: "MAIN" }));
+    missing = missing.filter((url) => isWeb(url) && !cache.has(url));
+    if (missing.length) keep(missing, await readTexts(missing));
+  };
+  const parse = (url) => parseManifest(url, isManifest(cache.get(url) ?? "") ? cache.get(url) : null);
+
+  await read(entries.map((e) => e.url));
+  const streams = entries.map(({ text, ...e }) => ({ named: false, elsewhere: false, first: null, time: 0, ...e, ...parse(e.url) }));
+  // The variants the player took, else the first.
+  const taken = (master) => {
+    const films = master.children.filter((c) => c.video);
+    const used = films.filter((c) => requests.some((r) => sameStream(r.url, c.url)) || entries.some((e) => sameStream(e.url, c.url)));
+    return (used.length ? used.slice(0, 3) : films.slice(0, 1)).map((c) => c.url);
+  };
+  const masters = streams.filter((s) => s.master);
+  await read(masters.flatMap(taken));
+  for (const m of masters) {
+    const variants = taken(m).map(parse).filter((v) => !v.unknown);
+    if (!variants.length) continue;
+    const [v] = variants;
+    Object.assign(m, { live: v.live, duration: v.duration, slop: v.slop, aes: m.aes || v.aes, drm: m.drm || v.drm, pieces: variants.flatMap((x) => x.pieces), files: variants.flatMap((x) => x.files) });
+  }
+  for (const s of streams) {
+    const used = [s.url, ...(s.master ? taken(s) : [])].filter((url) => cache.has(url));
+    s.texts = Object.fromEntries(used.map((url) => [url, cache.get(url)]));
+  }
+  return streams;
+}
+
+// --- Files -----------------------------------------------------------------------
+
+// MP4 with H.264, which every chat app plays, as far as type and name tell.
+const playsAnywhere = ({ url, type = "" }) => !/webm|ogg|matroska|flv|hvc1|hev1|hevc|av01|vp0?[89]|dvh/i.test(type) && !/\.(webm|ogv|mkv|avi|flv)$|(hevc|[hx]265|av1|vp9)(?![a-z\d])/i.test(bare(url));
+
+const best = (a, b) => playsAnywhere(b) - playsAnywhere(a) || b.lines - a.lines;
+const asFile = ({ url, width, height, duration }) => ({ kind: "file", url, ...(width && { width, height }), ...lengthOf({ duration }) });
+const sameShape = (a, b) => !a.width || !b.width || Math.abs(a.width / a.height - b.width / b.height) < 0.05;
+
+// How far an address written into the page is from the player: one of its own
+// settings, or something the page says about "its video".
+const NEAR = ["player", "source", "attribute", "link"];
+
+/**
+ * The same film in other files: qualities next to each other in <source>s or
+ * in the player's settings, a download link. Only what is really there and as
+ * long as what is playing; the further from the player, the closer the length
+ * has to be.
+ */
+async function otherFiles(video, frame, hints, worthwhile = () => true) {
+  const files = hints.filter((h) => isWeb(h.url) && h.url !== video.src && !isStreamUrl(h.url) && !isStreamType(h.type) && worthwhile(h));
+  const tried = files.sort(best).slice(0, 5);
+  const facts = tried.length ? await run(frame, measure, [tried.map((f) => f.url), video.duration ? 3000 : 6000]) : null;
+  return tried
+    .map((f, i) => ({ ...f, ...(facts?.[i] ?? { width: 0 }) }))
+    .filter((f) => f.width > 0 && (!video.duration || (sameLength(f.duration, video.duration, NEAR.includes(f.by) ? undefined : 0.2) && sameShape(f, video))))
+    .map((f) => ({ ...f, lines: Math.min(f.width, f.height) }));
+}
+
+// A player with a plain address.
+async function filesFor(video, frame, hints, record) {
+  const type = hints.find((h) => h.url === video.src)?.type ?? "";
+  const now = { url: video.src, type, width: video.width, height: video.height, lines: Math.min(video.width, video.height), duration: video.duration };
+  const better = (h) => NEAR.includes(h.by) && (playsAnywhere(h) > playsAnywhere(now) || (playsAnywhere(h) === playsAnywhere(now) && (!h.lines || h.lines > now.lines)));
+  const files = [now, ...(await otherFiles(video, frame, hints, better))].sort(best);
+  // An address that only the page's own service worker answers (Telegram,
+  // WhatsApp): nothing outside the page can load it.
+  const inside = video.requests?.some((r) => r.url === video.src && r.inside) && !record.files.some((f) => bare(f.url) === bare(video.src));
+  const byPage = { kind: "page", url: video.src, ...lengthOf(video) };
+  const options = files.filter((f) => !inside || f !== now).map(asFile);
+  return inside ? [byPage, ...options] : [...options, byPage];
+}
+
+// Does the address carry the page's own id (".../clip_01J8RG…/playlist.m3u8" on
+// the page of clip_01J8RG…)?
+function sharesId(url, pageUrl) {
+  const { pathname, searchParams } = new URL(pageUrl);
+  return [...pathname.split(/[/.]/), ...searchParams.values()].some((word) => word.length >= 8 && /\d/.test(word) && url.includes(word));
+}
+
+// Nothing loaded yet: what is written into the page for this player counts if
+// it is all one film. What is written elsewhere, only if there is no other player.
+async function notStarted(video, frame, hints) {
+  const near = hints.filter((h) => NEAR.includes(h.by));
+  const far = video.count === 1 ? hints : [];
+  for (const pool of [near, far.filter((h) => sharesId(h.url, video.frameUrl)), far]) {
+    const manifests = pool.filter((h) => isStreamUrl(h.url) || isStreamType(h.type) || isInline(h.url)).slice(0, 4);
+    const streams = (await readAll(frame, manifests.map(({ url }) => ({ url })))).filter((s) => !s.unknown);
+    const files = await otherFiles(video, frame, pool);
+    const lengths = [...streams, ...files].map((x) => (x.live ? "live" : x.duration));
+    if (!lengths.length || !lengths.every((l) => l === lengths[0] || sameLength(l, lengths[0]))) continue;
+    const clear = streams.filter((s) => !s.drm);
+    if (streams.length && !clear.length && !files.length) return { why: "seenProtected", streams };
+    return { streams: clear, options: [...files.map(asFile), ...(await streamOptions(frame, clear))] };
+  }
+  return { why: "seenNotStarted" };
+}
+
+// --- Streams ---------------------------------------------------------------------
+
+// An address for a manifest that has none of its own (inside JSON, a data:
+// address), to resolve what is in it against. Best is where the player found
+// it to be: a request that ends the way the first segment is written.
+function addressFor(text, video) {
+  const first = text.split(/\r?\n/).find((l) => l.trim() && !/^\s*[#<]/.test(l))?.trim() ?? "";
+  const tail = `/${bare(first).replace(/^\.?\//, "")}`;
+  const asked = !/^https?:/.test(first) && tail.length > 1 ? video.requests?.find((r) => bare(r.url).endsWith(tail)) : null;
+  const base = asked ? bare(asked.url).slice(0, 1 - tail.length) : isWeb(video.frameUrl) ? bare(video.frameUrl) : "https://manifest.invalid/";
+  return new URL(`${crypto.randomUUID()}.${/^\s*#EXTM3U/.test(text) ? "m3u8" : "mpd"}`, base).href;
+}
+
+// Replies that may hold a manifest without saying so: what the page fetched as
+// JSON or plain text before the player knew its film.
+function repliesOf(video) {
+  const likely = (r) => /playlist|manifest|m3u|mpd|hls|dash|master|stream|video|media|play|source|embed|config/i.test(r.url);
+  const readable = (r) => /json|text\/plain|octet-stream|xml|binary|^$/i.test(r.type) || (/html|javascript/i.test(r.type) && likely(r));
+  const isFile = (r) => /\.(ts|m4s|mp4|m4a|aac|webm|js|css|vtt|jpe?g|png|webp|svg|gif|wasm|woff2?)$/i.test(bare(r.url));
+  return (video.requests ?? [])
+    .filter((r) => /^(fetch|xmlhttprequest)$/.test(r.by) && r.size < 4_000_000 && readable(r) && !isFile(r) && !(video.ready && r.first > video.ready + 400))
+    .sort((a, b) => likely(b) - likely(a) || b.first - a.first)
+    .slice(0, 8);
+}
+
+// Did the player load its film in pieces that nobody listed?
+const inPieces = (video) => {
+  const groups = Map.groupBy((video.requests ?? []).filter((r) => /\.(ts|m4s|mp4|m4v|m4a|aac|webm|cmf[va])$/i.test(bare(r.url)) || /^(video|audio)\//.test(r.type)), (r) => bare(r.url).replace(/\d+/g, "#"));
+  return [...groups.values()].some((g) => g.length > 2);
+};
+
+// A player fed by script (MediaSource), or one that plays a manifest itself.
+async function streamsFor(video, frame, hints, record, heldText) {
+  const read = (entries) => readAll(frame, entries, video.requests);
+  const manifests = [...record.manifests];
+  const player = hints.filter((h) => h.by === "player").map((h) => h.url);
+  for (const url of isWeb(video.src) ? [video.src, ...player] : player) {
+    const known = manifests.find((m) => sameStream(m.url, url));
+    if (known) known.named = true;
+    else if (isStreamUrl(url)) manifests.push({ url, named: true });
+    else if (isInline(url)) manifests.push(...unpacked(await run(frame, findInside, [[url]]), true));
+  }
+  if (heldText) manifests.push(...unpacked([{ text: heldText }], true));
+  function unpacked(found, named = false) {
+    return (found ?? []).map(({ text, from, whole }) => (whole && isWeb(from) ? { url: from, text, named } : { url: addressFor(text, video), text, named, made: true }));
+  }
+  const since = video.since ?? 0;
+  const possible = manifests
+    .filter((m) => m.named || !(m.first && video.ready && m.first > video.ready + 400))
+    .sort((a, b) => !!b.named - !!a.named || !!a.elsewhere - !!b.elsewhere || Math.abs((a.first ?? since) - since) - Math.abs((b.first ?? since) - since))
+    .slice(0, MAX_READ);
+  const written = (by) => hints.filter((h) => by.includes(h.by) && isStreamUrl(h.url) && !manifests.some((m) => sameStream(m.url, h.url))).map(({ url }) => ({ url, elsewhere: true }));
+
+  let streams = await read([...possible, ...written(["attribute", "source"])]);
+  let found = match(video, streams);
+  if (!found.streams.length && !found.why) {
+    const replies = repliesOf(video);
+    const inside = replies.length ? unpacked(await run(frame, findInside, [replies.map((r) => r.url)])) : [];
+    const more = [...inside, ...written(["page", "script"])].slice(0, MAX_READ);
+    if (more.length) {
+      streams = [...streams, ...(await read(more))];
+      found = match(video, streams);
+    }
+  }
+
+  const clear = found.streams.filter((s) => !s.drm);
+  if (found.streams.length && !clear.length) return { why: "seenProtected", streams: found.streams };
+  if (video.protected && !clear.some((s) => !s.unknown)) return { why: "seenProtected" };
+  const options = await streamOptions(frame, clear);
+
+  // One plain file of the same film is simpler than a stream, if it is no smaller.
+  const lines = clear[0]?.levels[0] ?? 0;
+  const files = await otherFiles(video, frame, hints, (h) => (h.by === "script" ? !options.length : !h.lines || h.lines >= lines));
+  const good = files.filter((f) => playsAnywhere(f) && f.lines >= lines);
+  options.unshift(...good.map(asFile));
+  options.push(...files.filter((f) => !good.includes(f)).map(asFile));
+
+  const whole = fetchedFiles(video, record.files);
+  const candidates = whole.files.slice(0, 8).map((f) => f.url);
+  if (candidates.length) options.push({ kind: "media", url: candidates[0], candidates, duration: video.duration });
+  return { options, streams: clear, why: found.why ?? whole.why ?? (inPieces(video) ? "seenPieces" : null) };
+}
+
+async function streamOptions(frame, streams) {
+  const options = await Promise.all(
+    streams.slice(0, 4).map(async (s) => {
+      const option = { kind: "stream", url: s.url, ...(s.live ? { live: true } : lengthOf(s)), ...(s.levels[0] && { lines: s.levels[0] }) };
+      const own = { ...option, texts: s.texts };
+      if (s.made) return [own];
+      if (s.live || !s.texts[s.url]) return [option];
+      // Good for one request only? Then the page's own copy has to do.
+      const [again] = (await run(frame, readTexts, [[s.url], true])) ?? [];
+      if (!isManifest(again ?? "")) return [own, option];
+      return Object.values(s.texts).join("").length > MAX_TEXTS ? [option] : [option, own];
+    })
+  );
+  return options.flat();
+}
+
+// --- Names -----------------------------------------------------------------------
+
+// A video in a frame: its own page's title if that says something, else what
+// the page around it calls it.
+async function nameFor({ titles, title, frameUrl }, { tabId, frameId }) {
+  if (!frameId || !titles || titles.own || titles.page) return title ?? null;
+  const outer = await run({ tabId, frameId: 0 }, (address) => globalThis.videoButton?.titles(address), [frameUrl]);
+  return outer?.title ?? titles.near ?? null;
+}
+
+// --- Reading in the page ------------------------------------------------------------
+
+/**
+ * For `page` options: loads an address the way the page's player does (one
+ * range after the other), and returns a blob: address the browser can
+ * download. In steps, so the worker stays awake and can report progress.
+ */
+export async function readInPage({ tabId, frameId }, url, onProgress = () => {}) {
+  const STEP = 8 * 1024 * 1024;
+  const frame = { tabId, frameId };
+  const id = crypto.randomUUID();
+  let at = 0;
+  let total = Infinity;
+  let type = "";
+  while (at < total) {
+    const part = await run(frame, readPart, [url, at, STEP], { world: "MAIN", limit: 60_000 });
+    if (!part?.size || !(await run(frame, keepPart, [id, part.blob]))) throw new Error(`the page could not read its video (${at} of ${total})`);
+    ({ total, type } = part);
+    at += part.size;
+    onProgress(at / total);
+  }
+  const blob = await run(frame, joinParts, [id, type]);
+  if (!blob) throw new Error("the page could not read its video");
+  return { url: blob, ext: EXTENSIONS[type.split(";")[0]] ?? ".mp4" };
+}
