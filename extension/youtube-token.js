@@ -14,11 +14,11 @@
 
 // Until its real token is ready the player sends a short stand-in, which is
 // served for the first megabyte or two. A real one has over a hundred bytes.
-const REAL = 60;
+export const REAL = 60;
 const KEEP = 24; // videos per tab
 
 /** The fields of a protobuf message: [number, value], a value being a BigInt or bytes. */
-function* fields(bytes) {
+export function* fields(bytes) {
   let at = 0;
   const varint = () => {
     let value = 0n;

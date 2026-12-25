@@ -9,6 +9,7 @@
 import "./save.js";
 import { isStreamType, isStreamUrl, sameStream } from "./seen.js"; // which stream is whose
 // #if youtube
+import { keep, readPlayer, requestFor, wholeRequest } from "./youtube-requests.js";
 import { fileName, readRequest, remember, tokenFor } from "./youtube-token.js";
 // #endif
 
@@ -149,6 +150,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   withMedia((media) => delete media[tabId]);
   // #if youtube
   withTokens((tokens) => delete tokens[tabId]);
+  withRequests((requests) => delete requests[tabId]);
   // #endif
 });
 
@@ -159,13 +161,18 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // save needs to ask for the same video, read from the page on a click.
 
 const withTokens = (fn) => withSession("ytTokens", fn);
+// Whole requests, for the second way of saving (youtube-requests.js).
+const withRequests = (fn) => withSession("ytRequests", fn);
 
 chrome.webRequest.onBeforeRequest.addListener(
   (d) => {
     if (d.tabId < 0) return;
-    const body = d.requestBody?.raw?.[0]?.bytes;
-    const request = readRequest(d.url, body && new Uint8Array(body));
+    const raw = d.requestBody?.raw?.[0]?.bytes;
+    const body = raw && new Uint8Array(raw);
+    const request = readRequest(d.url, body);
     if (request) withTokens((tokens) => (tokens[d.tabId] = remember(tokens[d.tabId] ?? [], request)));
+    const whole = wholeRequest(d.url, body);
+    if (whole) withRequests((requests) => (requests[d.tabId] = keep(requests[d.tabId] ?? [], whole)));
   },
   { urls: ["https://*.googlevideo.com/videoplayback*"] },
   ["requestBody"]
@@ -202,10 +209,15 @@ function readYouTubePage(id) {
   };
 }
 
-async function youtubePage({ tabId, frameId, id }) {
+/** What `func(id)` finds in the frame of the click, or in all of the tab's. */
+async function inPlayers({ tabId, frameId, id }, func) {
   const target = frameId == null ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
-  const frames = await chrome.scripting.executeScript({ target, world: "MAIN", func: readYouTubePage, args: [id] });
-  const pages = frames.map((f) => f.result).filter(Boolean);
+  const frames = await chrome.scripting.executeScript({ target, world: "MAIN", func, args: [id] });
+  return frames.map((f) => f.result).filter(Boolean);
+}
+
+async function youtubePage(question) {
+  const pages = await inPlayers(question, readYouTubePage);
   const page = pages.find((p) => p.formats.length) ?? pages[0];
   return page ? { ...page, files: page.formats.map((f) => fileName(...f)) } : null;
 }
@@ -215,6 +227,9 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   if (sender.tab) return;
   if (m.type === "youtube-token") chrome.storage.session.get("ytTokens").then(({ ytTokens = {} }) => sendResponse(tokenFor(ytTokens[m.tabId], m.files)));
   else if (m.type === "youtube-page") youtubePage(m).then(sendResponse, () => sendResponse(null));
+  // These two are for the second way.
+  else if (m.type === "youtube-player") inPlayers(m, readPlayer).then((found) => sendResponse(found[0] ?? null), () => sendResponse(null));
+  else if (m.type === "youtube-request") chrome.storage.session.get("ytRequests").then(({ ytRequests = {} }) => sendResponse(requestFor(ytRequests[m.tabId], m)));
   else return;
   return true;
 });

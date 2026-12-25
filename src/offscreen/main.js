@@ -23,6 +23,9 @@ import { youtubeLiveSource } from "./youtube-live.js";
 // #endif
 
 // #if dev
+import { AUDIO_BLOB_TYPE } from "./output.js";
+import { downloadBackup } from "./youtube-backup.js";
+
 // Development bridge (see background.js): devLog() lines reach the bridge.
 globalThis.devLog = (...parts) => send({ type: "dev-log", text: parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ") });
 // #endif
@@ -48,8 +51,23 @@ function runYouTube({ key, url, page, tabId, frameId, quality, liveFrom }) {
 }
 // #endif
 
+// #if dev
+// For tests: YouTube's second way alone, without a request of the first one's.
+// chrome.storage.session.set({ secondWay: true }) in the worker switches to it.
+function runSecondWay({ key, quality, ...request }) {
+  return perform(key, { page: request.page }, async (job) => {
+    const onProgress = (done, total) => Object.assign(job, { bytes: () => done, total: () => total, progress: () => done / total });
+    const file = await downloadBackup(request, { quality, newFile: job.newFile, onProgress, signal: job.net.signal });
+    return quality?.audioOnly ? { blob: new Blob([file], { type: AUDIO_BLOB_TYPE }), ext: ".m4a" } : { blob: new Blob([file], { type: "video/mp4" }), ext: ".mp4" };
+  });
+}
+// #endif
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.target !== "offscreen") return;
+  // #if dev
+  if (message.type === "youtube" && message.secondWay) return void runSecondWay(message);
+  // #endif
   if (message.type === "stream") run(message.key, message.url, message);
   // #if youtube
   if (message.type === "youtube") runYouTube(message);
