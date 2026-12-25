@@ -27,11 +27,12 @@ offscreen document                   src/offscreen/             fetches and join
 1. `src/button` asks the page's own world about the `<video>` (event `vdl:ask`).
 2. The site's script, if there is one, answers with a **Source**.
 3. `src/button` sends `{ type: "save", id, video, source, siteError }` to the worker.
-4. The worker tries `source.options` in order, and after them only the address
-   the clicked player itself is at. When the site's script has no options (`null`,
-   or an empty list), `extension/seen.js` looks for the file or stream that belongs
-   to the player among all that the frame loaded. The first option that gives a
-   real video wins; the button only says "failed" when all of them failed.
+4. The worker tries `source.options` in order, and after them only what the
+   clicked player itself is at: the file at its own address, or the data behind it
+   that the page holds. When the site's script has no options (`null`, or an empty
+   list), `extension/seen.js` looks for the file or stream that belongs to the
+   player among all that the frame loaded. The first option that gives a real
+   video wins; the button only says "failed" when all of them failed.
 5. The worker reports `{ type: "save-state", id, … }` to the frame, see below.
 
 A plain file is looked at first (64 KB, one round trip): a refusal, a sign-in
@@ -71,6 +72,18 @@ shows finished downloads itself.)
 A second click on the same video while it is being saved joins that save. The
 same video means: the same `source.id` on the same site, or the same address in
 the same page. After it has ended, a click saves it again, as "(1)".
+
+The last resort is to load the page again and record the video while it plays.
+It is never done without being asked for:
+
+- A button that can offer it sends `canRecord: true` with its "save". If that save
+  fails, and recording could help, its `save-state` has `record: true`.
+- When the person agrees, the button sends another "save" with a new `id` and
+  `record: true, look, quick`. It has this one way and no other; a failure does not
+  offer it again.
+- The page is loaded anew meanwhile. The states of such a save therefore go to the
+  tab and frame, not to the document that was clicked in, and carry `path` (which
+  player it is) and `waiting` (the person has to start it, or an advert is on).
 
 For the test kit the button's element has `data-video-button` and `data-state`
 (`idle`, `preparing`, `downloading`, `recording`, `done`, `failed`).
@@ -130,8 +143,15 @@ npm ci --ignore-scripts
 npm run build          # extension/dist, then load extension/ unpacked
 npm test               # unit tests (test/unit), no browser
 npm run bench          # local pages with awkward players, in the installed Edge
+node test/e2e/save.mjs         # from click to file: every kind of server, the worker stopped on purpose
 node test/try.mjs <address…>   # saves the biggest video of real pages
 ```
 
 `test/kit.mjs` drives the installed Edge off screen with a throwaway profile and
 checks each saved file with ffprobe. `test/bench/pages` are the local pages.
+`test/unit/browser.mjs` is a stand-in for Edge that runs the worker in Node, with
+a clock of its own and a worker that can be stopped at any call it makes.
+
+Edge keeps the service worker of an unpacked extension in the profile: started
+again with the same profile, it runs the old code. After a change in the worker,
+start with `fresh: true`, or call `chrome.runtime.reload()` in it first.
