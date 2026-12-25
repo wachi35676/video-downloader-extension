@@ -119,15 +119,22 @@ const plays = (video) =>
     { x: video.x - video.off.x, y: video.y - video.off.y }
   );
 
-/** A live stream is recorded until someone stops it: 20 seconds are enough here. Returns when it began. */
-async function stopRecording(t) {
+/** A live stream is recorded until the button is clicked again: 20 seconds are enough here. Returns when it began. */
+async function stopRecording(t, video) {
   const recording = () => t.worker.evaluate(async () => Object.entries((await chrome.storage.session.get("active")).active ?? {}).find(([, entry]) => entry.live)?.[0]);
   let key;
   for (const from = Date.now(); !key && Date.now() - from < 90_000; await t.wait(500)) key = await recording();
   if (!key) return;
   const began = Date.now();
   await t.wait(20_000);
-  await t.worker.evaluate((key) => void chrome.runtime.sendMessage({ target: "offscreen", type: "stop", key }).catch(() => {}), key);
+  await t.point(video);
+  const button = await t.button();
+  if (button) await t.page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await t.wait(3000);
+  if ((await recording()) === key) {
+    console.log(`the recording did not end with a click (${button ? `the button says "${button.state}"` : "no button"})`);
+    await t.worker.evaluate((key) => void chrome.runtime.sendMessage({ target: "offscreen", type: "stop", key }).catch(() => {}), key);
+  }
   return began;
 }
 
@@ -177,7 +184,7 @@ async function check(t, video, { id, seconds, live } = {}) {
   const seen = await frameNow(t, video);
   const list = () => t.worker.evaluate(async () => (await chrome.downloads.search({})).map((d) => ({ id: d.id, start: Date.parse(d.startTime), end: Date.parse(d.endTime), url: d.finalUrl })));
   const known = new Set((await list()).map((d) => d.id));
-  const [saved, began] = await Promise.all([t.save(video, { timeout: 240_000 }).catch((e) => ({ error: e.message.split("\n")[0] })), live && stopRecording(t)]);
+  const [saved, began] = await Promise.all([t.save(video, { timeout: 240_000 }).catch((e) => ({ error: e.message.split("\n")[0] })), live && stopRecording(t, video)]);
   const answer = await video.frame.evaluate(() => window.vdlTest);
   const { source, error } = JSON.parse(answer?.detail ?? "{}");
   const download = (await list()).filter((d) => !known.has(d.id)).at(-1);
