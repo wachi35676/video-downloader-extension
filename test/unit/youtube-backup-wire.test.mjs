@@ -88,6 +88,20 @@ test("the sound is the original one, neither compressed nor boosted, whatever th
   assert.equal(choose(clip("short").formats, {}, 12.5)[1].id.xtags, "");
 });
 
+test("as the page's player names things: stereo before surround sound, and a wide film's lines", () => {
+  const file = (itag, more) => ({ itag, lastModified: "1", contentLength: "1000000", approxDurationMs: "60000", ...more });
+  const list = [
+    file(299, { mimeType: 'video/mp4; codecs="avc1.64002A"', width: 1920, height: 804, qualityLabel: "1080p60", fps: 60, bitrate: 6_000_000 }),
+    file(136, { mimeType: 'video/mp4; codecs="avc1.4D401F"', width: 1280, height: 536, qualityLabel: "720p", fps: 30, bitrate: 2_000_000 }),
+    file(140, { mimeType: 'audio/mp4; codecs="mp4a.40.2"', audioChannels: 2, bitrate: 130_992 }),
+    file(258, { mimeType: 'audio/mp4; codecs="mp4a.40.2"', audioChannels: 6, bitrate: 389_665 }),
+  ];
+  const itags = (quality) => choose(list, quality, 60).map((f) => f.id.itag);
+  assert.deepEqual(itags({}), [299, 140]);
+  assert.deepEqual(itags({ maxLines: 720 }), [136, 140]);
+  assert.deepEqual(itags({ audioOnly: true }), [140]);
+});
+
 test("nothing to choose from: said why", () => {
   const { formats } = clip("short");
   assert.throws(() => choose(formats.map((f) => ({ ...f, drmFamilies: ["WIDEVINE"] })), {}, 12), { key: "errDrm" });
