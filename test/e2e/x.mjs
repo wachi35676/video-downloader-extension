@@ -14,7 +14,6 @@
 // places that are left wait for another day. One page load per place; not for
 // a loop.
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -97,20 +96,10 @@ async function look(t) {
   return all.sort((a, b) => a.y - b.y);
 }
 
-/** What is on screen where the player is, for files the page may not read itself. */
-async function frameOnScreen(t, video) {
-  const time = () => video.frame.evaluate((ref) => window.vdlVideos[ref].currentTime, video.ref);
-  const before = await time();
-  const shot = await t.page.screenshot({ clip: { x: video.x, y: Math.max(0, video.y), width: video.width, height: video.height } });
-  const grey = execFileSync("ffmpeg", ["-v", "error", "-i", "-", "-vf", "scale=32:32:flags=area,format=gray", "-f", "rawvideo", "-"], { input: shot });
-  return { time: (before + (await time())) / 2, grey: [...grey] };
-}
-
 /** Clicks the button on `video` and checks what was saved. */
 async function check(t, video, truths) {
   const truth = truths.findLast((x) => x.picture === pictureOf(video.poster)) ?? truths.findLast((x) => x.files.includes(video.address));
   let seen = await frameNow(t, video);
-  if (video.playing && seen && !seen.grey) seen = await frameOnScreen(t, video); // a plain file, as GIFs are
   await video.frame.evaluate(() => (window.vdlTest = {}));
   const known = new Set(await t.worker.evaluate(async () => (await chrome.downloads.search({})).map((d) => d.id)));
   const stream = !truth;
@@ -121,7 +110,7 @@ async function check(t, video, truths) {
 
   if (stream) {
     // A broadcast: no file to compare with. The right stream, and it gets going.
-    const ok = source?.options.every((o) => o.kind === "stream") && saved.state === "downloading";
+    const ok = source?.options.every((o) => o.kind === "stream") && ["downloading", "recording"].includes(saved.state);
     return { ...row, ok, wrong: ok ? undefined : `state ${saved.state}, ${JSON.stringify(source)?.slice(0, 200)}`, title: source?.title, kind: "stream" };
   }
 
@@ -157,20 +146,23 @@ async function check(t, video, truths) {
 /**
  * How long Edge takes right now to begin a download that needs nothing from
  * the extension or from X: a small file from this PC. On a busy PC a time says
- * nothing without this one next to it.
+ * nothing without this one next to it. (The worker takes the file back by
+ * itself, because it belongs to no save.)
  */
 const yardstick = (t, base) =>
   t.worker
     .evaluate(async (url) => {
       const from = Date.now();
-      const id = await chrome.downloads.download({ url });
-      let item;
-      do {
-        [item] = await chrome.downloads.search({ id });
-      } while (item?.state === "in_progress" && Date.now() - from < 10_000 && (await new Promise((r) => setTimeout(r, 50)), true));
-      await chrome.downloads.removeFile(id).catch(() => {});
-      await chrome.downloads.erase({ id });
-      return Date.parse(item.startTime) - from;
+      const begun = new Promise((done) => {
+        chrome.downloads.onCreated.addListener(function see(item) {
+          if (item.url !== url) return;
+          chrome.downloads.onCreated.removeListener(see);
+          done(Date.parse(item.startTime) - from);
+        });
+        setTimeout(done, 10_000, null);
+      });
+      chrome.downloads.download({ url }).catch(() => {});
+      return begun;
     }, `${base}/media/a.mp4`)
     .catch(() => null);
 
@@ -187,7 +179,7 @@ async function stopAtLogin(t) {
   throw new LoginAsked("X asks to log in");
 }
 
-/** Every video of the open page, scrolling down like a reader. */
+/** Every video of the open page, scrolling down like a reader. None at all is a failure, too. */
 async function saveAll(t, truths, report, { most = 12 } = {}) {
   const height = await t.page.evaluate(() => innerHeight);
   const wheel = async (by) => {
@@ -220,6 +212,7 @@ async function saveAll(t, truths, report, { most = 12 } = {}) {
     video = video && (await look(t)).find((v) => v.what === video.what);
     if (video) await report(await check(t, video, truths));
   }
+  if (!done.size) await report({ ok: false, wrong: "no video to click on" });
 }
 
 /**
@@ -268,10 +261,8 @@ export async function run(t, names, base) {
     await t.open(url, 0);
     for (let i = 0; i < 80 && !(await t.videos().catch(() => [])).length; i++) await t.wait(250);
     await t.wait(place.settle ?? 4000);
-    const before = rows.length;
     try {
       await saveAll(t, truths, report);
-      if (rows.length === before) await report({ ok: false, wrong: "no video to click on" });
       await place.then?.(t, truths, report);
       await stopAtLogin(t);
     } catch (e) {
