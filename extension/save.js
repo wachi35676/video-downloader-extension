@@ -26,6 +26,7 @@
 //   video       what the button can say about its player, until that was searched
 //   sure        the site's own script knew the video
 //   canRecord   the button could offer to record it; record: that is what was clicked
+//   takes       … and about how many seconds that takes
 //   options     still to be tried
 //   mute        an option that is right but has no sound: used when nothing better comes;
 //   noSound     … and then it was
@@ -40,6 +41,7 @@
 
 import { isWeb, mayAsk } from "./address.js";
 import { addressOf, anotherLength, attempt, claim, nameFor } from "./attempt.js";
+import { takes, typedIn } from "./capture.js";
 import { checkDownloads, drop, dropBroken, giveUp, isOurs, noteNaming, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { checkJobs, close, keepJobs, revokeJob, stopJob, sweep } from "./jobs.js";
@@ -110,6 +112,7 @@ function fromButton(message, sender) {
     video,
     // When everything else has failed, the person can have the page loaded
     // again and its video recorded: that is another click, with this one option.
+    takes: takes(video.duration),
     ...(record === true
       ? { record, searched: true, options: look ? [{ kind: "capture", url: documentUrl ?? pageUrl, look, quick }] : [] }
       : { canRecord: canRecord === true, options: options.map((option) => (silent ? { ...option, silent } : option)) }),
@@ -141,6 +144,8 @@ async function click(message, sender) {
   const known = byClick(message); // the button had no answer and sent it again
   if (known) return void tell(known);
   const save = fromButton(message, sender);
+  // Something was typed after the button had made its offer: it has to say first that this gets lost.
+  if (save.record && message.typed !== true && (await typedIn(save))) Object.assign(save, { options: [], canRecord: true });
   const twin = save.same && running().find((other) => other.same === save.same);
   if (!twin) return begin(save);
   twin.asked.push(...save.asked);
@@ -200,7 +205,12 @@ async function run(save, again = false) {
     try {
       if (!save.now) await next(save);
       if (save.ended) return;
-      if (!save.now) return end(save, { state: "failed", ...verdict(save) });
+      if (!save.now) {
+        const why = verdict(save);
+        // To be recorded, the page has to be loaded again.
+        if (why.record && (await typedIn(save))) why.typed = true;
+        return end(save, { state: "failed", ...why });
+      }
       if (!save.now.failed) {
         await keep();
         await Promise.race([attempt(save, { hear, signal, again }), stopped]);
