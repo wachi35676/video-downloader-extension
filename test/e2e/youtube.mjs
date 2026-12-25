@@ -1,8 +1,9 @@
 // YouTube, end to end in Edge, against the stand-in on this machine
 // (test/fixtures/youtube/site.mjs). Nothing here reaches the real site.
 //
-// The stand-in has no media the way the page's own player gets it, so every
-// save here goes the second way (youtube.js); youtube-backup.mjs has the first.
+// The stand-in answers the first way with something that nobody understands, so
+// every save here goes the second way (youtube.js); youtube-backup.mjs has the
+// first.
 //
 //   node test/e2e/youtube.mjs            all checks
 //   node test/e2e/youtube.mjs feed embed only those whose name has one of these words
@@ -14,7 +15,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { probe, start } from "../kit.mjs";
 import { nameOf } from "../../src/page/youtube-player.js";
-import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
+import { ADVERT, DUBBED, LIVE, LONG, LONG_SHORT, MINUTE, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
 
 const site = await serve();
 const t = await start("youtube-e2e", { args: site.browser, fresh: true });
@@ -31,6 +32,11 @@ const said = () => t.worker.evaluate(() => said.splice(0));
 
 const url = (path) => `https://www.youtube.com/${path}`;
 const own = (from) => site.log.slice(from).filter((e) => e.path === "/youtubei/v1/player" || e.path.startsWith("/s/player/") || (e.host.endsWith("googlevideo.com") && e.method === "GET"));
+
+// Requests of the first way since `from`. They look like those of the page's
+// player, but they are numbered 1, 2, 3 (page.js gives its own a fraction).
+const isFirstWay = (e) => e.method === "POST" && /^\d+$/.test(e.rn);
+const firstWay = (from) => site.log.slice(from).filter(isFirstWay);
 
 /** Saves what is on screen and checks that it is `video`, whole, under its name, H.264 with AAC, without cookies. */
 async function saves(video, { options, playerRequests = 1 } = {}) {
@@ -63,18 +69,23 @@ async function fails(key, options) {
   return { took: r.took, text };
 }
 
-/**
- * Presses "Download" in the popup, opened for this tab, and waits for the file.
- * It opens as a tab here, which hides the video: let that play first, as far as
- * its token.
- */
-async function popup(quality = "best") {
-  const before = new Set(t.files());
+/** Calls `use` with the popup for this tab. It opens as a tab here, which hides the video. */
+async function inPopup(use) {
   const { id, tab } = await t.worker.evaluate(async () => ({ id: chrome.runtime.id, tab: (await chrome.tabs.query({ active: true }))[0].id }));
   const page = await t.ctx.newPage();
   try {
     await page.goto(`chrome-extension://${id}/popup.html?tabId=${tab}`);
     await page.waitForSelector(".item");
+    return await use(page);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Presses "Download" in the popup and waits for the file. Let the video play first, as far as its token. */
+const popup = (quality = "best") =>
+  inPopup(async (page) => {
+    const before = new Set(t.files());
     const titles = await page.$$eval(".item .title", (all) => all.map((e) => e.value));
     await page.selectOption(".item .quality", quality);
     await page.click(".item .actions button");
@@ -84,10 +95,7 @@ async function popup(quality = "best") {
       await t.wait(200);
     }
     throw new Error(`no file; the popup says: ${await page.textContent(".item .note")}`);
-  } finally {
-    await page.close();
-  }
-}
+  });
 
 const seconds = (list) => `median ${[...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]} s, worst ${Math.max(...list)} s`;
 
@@ -95,8 +103,8 @@ async function check(name, run) {
   if (words.length && !words.some((w) => name.includes(w))) return;
   const from = Date.now();
   Object.assign(site, { mbps: 300, delay: 30, every: false, answer: null });
-  // The tab still knows the tokens of the videos it has shown before.
-  await t.worker.evaluate(() => chrome.storage.session.remove("ytTokens"));
+  // The tab still knows the tokens and requests of the videos it has shown before.
+  await t.worker.evaluate(() => chrome.storage.session.remove(["ytTokens", "ytRequests"]));
   try {
     const note = await run();
     results.push(true);
@@ -228,13 +236,48 @@ try {
     return `${took} s`;
   });
 
-  await check("the first way hangs: the second one's turn after 12 seconds", async () => {
-    await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
-    site.answer = ({ host, req }) => host.endsWith("googlevideo.com") && req.method === "POST" && new Promise(() => {});
-    const { took } = await saves(SHORTS[13]);
-    assert.ok(took > 11 && took < 20, `${took} s`);
+  await check("a live stream: said so, and nothing is asked for", async () => {
+    await t.open(url(`watch?v=${LIVE.id}`), 2500);
+    const from = site.log.length;
+    const { took, text } = await fails("yt_errLive");
+    const inList = await inPopup(async (page) => ({ note: await page.textContent(".item .note"), free: await page.$$eval(".item .actions button:enabled", (all) => all.length) }));
+    assert.deepEqual(inList, { note: text, free: 0 });
+    assert.deepEqual([...own(from), ...firstWay(from)], []);
+    return `${took} s: ${text}`;
+  });
+
+  await check("more than a minute in the ordinary player: straight to the small file, and the button says so", async () => {
+    await t.open(url(`watch?v=${MINUTE.id}`), 2500);
+    const from = site.log.length;
+    const { took, messages } = await saves(MINUTE);
+    assert.equal(messages.at(-1).lesser, 360);
+    assert.deepEqual(firstWay(from), []);
     return `${took} s`;
   });
+
+  await check("a Short of more than a minute: the first way", async () => {
+    await t.open(url(`shorts/${LONG_SHORT.id}`), 2500);
+    const from = site.log.length;
+    await saves(LONG_SHORT);
+    assert.equal(firstWay(from).length, 1);
+  });
+
+  for (const [name, answer] of [
+    ["silent", () => new Promise(() => {})],
+    ["broken", ({ res }) => (res.writeHead(503).end(), true)],
+    ["refusing", ({ res }) => (res.writeHead(403).end(), true)],
+  ])
+    await check(`the media server is ${name}: said so, and no other way is tried`, async () => {
+      await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
+      const from = site.log.length;
+      site.answer = (request) => isFirstWay(request.entry) && answer(request);
+      await said();
+      const r = await t.save();
+      const { text } = (await said()).at(-1);
+      assert.deepEqual([r.state, r.file], ["failed", null]);
+      assert.deepEqual(own(from), []);
+      return `${r.took} s: ${text}`;
+    });
 
   for (const [name, reason, key] of [
     ["a bot check: said so, and nothing else tried", "Sign in to confirm you\u2019re not a bot", "yt_errBotCheck"],

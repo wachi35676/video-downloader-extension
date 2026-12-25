@@ -20,7 +20,7 @@ const { outputFiles } = await build({ absWorkingDir: ROOT, entryPoints: ["src/bu
 const code = new vm.Script(outputFiles[0].text);
 
 /** A frame with the door in it. */
-function frame({ readyState = "loading", answer = null, active = true } = {}) {
+function frame({ readyState = "loading", answer = null, active = true, later: comesLater = true } = {}) {
   const listeners = [];
   const entered = []; // what the rest was called in with
   const passed = []; // the events it got
@@ -44,6 +44,7 @@ function frame({ readyState = "loading", answer = null, active = true } = {}) {
     put: () => code.runInContext(f.world),
   };
   f.world = vm.createContext({
+    comesLater, // extension/fresh.js says so
     setTimeout,
     clearTimeout,
     CustomEvent: class {
@@ -246,6 +247,10 @@ test("the old script had a click left: the new one gets it", () => {
 
 test("… but not when nobody has clicked anything: the page could have said that", () => {
   assert.equal(frame({ readyState: "complete", answer: "100 200", active: false }).entered.length, 0);
+});
+
+test("… nor when the worker has not put it there: the page may have waited for that", () => {
+  assert.equal(frame({ readyState: "complete", answer: "100 200", later: false }).entered.length, 0);
 });
 
 test("the page cannot say that there was a click", () => {

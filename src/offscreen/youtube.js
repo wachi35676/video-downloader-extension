@@ -1,24 +1,27 @@
-// YouTube. There are two ways to a video, and they have little in common, so
-// that a change of YouTube's seldom breaks both.
+// YouTube. There are two ways to a video:
 //
-// First, by the requests of the page's own player (youtube-backup.js): in the
-// best H.264 that YouTube has.
+// 1. By the requests of the page's own player (youtube-backup.js), in the best
+//    H.264 that YouTube has. That is for Shorts, and for other videos of up to
+//    a minute: for more of those YouTube wants proof that its own player is
+//    asking, and that is not ours to give.
+// 2. By a player reply of our own, the way yt-dlp does it (via youtubei.js),
+//    below. For longer videos, and for what the first way cannot read:
+//      YouTube's player reply for the MWEB client -> the formats that have an
+//      address in it (youtube-formats.js); since 2026 that is only a small
+//      one, 360 lines with sound -> the address made valid by YouTube's own
+//      player script (in the sandbox) and the page player's token -> fetched
+//      in pieces (youtube-remote.js) -> made into one MP4 while they arrive
+//      (finished.js, join.js).
 //
-// When that fails, the way yt-dlp does it (via youtubei.js), below:
-//   YouTube's player reply for the MWEB client -> the formats that have an
-//   address in it (youtube-formats.js); since 2026 that is only a small one,
-//   360 lines with sound -> the address made valid by YouTube's own player
-//   script (in the sandbox) and the page player's token -> fetched in pieces
-//   (youtube-remote.js) -> joined while they arrive into one MP4 (finished.js,
-//   join.js).
-// Live streams use such a reply's HLS manifest instead, recorded like any
-// other live HLS stream; recording from the start goes through youtube-live.js.
+// The second way is for what we cannot do in the first, never for what YouTube
+// does not give: its "no" is the end of a save.
+//
+// Live streams are not saved: YouTube refuses their parts to such a reply.
 //
 // The page has everything a session needs (visitor id, player version), and
 // its player has the token for this video (extension/youtube-token.js). So the
 // second way takes one request to YouTube before the download itself. None of
-// these requests carries the person's cookies: a video that only they may see
-// is for the first way, which goes by their own player's requests.
+// these requests carries the person's cookies.
 
 import { CustomSource, Input, MP4, WEBM } from "mediabunny";
 import { Innertube, Platform, Player } from "youtubei.js/web";
@@ -30,13 +33,12 @@ import { callSandbox } from "./sandbox-bridge.js";
 import { downloadBackup } from "./youtube-backup.js";
 import { allProtected, chooseFormats, lesser } from "./youtube-formats.js";
 import { Gate, RemoteFile, sizeOf } from "./youtube-remote.js";
-import { BotCheck, problemOf, Unplayable } from "./youtube-status.js";
+import { BotCheck, NotThisWay, problemOf, Unplayable } from "./youtube-status.js";
 
 // youtubei.js ships no evaluator for browsers; the sandbox page may eval.
 Platform.shim.eval = (data) => callSandbox("eval", { code: data.output });
 
 const CLIENT = "MWEB";
-const LIVE_CLIENT = "ANDROID";
 const CONNECTIONS = 4;
 // The player shows its real token when it asks for more: after 5 seconds of
 // play, as its first answer holds 20 seconds and it keeps 15 in reserve. Until
@@ -84,7 +86,7 @@ function playerScript(id) {
 
 // The signatures in a reply are made for one version of the player script; the
 // request names it by this number.
-async function askPlayer(id, { page, token, version, client = CLIENT, signal }) {
+async function askPlayer(id, { page, token, version, signal }) {
   const own = page?.client ?? {};
   const yt = await Innertube.create({
     lang: "en", // youtube-status.js reads its reasons
@@ -99,7 +101,7 @@ async function askPlayer(id, { page, token, version, client = CLIENT, signal }) 
   });
   yt.session.player = { signature_timestamp: version ?? (await playerScript(page?.playerId)).signature_timestamp };
   try {
-    return await yt.getBasicInfo(id, { client, po_token: token });
+    return await yt.getBasicInfo(id, { client: CLIENT, po_token: token });
   } catch (e) {
     if (/status code 429/.test(e.message) || /unusual traffic|\/sorry\//i.test(String(e.info))) throw new BotCheck();
     throw e;
@@ -114,11 +116,7 @@ async function askPlayer(id, { page, token, version, client = CLIENT, signal }) 
  */
 const pageOf = ({ tabId, frameId }, id) => Promise.race([askWorker({ type: "youtube-page", tabId, frameId, id }), wait(2000)]).catch(() => null);
 
-/**
- * Looks up a video. For a live stream, `live` has its HLS `manifest`, `dash()`
- * (if the stream has one) for a fresh DASH manifest address, and `dvr`: can it
- * be recorded from its start?
- */
+/** Looks up a video: YouTube's reply about it (`info`), and what download() needs besides. */
 async function open(id, page, { tabId, signal, look }) {
   // The page knows the script's number, so the first save after YouTube changed
   // its player need not wait for the script to be loaded and taken apart.
@@ -130,32 +128,8 @@ async function open(id, page, { tabId, signal, look }) {
   const info = await ask();
   const problem = problemOf(info.playability_status);
   if (problem) throw problem;
-  const live = info.basic_info.is_live ? await openLive(info, ask, known?.token) : null;
-  return { page, look, info, tokenFor, live, version, ask };
-}
-
-async function openLive(info, ask, token) {
-  // The MWEB/WEB live manifests' segments are refused (403) or missing;
-  // ANDROID's are served.
-  const reply = async () => (await ask({ client: LIVE_CLIENT, token: undefined })).streaming_data;
-  const first = await reply();
-  if (!first?.hls_manifest_url) throw new UserError("yt_errNoLiveManifest");
-  let dash = null;
-  if (first.dash_manifest_url) {
-    let next = first.dash_manifest_url;
-    dash = async () => {
-      const url = next ?? (await reply())?.dash_manifest_url;
-      next = null;
-      if (!url) throw new UserError("yt_errNoLiveManifest");
-      return url;
-    };
-  }
-  return {
-    // Like yt-dlp: the PO token goes into the manifest address's path.
-    manifest: token ? `${first.hls_manifest_url.replace(/\/$/, "")}/pot/${token}` : first.hls_manifest_url,
-    dash,
-    dvr: !!info.page[0].video_details?.is_live_dvr_enabled,
-  };
+  if (info.basic_info.is_live) throw new Unplayable("yt_errLive");
+  return { page, look, info, tokenFor, version, ask };
 }
 
 /**
@@ -164,12 +138,12 @@ async function openLive(info, ask, token) {
  * seconds), asks for no more: nothing to wait for then. While an advert runs,
  * the video's turn is still to come.
  */
-async function waitForToken({ page, look, tokenFor }, all, parts, { signal, patient }) {
+async function waitForToken({ page, look, tokenFor }, all, parts, signal) {
   const files = [...(page?.files ?? []), ...all.map((f) => fileName(f.itag, f.last_modified_ms))];
   const small = parts.every((f) => f.content_length <= STAND_IN_BYTES);
   let now = page;
   let looked = Date.now();
-  for (let until = patient ? looked + TOKEN_WAIT : 0; ; await wait(150)) {
+  for (let until = looked + TOKEN_WAIT; ; await wait(150)) {
     signal.throwIfAborted();
     const found = await tokenFor(files);
     if (found?.real || (found && small)) return found.token;
@@ -181,8 +155,8 @@ async function waitForToken({ page, look, tokenFor }, all, parts, { signal, pati
   }
 }
 
-/** Downloads an open()ed video (not live) for `job` and returns the finished file. `patient`: it may wait for the token. */
-async function download(job, video, { quality, patient }) {
+/** Downloads an open()ed video for `job` and returns the finished file. */
+async function download(job, video, quality) {
   const { signal } = job.net;
   const script = await playerScript(video.page?.playerId);
   let { info } = video;
@@ -194,7 +168,7 @@ async function download(job, video, { quality, patient }) {
   if (!chosen) throw allProtected(all) ? new Unplayable("errDrm") : new UserError(quality?.audioOnly ? "errNoAudio" : "errNoTracks");
   const parts = [chosen.video, chosen.audio].filter(Boolean);
 
-  const token = await waitForToken(video, all, parts, { signal, patient });
+  const token = await waitForToken(video, all, parts, signal);
   const files = await Promise.all(
     parts.map(async (f) => {
       const url = new URL(await f.decipher(script));
@@ -233,65 +207,25 @@ async function join(job, files, options) {
   }
 }
 
-async function byReply(job, { url, tabId, frameId, quality }, patient) {
+async function byReply(job, { url, tabId, frameId, quality }) {
   const { signal } = job.net;
   const id = new URL(url).searchParams.get("v");
   const look = () => pageOf({ tabId, frameId }, id);
-  const video = await open(id, await look(), { tabId, signal, look });
-  return video.live ? { live: video.live } : await download(job, video, { quality, patient });
-}
-
-// --- By the page's own player ---------------------------------------------------------
-
-// This long without a single byte, and the other way gets its turn. An advert
-// in front takes its own time: onProgress(0) says that there is a reason.
-const FIRST_BYTE = 12_000;
-
-async function byPlayer(job, request) {
-  const slow = new AbortController();
-  let timer;
-  const clock = (ms) => (clearTimeout(timer), (timer = ms && setTimeout(() => slow.abort(new Error("nothing came")), ms)));
-  clock(FIRST_BYTE);
-  try {
-    return await downloadBackup(request, {
-      quality: request.quality,
-      newFile: job.newFile,
-      signal: AbortSignal.any([job.net.signal, slow.signal]),
-      onProgress(done, total) {
-        clock(done ? 0 : FIRST_BYTE);
-        tell(job, done, total);
-      },
-    });
-  } finally {
-    clock(0);
-  }
+  return download(job, await open(id, await look(), { tabId, signal, look }), quality);
 }
 
 // --- Entry point --------------------------------------------------------------------
 
-/**
- * Saves the video of `request` ({ url, tabId, frameId, quality } from the
- * worker). Returns what perform() (jobs.js) wants to hear of a finished file,
- * or { live } for a live stream (see open()).
- */
+/** Saves the video of `request` ({ url, tabId, frameId, quality } from the worker) and returns the finished file, as perform() (jobs.js) wants it. */
 export async function saveYouTube(job, request) {
   if (!new URL(request.url).searchParams.get("v")) throw new UserError("yt_errNoId");
   const { signal } = job.net;
-  let first;
   try {
-    return await byPlayer(job, request);
+    return await downloadBackup(request, { quality: request.quality, newFile: job.newFile, signal, onProgress: (done, total) => tell(job, done, total) });
   } catch (e) {
     signal.throwIfAborted();
-    // YouTube's own "no", a question for a person, protection: that is the end of it.
-    if (e instanceof Unplayable || e.key === "errDrm") throw e;
-    console.warn("YouTube: trying the other way", e);
-    first = e;
+    if (!(e instanceof NotThisWay)) throw e;
+    console.info(`YouTube, by a reply of our own: ${e.message}`);
   }
-  try {
-    // No token came in all that time: it needs no second wait.
-    return await byReply(job, request, first.key !== "yt_errNoToken");
-  } catch (e) {
-    signal.throwIfAborted();
-    throw e instanceof UserError ? e : first; // the one that says more
-  }
+  return byReply(job, request);
 }

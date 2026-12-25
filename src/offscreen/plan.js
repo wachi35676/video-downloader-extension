@@ -12,8 +12,8 @@
 // or, when picture and sound are one whole file each, { files: { picture,
 // sound }, promised } with addresses. Live streams give { live }, for live.js
 // to follow: { picture, sound, variables } with playlists as { url, text,
-// segments }, or { mpd } with a DASH manifest as { url, text }. `next`, if
-// there, is the `skip` that gives the next best version, and `lesser` how many
+// segments }, or { mpd } with a DASH manifest as { url, text, date, at }. `next`,
+// if there, is the `skip` that gives the next best version, and `lesser` how many
 // lines this one has, if the best could not be had.
 
 import { codecsOf, isSoundOnly, linesOf, sortSounds, sortVersions } from "./choose.js";
@@ -62,14 +62,14 @@ export async function readManifest(net, address) {
  * `quality` is what the person asked for: { maxLines, audioOnly }. `skip`: how
  * many of the best versions to leave out.
  */
-export async function makePlan(net, { url, text }, quality = {}, skip = 0) {
-  const plan = await (isMpd(text) ? planDash : planHls)(net, url, text, quality, skip);
+export async function makePlan(net, manifest, quality = {}, skip = 0) {
+  const plan = await (isMpd(manifest.text) ? planDash : planHls)(net, manifest, quality, skip);
   // Sound that is wanted alone, but lies in the picture's segments.
   if (quality.audioOnly && plan.together) return { ...plan, picture: null, sound: plan.picture, together: false };
   return plan;
 }
 
-async function planHls(net, url, text, quality, skip) {
+async function planHls(net, { url, text }, quality, skip) {
   net.manifest(url);
   const top = parseHls(text, url);
   const planOf = (picture, sound, promised) => finished(net, picture, sound, { promised, variables: top.variables });

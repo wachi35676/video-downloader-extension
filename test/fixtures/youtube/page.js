@@ -47,7 +47,7 @@ function makePlayer(id) {
     const data = await (await fetch(`https://www.youtube.com/play/${v.id}?part=${part}`)).arrayBuffer();
     if (media?.source !== source) return;
     if (data.byteLength) buffer.appendBuffer(data), await new Promise((r) => buffer.addEventListener("updateend", r, { once: true }));
-    if (loaded.get(v.id) >= v.seconds && source.readyState === "open") source.endOfStream();
+    if (loaded.get(v.id) >= v.seconds && !v.live && source.readyState === "open") source.endOfStream();
   }
   video.addEventListener("timeupdate", () => {
     const has = loaded.get(shown?.id);
@@ -57,7 +57,7 @@ function makePlayer(id) {
     feed(shown, 2);
   });
   Object.assign(el, {
-    getVideoData: () => ({ video_id: shown?.id, title: shown?.title, author: shown?.author, isLive: false }),
+    getVideoData: () => ({ video_id: shown?.id, title: shown?.title, author: shown?.author, isLive: !!shown?.live }),
     getPlayerResponse: () => wanted?.response ?? null,
     getAdState: () => (shown === advert ? 1 : -1),
     getPresentingPlayerType: () => (shown === advert ? 2 : 1),
@@ -74,7 +74,7 @@ function makePlayer(id) {
       await new Promise((r) => source.addEventListener("sourceopen", r, { once: true }));
       if (media.source !== source) return;
       media.buffer = source.addSourceBuffer('video/mp4; codecs="avc1.42c01e, mp4a.40.2"');
-      source.duration = now.seconds;
+      source.duration = now.live ? Infinity : now.seconds;
       if ("paused" in options) video.autoplay = false;
       else video.play().catch(() => {});
       // Seen before: the player kept what it had of it.

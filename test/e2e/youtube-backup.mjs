@@ -1,5 +1,6 @@
-// YouTube's second way, end to end in Edge, against stand-ins on this machine
-// (test/fixtures/youtube-backup). Nothing here reaches the real site.
+// YouTube by the requests of the page's own player, end to end in Edge, against
+// stand-ins on this machine (test/fixtures/youtube-backup). Nothing here
+// reaches the real site.
 //
 //   node test/e2e/youtube-backup.mjs             all checks
 //   node test/e2e/youtube-backup.mjs embed feed  only those whose name has one of these words
@@ -34,11 +35,11 @@ await t.worker.evaluate(() => {
 const said = () => t.worker.evaluate(() => said.splice(0));
 
 /** Saves what is on screen and checks that it is this clip, whole, and that no rule was broken on the way. */
-async function saves(name, { hz = clip(name).formats.find((f) => f.hz).hz, wide = clip(name).formats.find((f) => f.file).width, ...options } = {}) {
+async function saves(name, { hz = clip(name).formats.find((f) => f.hz).hz, wide = clip(name).formats.find((f) => f.file).width, state = "done", ...options } = {}) {
   await said();
   const from = site.log.length;
   const r = await t.save(undefined, options);
-  assert.equal(r.state, "done", `${r.state}: ${(await said()).at(-1)?.text} ${JSON.stringify(r)}\n${media.story()}`);
+  assert.equal(r.state, state, `${r.state}: ${(await said()).at(-1)?.text} ${JSON.stringify(r)}\n${media.story()}`);
   const file = look(path.join(t.downloads, r.file.name));
   const { seconds, title } = clip(name);
   assert.ok(Math.abs(file.seconds - seconds) < 0.15, `${file.seconds} s instead of ${seconds}`);
@@ -64,6 +65,8 @@ async function check(name, options, run) {
   const from = Date.now();
   media = sabr(options);
   site.answer = clipsOn(media);
+  // A request from an earlier check would do, too: the clips are the same ones.
+  await t.worker.evaluate(() => chrome.storage.session.remove(["ytRequests", "ytTokens"]));
   try {
     const note = await run();
     results.push(true);
@@ -88,14 +91,19 @@ try {
     return sum(await saves("short"));
   });
 
-  await check("watch page: longer than the stand-in token lasts", { seconds: 10, startupLimit: 60 }, async () => {
-    await t.open(url("watch?v=", "long"), 1500);
+  await check("Short of a minute and a half: longer than the stand-in token lasts", { seconds: 10, startupLimit: 60, startupStatus: 1 }, async () => {
+    await t.open(url("shorts/", "long"), 1500);
     return sum(await saves("long"));
   });
 
-  await check("ten minutes", { seconds: 15 }, async () => {
+  await check("ten minutes in the normal player: left to the other way, and the media server is not asked", {}, async () => {
     await t.open(url("watch?v=", "hour"), 7000);
-    return sum(await saves("hour"));
+    const from = site.log.length;
+    assert.equal((await t.save()).state, "failed"); // It finds nothing here.
+    assert.equal(media.log.length, 0);
+    // The other way begins with YouTube's player script, which these pages don't name.
+    const asked = site.log.slice(from).map((e) => e.path);
+    assert.ok(asked.includes("/iframe_api"), `the other way had its turn: ${asked}`);
   });
 
   await check("dubbed: the original language", {}, async () => {
@@ -105,18 +113,18 @@ try {
 
   for (const host of ["youtube.com", "youtube-nocookie.com"])
     await check(`embed on another site: ${host}`, {}, async () => {
-      await t.open(`https://other-site.test/?host=${host}&id=${clip("long").videoId}`, 7000);
-      return sum(await saves("long"));
+      await t.open(`https://other-site.test/?host=${host}&id=${clip("heavy").videoId}`, 7000);
+      return sum(await saves("heavy"));
     });
 
   await check("advert in front: the video, not the advert", { startupLimit: 60 }, async () => {
-    await t.open(url("watch?v=", "long", "&advert=8000"), 1500);
-    return sum(await saves("long"));
+    await t.open(url("watch?v=", "dubbed", "&advert=8000"), 1500);
+    return sum(await saves("dubbed", { hz: 300 }));
   });
 
   await check("feed: the next Short, and a swipe while it is saved", { seconds: 4, delay: 700 }, async () => {
     await t.open(url("shorts/", "short", `?then=${clip("dubbed").videoId}`), 2500);
-    const job = saves("short", { hz: 440 });
+    const job = saves("short", { hz: 440, state: "idle" }); // By then the button is the next Short's.
     await t.wait(2500);
     await t.page.keyboard.press("ArrowDown");
     const first = sum(await job);
@@ -146,14 +154,27 @@ try {
     return `${sum(r)}; steps ${[...steps].join(" ")}`;
   });
 
-  await check("refused: said so, and nothing asked after that", { refuse: true }, async () => {
-    await t.open(url("shorts/", "short"), 7000);
+  for (const [name, options, key] of [
+    ["refused", { refuse: true }, "yt_errRefused"],
+    ["nothing sent, and no reason given", { silentAfter: 0 }, "yt_errNotSent"],
+    ["the page has to be loaded again", { reload: true }, "yt_errReload"],
+    ["proof will be asked for", { distrusts: true, startupLimit: 60 }, "yt_errCheck"],
+  ])
+    await check(`${name}: said so, and nobody is asked after that`, options, async () => {
+      await t.open(url("shorts/", "long"), 7000);
+      const from = site.log.length;
+      await fails(key);
+      assert.equal(media.log.length, key === "yt_errNotSent" ? 3 : 1);
+      assert.deepEqual(site.log.slice(from).filter((e) => e.path?.startsWith("/youtubei")), []);
+    });
+
+  await check("refused, and the player has the whole clip: nobody is told to wait for its token", { refuse: true }, async () => {
+    await t.open(url("shorts/", "short"), 3000);
     await fails("yt_errRefused");
-    assert.equal(media.log.length, 1);
   });
 
-  await check("no token, and the server wants one: said so", { seconds: 10, startupLimit: 20 }, async () => {
-    await t.open(url("watch?v=", "long", "&never&paused"), 2500);
+  await check("no token, and the server wants one: said so", { seconds: 10, startupLimit: 20, startupStatus: 1 }, async () => {
+    await t.open(url("shorts/", "long", "?never&paused"), 2500);
     await fails("yt_errNoToken");
   });
 } finally {

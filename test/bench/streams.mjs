@@ -18,7 +18,12 @@
 //   /capped/<file>              sends at most 100 kB of what is asked for
 //   /live/<id>/<file>           playlists as if the stream had started with the
 //                               first request for this id; /live/<id>-end-<s>/
-//                               ends after s seconds, -die- stops growing then
+//                               ends after s seconds, -die- stops growing then.
+//                               For DASH see liveManifest(). Also, for both:
+//                               -lost-<n> segment number n is not there,
+//                               -outage-<a>-<b> no server from second a to b,
+//                               -gone-<s> no playlist any more after s seconds,
+//                               -refused 403 for every segment
 //   /endless/<file>             playlists that are complete and do not say so
 //   /long/<minutes>/<file>      an fMP4 stream of that length, made of one
 
@@ -27,7 +32,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const MARKER = "streams-3"; // another number makes everyone's clips anew
+const MARKER = "streams-4"; // another number makes everyone's clips anew
 const isPlaylist = (file) => /\.(m3u8|mpd)$/.test(file);
 
 export function makeStreams(media) {
@@ -253,6 +258,7 @@ function make(dir) {
   dash("dash-number", "late.mp4", "-use_timeline", 0);
   dash("dash-list", "late.mp4", "-use_timeline", 0, "-use_template", 0);
   dash("dash-one-file", "late.mp4", "-single_file", 1);
+  dash("live-dash", "minute-late.mp4");
 
   const mpd = (...periods) => `<?xml version="1.0"?>\n<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static" mediaPresentationDuration="PT12S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">\n${periods.join("\n")}\n</MPD>\n`;
   const period = (seconds, ...sets) => `<Period duration="PT${seconds}S">${sets.join("\n")}</Period>`;
@@ -370,10 +376,22 @@ export const areas = {
   },
   live(req, res, [id, ...rest], { media, send }) {
     const file = path.join(media, ...rest);
+    const listed = (Date.now() - (born.get(id) ?? Date.now())) / 1000 + 8; // four segments are there at the start
+    const [, from, to] = id.match(/-outage-(\d+)-(\d+)/)?.map(Number) ?? [];
+    if (listed - 8 >= from && listed - 8 < to) return req.socket.destroy();
+    if (listed - 8 >= Number(id.match(/-gone-(\d+)/)?.[1]) && isPlaylist(file)) return res.writeHead(404).end();
+    if (/-refused/.test(id) && !isPlaylist(file)) return res.writeHead(403).end();
+    if (Number(id.match(/-lost-(\d+)/)?.[1]) === Number(file.match(/(\d+)\.(ts|m4s)$/)?.[1])) return res.writeHead(404).end();
+    if (/\.mpd$/.test(file)) {
+      if (!born.has(id)) born.set(id, Date.now());
+      return res.writeHead(200, { "content-type": "application/dash+xml", "cache-control": "no-store" }).end(liveManifest(path.dirname(file), id, listed));
+    }
+    const [, number] = file.match(/chunk-stream\d-(\d+)\.m4s$/) ?? [];
+    if (number && /-number/.test(id) && listed < 2 * Number(number) + 0.7) return res.writeHead(404).end();
     if (!/p\d\.m3u8$/.test(file)) return send(req, res, file);
     if (!born.has(id)) born.set(id, Date.now());
     const [, way, seconds] = id.match(/-(end|die)-(\d+)$/) ?? [];
-    let age = (Date.now() - born.get(id)) / 1000 + 8; // four segments are there at the start
+    let age = listed;
     const over = way && age > 8 + Number(seconds);
     if (over) age = 8 + Number(seconds);
     const lines = fs.readFileSync(file, "utf8").split("\n");
@@ -414,6 +432,65 @@ export const areas = {
     res.writeHead(200, { "content-type": "video/iso.segment", "content-length": data.length }).end(data);
   },
 };
+
+// What dash() has cut up: [{ about, scale, segments: [{ t, d, n }] }], picture and sound.
+const cutUp = new Map();
+function tracksOf(folder) {
+  if (!cutUp.has(folder)) {
+    const text = fs.readFileSync(path.join(folder, "index.mpd"), "utf8");
+    const tracks = [...text.matchAll(/<Representation ([^>]*)>[\s\S]*?timescale="(\d+)"[\s\S]*?<SegmentTimeline>([\s\S]*?)<\/SegmentTimeline>/g)].map(([, about, scale, runs]) => {
+      const segments = [];
+      let time = 0;
+      for (const [, t = time, d, r = 0] of runs.matchAll(/<S (?:t="(\d+)" )?d="(\d+)"(?: r="(\d+)")?/g)) {
+        time = Number(t);
+        for (let i = 0; i <= Number(r); i++, time += Number(d)) segments.push({ t: time, d: Number(d), n: segments.length + 1 });
+      }
+      return { about, scale: Number(scale), segments };
+    });
+    cutUp.set(folder, tracks);
+  }
+  return cutUp.get(folder);
+}
+
+// The manifest of a stream that has been running for `age` seconds, the last
+// ten of them still there. What its id says:
+//   -odd-<n>    every n-th answer writes all addresses another way
+//   -signed     every answer does
+//   -zero       no times: every window starts at zero
+//   -number     nothing but a number and a length; each segment comes 0.7 s late
+//   -cut-<s>    from there on 8 s of another clip, in a period and with a clock of its own
+//   -end-<s>    it ends s seconds after the first request, and lists everything then
+const answered = new Map(); // live id -> manifests given
+function liveManifest(folder, id, age) {
+  const say = (word) => Number(id.match(new RegExp(`-${word}-?(\\d*)`))?.[1] || NaN);
+  const has = (word) => id.includes(`-${word}`);
+  const n = (answered.get(id) ?? 0) + 1;
+  answered.set(id, n);
+  const over = age > 8 + say("end");
+  if (over) age = 8 + say("end");
+  const query = has("signed") || n % say("odd") === 0 ? `?v=${n}` : "";
+  const cut = say("cut");
+  const parts = [{ dir: "live-dash", start: 0, from: 0, to: cut || 60 }, ...(cut ? [{ dir: "dash", start: cut, from: 0, to: 8 }, { dir: "live-dash", start: cut + 8, from: cut, to: 60 }] : [])];
+  const periods = parts.map(({ dir, start, from, to }, i) => {
+    const sets = tracksOf(path.join(folder, "..", dir)).map(({ about, scale, segments }) => {
+      const end = (s) => start - from + (s.t + s.d) / scale;
+      const own = segments.filter((s) => s.t >= (from - 0.1) * scale && s.t < (to - 0.1) * scale);
+      const there = own.filter((s) => end(s) <= age + 0.001 && (over || end(s) > age - 10));
+      if (!there.length) return "";
+      const names = `initialization="../${dir}/init-stream$RepresentationID$.m4s${query}" media="../${dir}/chunk-stream$RepresentationID$-$Number%05d$.m4s${query}"`;
+      const runs = there.map((s) => `<S ${has("zero") ? "" : `t="${s.t}" `}d="${s.d}"/>`).join("");
+      const template = has("number")
+        ? `<SegmentTemplate duration="2" startNumber="1" ${names}/>`
+        : `<SegmentTemplate timescale="${scale}" presentationTimeOffset="${from * scale}" startNumber="${there[0].n}" ${names}><SegmentTimeline>${runs}</SegmentTimeline></SegmentTemplate>`;
+      return `<AdaptationSet><Representation ${about}>${template}</Representation></AdaptationSet>`;
+    });
+    return sets.join("") && `<Period id="${i}" start="PT${start}S">${sets.join("")}</Period>`;
+  });
+  const type = over
+    ? `type="static" mediaPresentationDuration="PT${age}S"`
+    : `type="dynamic" minimumUpdatePeriod="PT2S" timeShiftBufferDepth="PT10S" availabilityStartTime="${new Date(born.get(id) - 8000).toISOString()}"`;
+  return `<?xml version="1.0"?>\n<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011" ${type}>${periods.join("")}</MPD>`;
+}
 
 const timescales = new Map();
 function timescale(init) {

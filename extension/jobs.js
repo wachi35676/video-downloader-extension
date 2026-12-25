@@ -55,21 +55,22 @@ async function askNow() {
 }
 
 /**
- * Has the document do `job`. `again`: it was told so before the worker was
- * stopped, and this only goes on waiting. Gives { url, ext, size, silent,
- * lesser }. `hear` gets the messages on the way.
+ * Has the document do `job`. Gives { url, ext, size, silent, lesser }; `hear`
+ * gets the messages on the way, and `given` is called when the document has been
+ * told. After a stop of the worker: `again`, it may have been told; `was`, it
+ * certainly had been, and if it knows nothing of the job, that is lost.
  */
-export async function doJob(job, hear, { again = false } = {}) {
+export async function doJob(job, hear, { again = false, was = false, given = () => {} } = {}) {
+  const known = again && (await ask())?.get(job.key);
+  if (was && !known) throw new Lost();
   const result = new Promise((resolve, reject) => jobs.set(job.key, { resolve, reject, hear, heard: Date.now() }));
   result.catch(() => {});
   try {
-    if (again) {
-      const known = (await ask())?.get(job.key);
-      if (!known) throw new Lost();
-      route(known);
-    } else {
+    if (known) route(known);
+    else {
       await open();
       send(job);
+      given();
     }
     const { files, silent = false, lesser } = await result;
     return { ...files[0], silent, lesser };
@@ -103,11 +104,18 @@ export async function checkJobs(slept) {
   }
 }
 
+// A document that is stuck does not answer, and may be closed for that. Whoever
+// is done with a job does not wait for it.
+const order = (message) => Promise.race([send(message), new Promise((resolve) => setTimeout(resolve, 1000))]);
+
 /** Ends a recording; its file is kept. Any other job is given up. */
-export const stopJob = (key) => send({ type: "stop", key });
+export const stopJob = (key) => order({ type: "stop", key });
 
 /** Forgets a job, its file, and its requests if it still has any. */
-export const revokeJob = (key) => send({ type: "revoke", key });
+export function revokeJob(key) {
+  jobs.get(key)?.reject(new Lost()); // the save was given up: the document has nothing more to say
+  return order({ type: "revoke", key });
+}
 
 /** Nobody waits for any other job than these: what a stopped worker left behind. */
 export async function keepJobs(keys) {

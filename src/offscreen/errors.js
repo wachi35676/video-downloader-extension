@@ -37,6 +37,9 @@ const REASONS = {
   errAborted: "stopped",
   // #if youtube
   yt_errRefused: "refused",
+  yt_errNotSent: "refused",
+  yt_errCheck: "refused",
+  yt_errReload: "refused",
   yt_errNoToken: "refused",
   yt_errBotCheck: "refused",
   yt_errPrivate: "refused",
@@ -46,6 +49,7 @@ const REASONS = {
   yt_errPaid: "refused",
   yt_errCountry: "refused",
   yt_errNotStarted: "notFound",
+  yt_errLive: "notFound",
   yt_errUnplayable: "gone",
   // #endif
 };

@@ -3,12 +3,15 @@
 // timeline, a profile, a post, search, messages and embedded posts, for X's
 // app of today and the one before it, and for names not seen yet:
 //
-//   a video   anything with a list of `variants` on X's video server
+//   a video   anything with a list of `variants`, whose addresses name it
 //   a post    anything with a number, a text and an author
 
 import { keyOf, pictureOf } from "./addresses.js";
 
 const MOST = 5000; // videos and posts remembered; one more than that ago is off the page
+
+/** Could there be a video in this JSON? A quick look, for the many that have none. */
+export const mayHaveVideo = (json) => json.includes("variants");
 
 const text = (value) => (typeof value === "string" ? value : null);
 const isRepost = (part) => !!(part?.retweeted_status_results ?? part?.retweeted_status_result ?? part?.retweeted_status);
@@ -34,14 +37,15 @@ function videoIn(o) {
   const info = [o.video_info, o.media_info, o].find((part) => Array.isArray(part?.variants));
   if (!info) return null;
   const all = info.variants.map((v) => ({ url: v?.url ?? v?.src, bitrate: Number(v?.bitrate ?? v?.bit_rate) || 0 }));
-  const key = all.map((v) => keyOf(v.url)).find(Boolean);
+  // Should X's paths change one day, the number of the entry itself is the same.
+  const key = all.map((v) => keyOf(v.url)).find(Boolean) ?? text(o.id_str) ?? text(o.media_id);
   if (!key) return null;
   return {
     key,
     id: text(o.id_str) ?? text(o.media_id),
     seconds: (info.duration_millis ?? info.durationMs) / 1000 || undefined,
     picture: pictureOf(o.media_url_https ?? o.poster),
-    addresses: all.filter((v) => keyOf(v.url) === key),
+    addresses: all.filter((v) => /^https:/.test(v.url) && [null, key].includes(keyOf(v.url))),
   };
 }
 
@@ -60,7 +64,7 @@ function parsed(json) {
 function cardIn(o) {
   // [{ key: "unified_card", value: { string_value } }, …] or { unified_card: { string_value }, … }
   const json = text((o.key === "unified_card" ? o.value : o.unified_card)?.string_value);
-  return json?.includes("video.twimg.com") ? parsed(json) : null;
+  return json && mayHaveVideo(json) ? parsed(json) : null;
 }
 
 export function createLibrary() {

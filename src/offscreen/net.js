@@ -33,8 +33,8 @@ export class StalledError extends Error {
   }
 }
 
-// Worth asking again; any other refusal is meant.
-const passing = (status) => status === 408 || status === 425 || status === 429 || status >= 500;
+/** Worth asking again; any other refusal is meant. */
+export const passing = (status) => status === 408 || status === 425 || status === 429 || status >= 500;
 
 const servers = new Map(); // origin -> { limit, active, fine, heard, waiting: [{ net, go }] }
 
@@ -95,6 +95,28 @@ async function written(write, chunk, at) {
     e.final = true;
     throw e;
   }
+}
+
+const REFUSALS = 3;
+
+/**
+ * For what is asked for again and again, as a live playlist is: what `ask()`
+ * gives, or if that fails, what it gave the last time. After some refusals in a
+ * row the stream is over, and it is `ended(last)`.
+ */
+export function patiently(net, ask, ended) {
+  let last = null;
+  let refused = 0;
+  return async () => {
+    try {
+      last = await ask();
+      refused = 0;
+    } catch (e) {
+      if (!last || net.signal.aborted) throw e;
+      if (e instanceof HttpError && !passing(e.status) && ++refused >= REFUSALS) return ended(last);
+    }
+    return last;
+  };
 }
 
 async function online(signal) {
@@ -316,6 +338,7 @@ export class Net {
           size: partial ? Number(whole) || null : length,
           ranges: partial,
           date: Date.parse(res.headers.get("date") ?? "") || null,
+          at: Date.now(), // the same moment by our clock
           modified: Date.parse(res.headers.get("last-modified") ?? "") || null,
         };
         opened?.(state.answer);
@@ -400,7 +423,7 @@ export class Net {
     return { ...answer, bytes: end === buffer.length ? buffer : buffer.slice(0, end) };
   }
 
-  /** { url, type, size, ranges, date, modified, text }; `fresh`: from the server, whatever is known. */
+  /** { url, type, size, ranges, date, at, modified, text }; `fresh`: from the server, whatever is known. */
   async text(url, { fresh = false } = {}) {
     const known = fresh ? null : this.known(url);
     if (known) return known;
@@ -411,6 +434,6 @@ export class Net {
   /** The same without asking the server, or null. */
   known(url) {
     const text = Object.hasOwn(this.texts, url) ? this.texts[url] : null;
-    return typeof text === "string" ? { url, type: "", size: null, ranges: false, date: null, modified: null, text } : null;
+    return typeof text === "string" ? { url, type: "", size: null, ranges: false, date: null, at: null, modified: null, text } : null;
   }
 }

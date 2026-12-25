@@ -7,21 +7,29 @@
 // - The box of a player is named after its post, and the components around it
 //   hold the post, or in small cards only its files and caption.
 // - The next post is loaded while this one plays.
+// - A player fetches the whole file, takes it apart, and gives its <video> the
+//   pieces (MediaSource), so the file cannot be read back from the <video>.
 // - Something transparent lies over the picture.
-// - On a single video's page TikTok's upscaler paints the picture, in an
-//   element of its own next to the <video>, which is made transparent.
+// - In the feed and on a single video's page TikTok's upscaler paints the
+//   picture, in an element of its own next to the <video>, which is made
+//   transparent.
+// - The player for other sites is an app of its own. It has no <video> until it
+//   is started, and that one plays the file from its address.
 //
 // playing(video) tells the tests whose file is really in a player. With
 // ?renamed, the elements lose the names that the site script goes by, as they
-// may one day.
+// may one day; with ?hidden, the components of the feed keep their posts to
+// themselves as well.
 
+import { BlobSource, BufferTarget, Conversion, Input, MP4, Mp4OutputFormat, Output } from "mediabunny";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 const h = React.createElement;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const isVideo = (post) => !!post?.video.playAddr;
-const named = !location.search.includes("renamed");
+const hidden = location.search.includes("hidden");
+const named = !hidden && !location.search.includes("renamed");
 const data = JSON.parse(document.querySelector("#__UNIVERSAL_DATA_FOR_REHYDRATION__").textContent).__DEFAULT_SCOPE__;
 const single = data["webapp.video-detail"]?.itemInfo.itemStruct;
 
@@ -64,17 +72,34 @@ function makePool(size) {
 async function load(p, id, url) {
   await wait(25);
   const file = await (await fetch(url, { credentials: "include" })).blob();
+  const pieces = await inPieces(file);
   if (p.id !== id) return; // moved on meanwhile
+  const media = new MediaSource();
   URL.revokeObjectURL(p.video.src);
-  p.video.src = URL.createObjectURL(file);
+  p.video.src = URL.createObjectURL(media);
+  inPlayer.delete(p.video);
+  await new Promise((r) => media.addEventListener("sourceopen", r, { once: true }));
+  if (media.readyState !== "open") return;
+  const buffer = media.addSourceBuffer('video/mp4; codecs="avc1.42E028, mp4a.40.2"');
+  buffer.appendBuffer(pieces);
+  await new Promise((r) => buffer.addEventListener("updateend", r, { once: true }));
+  if (media.readyState !== "open") return;
+  media.endOfStream();
   inPlayer.set(p.video, id);
-  if (single) upscale(p);
+  if (location.pathname !== "/explore") upscale(p);
   if (p.current) p.video.play().catch(() => {});
 }
 
+async function inPieces(file) {
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "fragmented" }), target: new BufferTarget() });
+  const input = new Input({ source: new BlobSource(file), formats: [MP4] });
+  await (await Conversion.init({ input, output })).execute();
+  return output.target.buffer;
+}
+
 function upscale({ frame, video }) {
-  const wrap = frame.appendChild(document.createElement("tt-vod-sr-wrap"));
-  const canvas = wrap.appendChild(document.createElement("canvas"));
+  if (frame.querySelector("canvas")) return;
+  const canvas = frame.appendChild(document.createElement("tt-vod-sr-wrap")).appendChild(document.createElement("canvas"));
   const paint = () => {
     Object.assign(canvas, { width: video.videoWidth, height: video.videoHeight });
     canvas.getContext("2d").drawImage(video, 0, 0);
@@ -89,22 +114,30 @@ const urlFor = ({ video }) => (video.bitrateInfo?.find((b) => /265/.test(b.Codec
 
 // --- The components around a player -----------------------------------------------
 
+// A component; with ?hidden, its props are behind a function.
+const inside = new Map();
+function part(Component, { key, ...props }) {
+  if (!hidden) return h(Component, { key, ...props });
+  if (!inside.has(Component)) inside.set(Component, ({ get }) => Component(get()));
+  return h(inside.get(Component), { key, get: () => props });
+}
+
 const Box = ({ containerId, inBox }) => h("div", { id: named ? containerId : undefined, className: "xgplayer-container tiktok-web-player", ref: inBox });
-const Player = ({ videoSource, bitrateInfo, id, urlList, duration, n, inBox }) => h(Box, { containerId: `xgwrapper-${n}-${id}`, player: {}, bitrateInfo, id, inBox });
-const PlayerArea = ({ id, desc, bitrateInfo, playUrl, duration, play, n, inBox }) =>
-  h("div", { className: "css-player" }, h(Player, { videoSource: play, bitrateInfo, id, urlList: play.url, duration, n, inBox }), h("div", { className: "glass" }));
+const Player = ({ videoSource, bitrateInfo, id, urlList, duration, n, inBox }) => part(Box, { containerId: `xgwrapper-${n}-${id}`, player: {}, bitrateInfo, id, inBox });
+const PlayerArea = ({ id, desc, bitrateInfo, playUrl, duration, videoInfo, play, n, inBox }) =>
+  h("div", { className: "css-player" }, part(Player, { videoSource: play, bitrateInfo, id, urlList: play.url, duration, n, inBox }), h("div", { className: "glass" }));
 
 function areaProps({ id, desc, video }) {
   const p = video.PlayAddrStruct;
   const play = { id, duration: video.duration, width: p.Width, height: p.Height, url: p.UrlList, urlKey: p.UrlKey, codecType: video.codecType, format: "MP4", bitrate: video.bitrate, size: p.DataSize, fileId: p.FileHash };
-  return { id, desc, bitrateInfo: video.bitrateInfo, playUrl: video.playAddr, duration: video.duration, play };
+  return { id, desc, bitrateInfo: video.bitrateInfo, playUrl: video.playAddr, duration: video.duration, videoInfo: video, play };
 }
 
 // --- For You, and a single video ------------------------------------------------------
 
 function Post({ item, index, inBox }) {
   const middle = isVideo(item)
-    ? h("section", named ? { "data-player-item-id": item.id } : null, h(PlayerArea, { ...areaProps(item), n: 0, inBox }))
+    ? h("section", named ? { "data-player-item-id": item.id } : null, part(PlayerArea, { ...areaProps(item), n: 0, inBox }))
     : h("section", { className: "photos" }, h("div", null, "Photo 1 of 3"));
   return h("article", { id: `one-column-item-${index}`, "data-e2e": "recommend-list-item-container", "data-post": item.id }, middle, h("p", null, `@${item.author.uniqueId} ${item.desc}`));
 }
@@ -125,7 +158,7 @@ function Feed({ items }) {
     const near = [items[current], items[current + 1]].filter(isVideo);
     showInFeed(near.map((item) => ({ id: item.id, url: urlFor(item), box: boxes.current.get(item.id), current: item === items[current] })));
   }, [items, current]);
-  return h("main", { ref: list, className: "feed" }, items.map((item, index) => h(Post, { key: item.id, item, index, inBox: (el) => el && boxes.current.set(item.id, el) })));
+  return h("main", { ref: list, className: "feed" }, items.map((item, index) => part(Post, { key: item.id, item, index, inBox: (el) => el && boxes.current.set(item.id, el) })));
 }
 
 // --- Explore: small cards that play under the pointer -------------------------------------
@@ -178,6 +211,23 @@ function Cinema({ items, start }) {
   return h("div", { className: "cinema", role: "dialog", onWheel: wheel }, near.map((i, row) => h(Row, { key: row, itemSnapshot: items[i], currentItemId: items[current].id, index: i, place: i - current, inBox: (el) => (boxes.current[row] = el) })));
 }
 
+// --- The player for other sites ---------------------------------------------------------------------
+
+function EmbeddedVideo({ itemInfo, started }) {
+  const box = useRef(null);
+  useEffect(() => {
+    if (!started) return;
+    const video = box.current.appendChild(document.createElement("div")).appendChild(document.createElement("video"));
+    Object.assign(video, { crossOrigin: "use-credentials", muted: true, loop: true, autoplay: true, src: itemInfo.video_info.url_list[0] });
+    inPlayer.set(video, itemInfo.id_str);
+  }, [started]);
+  return h("div", { ref: box });
+}
+function Embedded({ items }) {
+  const [started, start] = useState(false);
+  return h("main", { className: "embedded" }, h(EmbeddedVideo, { itemInfo: items[0], started }), h("div", { className: "glass", onClick: () => start(true) }));
+}
+
 // --- Start -----------------------------------------------------------------------------------------
 
 document.head.append(
@@ -191,11 +241,14 @@ document.head.append(
       .css-player, .css-player > div, .tiktok-web-player > div, video, canvas { position: absolute; inset: 0; width: 100%; height: 100% }
       .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; padding: 20px }
       .card a { display: block; height: 400px; position: relative; background: #223 }
+      .embedded > div, .embedded > div > div { position: absolute; inset: 0 }
       .cinema { position: fixed; inset: 0; background: #000; overflow: hidden } .row { position: absolute; inset: 0 }`,
   }),
 );
 const root = createRoot(document.querySelector("#app"));
+const embeddedId = location.pathname.match(/^\/(?:embed|player)\/v\d\/(\d+)/)?.[1];
 if (single) root.render(h(Feed, { items: [single] }));
+else if (embeddedId) root.render(h(Embedded, await (await fetch(`/player/api/v1/items?item_ids=${embeddedId}`)).json()));
 else {
   const { itemList } = await (await fetch("/api/recommend/item_list/")).json();
   root.render(h(location.pathname === "/explore" ? Explore : Feed, { items: itemList }));

@@ -6,21 +6,27 @@
 //   video.twimg.com/tweet_video/FooBar.mp4   pbs.twimg.com/tweet_video_thumb/FooBar.jpg
 //
 // This is what ties a player to its files: an address with another number is
-// another video.
+// another video. The server's name says nothing. X has several and takes new
+// ones without notice: fred-x.global.ssl.fastly.net since December 2026.
 
-const VIDEO = /^https:\/\/[\w-]+\.twimg\.com\/(?:\w*video|dm_gif)(?:_thumb|_preview)?\/(\d+)\//;
-const GIF = /^https:\/\/[\w-]+\.twimg\.com\/tweet_video(?:_thumb)?\/([\w-]+)/;
-const GOES_UP = /\/(?:\.|%2e)/i; // "…/video/1/../2/…" is video 2, and none of X's addresses
+const VIDEO = /^\/(?:\w*video|dm_gif)(?:_thumb|_preview)?\/(\d+)\//;
+const GIF = /^\/tweet_video(?:_thumb)?\/([\w-]+)/;
+
+// As the browser will ask for it: "/video/1/../2/" is "/video/2/".
+function pathOf(url) {
+  const at = URL.parse(url);
+  return at?.protocol === "https:" ? at.pathname : "";
+}
 
 /** The video an address belongs to: its number, "gif/<name>" for a GIF, or null. */
 export function keyOf(url) {
-  if (GOES_UP.test(url)) return null;
-  const gif = GIF.exec(url)?.[1];
-  return VIDEO.exec(url)?.[1] ?? (gif ? `gif/${gif}` : null);
+  const path = pathOf(url);
+  const gif = GIF.exec(path)?.[1];
+  return VIDEO.exec(path)?.[1] ?? (gif ? `gif/${gif}` : null);
 }
 
 /** A still picture's name, the same for every size and format it comes in. */
-export const pictureOf = (url) => /^https:\/\/pbs\.twimg\.com\/([\w/-]+)/.exec(url)?.[1] ?? null;
+export const pictureOf = (url) => /^\/([\w/-]+)/.exec(pathOf(url))?.[1] ?? null;
 
 const isFile = (url) => /\.mp4(?:[?#]|$)/.test(url);
 const isStream = (url) => /\.m3u8(?:[?#]|$)/.test(url);

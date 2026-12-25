@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { userError } from "../../src/offscreen/errors.js";
+import { NotThisWay, Unplayable } from "../../src/offscreen/youtube-status.js";
 import { clip } from "../fixtures/youtube-backup/clips.mjs";
 import { tokensOf } from "../fixtures/youtube-backup/sabr-server.mjs";
 import { download, look, packets, save, tabWith, withServer } from "./youtube-backup-rig.mjs";
@@ -33,7 +35,7 @@ const SURVIVED = {
   "a reply that ends in the middle as if that were its end": { seconds: 6, cut: { on: 1, segment: 3, clean: true } },
   "a reply that breaks off before anything": { seconds: 6, cut: { on: [2, 3], segment: 0 } },
   "a fault of the server's, twice": { seconds: 6, fail: { on: [2, 3], status: 503 } },
-  "a server that falls silent": { seconds: 6, stall: { on: [2, 3], segment: 1 } },
+  "a server that falls silent": { seconds: 6, stall: { on: [1, 3], segment: 1 } },
   "segments that come twice": { seconds: 4, twice: true },
   "a hole": { seconds: 6, hole: { on: [1, 2], segment: 2 } },
   "a warning that the token should be better": { seconds: 6, pending: true },
@@ -41,7 +43,7 @@ const SURVIVED = {
 for (const [name, options] of Object.entries(SURVIVED))
   test(`${name}: whole, and no rule broken`, async () => {
     await withServer(options, async (server) => {
-      const { error, whole, bytes, size, session, tracks } = await download("short", { stall: { first: 3000, later: 400 } });
+      const { error, whole, bytes, size, session, tracks } = await download("short", { stall: 400 });
       const story = `${session.story.join("\n")}\n${server.story()}`;
       assert.ifError(error);
       assert.ok(whole, story);
@@ -63,12 +65,16 @@ test("a long one: every request asks for what comes next, and says what is there
 
 // --- Every no is the end --------------------------------------------------------------------
 
+// Those with a text for the person are YouTube's own no, and no other way is
+// tried either. The rest makes no sense to us: another way may.
 const REFUSALS = [
   ["status 3", { refuse: 2 }, {}, "yt_errRefused"],
   ["status 3, and only the stand-in token", { refuse: 2 }, { sent: { real: false } }, "yt_errNoToken"],
   ["HTTP 403", { fail: { on: 2, status: 403 } }, {}, "yt_errRefused"],
   ["HTTP 429", { fail: { on: 2, status: 429 } }, {}, "yt_errRefused"],
-  ["the page has to be loaded again", { reload: 2 }, {}, "yt_errRefused"],
+  ["HTTP 400", { fail: { on: 2, status: 400 } }, {}, /HTTP 400/],
+  ["the page has to be loaded again", { reload: 2 }, {}, "yt_errReload"],
+  ["sent to another address by HTTP", { fail: { on: 2, status: 302, headers: { location: "https://rr1---sn-stand-in.googlevideo.com/videoplayback?sabr=1" } } }, {}, /sent on by HTTP/],
   ["an error of the protocol", { sabrError: 2 }, {}, /sabr\.malformed_config/],
   ["a file that was not asked for", { foreign: 2 }, {}, /was not asked for/],
   ["another video", { wrongVideo: 1 }, {}, /came instead of/],
@@ -80,6 +86,7 @@ for (const [name, options, more, wanted] of REFUSALS)
       const { error } = await download("short", more);
       if (wanted instanceof RegExp) assert.match(error.message, wanted);
       else assert.equal(error?.key, wanted, server.story());
+      assert.ok(error instanceof (wanted instanceof RegExp ? NotThisWay : Unplayable));
       assert.equal(server.log.length, Object.values(options)[0]?.on ?? Object.values(options)[0]);
     });
   });
@@ -87,27 +94,24 @@ for (const [name, options, more, wanted] of REFUSALS)
 test("a server that keeps silent about the reason: three replies without media are the end", async () => {
   await withServer({ seconds: 4, silentAfter: 6 }, async (server) => {
     const { error } = await download("short");
-    assert.equal(error.key, "yt_errRefused");
+    assert.equal(error.key, "yt_errNotSent");
+    assert.ok(error instanceof Unplayable);
     assert.deepEqual(server.log.slice(-4).map((e) => e.segments.length > 0), [true, false, false, false]);
   });
 });
 
-test("a line that is dead: three tries, and an ordinary error", async () => {
-  await withServer({ seconds: 4, fail: { from: 2, status: 502 } }, async (server) => {
-    const { error } = await download("short");
-    assert.deepEqual([error.key, error.message, server.log.length], [undefined, "HTTP 502", 4]);
-  });
-});
-
-test("no answer to the very first request: said soon, so that another way can start", async () => {
-  await withServer({ stall: 1 }, async (server) => {
-    const { error } = await download("short", { stall: { first: 200, later: 9000 } });
-    assert.deepEqual([error.key, server.log.length], [undefined, 1]);
-  });
-  await withServer({ fail: 1 }, async (server) => {
-    assert.equal((await download("short")).error.message, "HTTP 503");
-    assert.equal(server.log.length, 1);
-  });
+test("a line that is dead: three tries, then the person hears what it was", async () => {
+  for (const [options, requests, key] of [
+    [{ fail: { from: 2, status: 502 } }, 4, "errServer"],
+    [{ stall: true }, 3, "errStalled"],
+    [{ cut: { on: true, segment: 0 } }, 3, "errNetwork"],
+  ])
+    await withServer({ seconds: 4, ...options }, async (server) => {
+      const { error } = await download("short", { stall: 200 });
+      assert.equal(userError(error).key, key, error.stack);
+      assert.ok(!(error instanceof NotThisWay));
+      assert.equal(server.log.length, requests);
+    });
 });
 
 test("sent round in circles, or to somebody else: not followed", async () => {
@@ -124,19 +128,17 @@ test("sent round in circles, or to somebody else: not followed", async () => {
 test("stopped: at once, and nothing is asked any more", async () => {
   await withServer({ seconds: 4, mbps: 4 }, async (server) => {
     const stop = new AbortController();
-    setTimeout(() => stop.abort(new Error("enough")), 150);
-    const { error } = await download("short", { signal: stop.signal });
+    const { error } = await download("short", { signal: stop.signal, onBytes: () => stop.abort(new Error("enough")) });
     assert.equal(error.message, "enough");
-    const asked = server.log.length;
-    await new Promise((r) => setTimeout(r, 100));
-    assert.equal(server.log.length, asked);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(server.log.length, 1);
   });
 });
 
 // --- The token --------------------------------------------------------------------------------
 
 test("a short video needs no real token, a longer one waits for it once", async () => {
-  await withServer({ seconds: 10, startupLimit: 60 }, async (server) => {
+  await withServer({ seconds: 10, startupLimit: 60, startupStatus: 1 }, async (server) => {
     const asked = [];
     const renew = async (patient) => void asked.push(patient);
     const short = await download("short", { sent: { real: false, warm: false }, renew });
@@ -155,6 +157,22 @@ test("a short video needs no real token, a longer one waits for it once", async 
   });
 });
 
+test("the server hints that it will ask for proof: a short video comes whole, a longer one ends there", async () => {
+  for (const [options, more, wanted] of [
+    [{ distrusts: true }, {}, "yt_errCheck"],
+    [{}, { sent: { real: false } }, "yt_errNoToken"],
+  ])
+    await withServer({ seconds: 5, startupLimit: 60, ...options }, async (server) => {
+      assert.ok((await download("short", more)).whole);
+      const asked = server.log.length;
+      const { error } = await download("long", more);
+      assert.equal(error.key, wanted);
+      assert.ok(error instanceof Unplayable, "and nobody else is asked");
+      assert.equal(server.log.length - asked, 1);
+      assert.deepEqual(server.problems, []);
+    });
+});
+
 // --- From the click to the file ------------------------------------------------------------------
 
 test("a short one, a dubbed one, a longer one: picture and sound untouched", async () => {
@@ -168,6 +186,52 @@ test("a short one, a dubbed one, a longer one: picture and sound untouched", asy
       assert.deepEqual(steps.at(-1), [steps.at(-1)[1], steps.at(-1)[1]], "all of it");
       assert.deepEqual([server.problems, left], [[], []]);
     });
+});
+
+test("the normal player: up to a minute; longer videos are left to the other way, without a question to anybody", async () => {
+  await withServer({ seconds: 5 }, async (server) => {
+    const { file } = await save(tabWith("dubbed", { player: { short: false } }));
+    isWhole(file, "dubbed");
+    const asked = server.log.length;
+    // Even when the page has just been opened, and its player has asked for nothing yet. 0: the page doesn't know.
+    for (const [sent, seconds] of [[[[0, {}]], 90], [[], 90], [[[0, {}]], 0]]) {
+      const from = Date.now();
+      const { error } = await save(tabWith("long", { player: { short: false, seconds }, sent }));
+      assert.match(error, /longer than a minute/);
+      assert.ok(Date.now() - from < 1000);
+    }
+    assert.equal(server.log.length, asked);
+  });
+});
+
+test("when another way may be tried: only if we can't, and nothing was hinted or refused", async () => {
+  const ends = async (options, tab, wanted) => {
+    const { error, elsewhere } = await withServer({ seconds: 4, ...options }, () => save(tab));
+    assert.match(error, wanted);
+    return elsewhere;
+  };
+  const cold = { sent: [[0, { real: false }]] };
+  assert.equal(await ends({ foreign: 2 }, tabWith("short"), /was not asked for/), true);
+  assert.equal(await ends({ foreign: 2, distrusts: true }, tabWith("short"), /was not asked for/), false);
+  assert.equal(await ends({}, tabWith("short", { player: { live: true } }), /yt_errLive/), false);
+  assert.equal(await ends({}, tabWith("short", { player: { more: false }, sent: [] }), /has not asked/), true);
+  assert.equal(await ends({ refuse: 1 }, tabWith("short", cold), /yt_errNoToken/), false);
+  assert.equal(await ends({ silentAfter: 0 }, tabWith("short"), /yt_errNotSent/), false);
+});
+
+test("more lines than H.264 has, asked for in the popup: VP9 out of WebM, as it was; a click still gets H.264", async () => {
+  const file = (itag) => clip("sharp").formats.find((f) => f.itag === itag).file;
+  await withServer({ seconds: 2, interleave: true, writeBytes: [1, 5000] }, async (server) => {
+    const { file: saved, error } = await save(tabWith("sharp"), { quality: { maxLines: 1440 } });
+    assert.equal(error, null);
+    const { video, audio, frames, hz, seconds } = look(saved);
+    assert.deepEqual([video, audio, frames, hz], ["vp9 1440x2560", "aac", 60, 620]);
+    assert.ok(Math.abs(seconds - 6) < 0.1, `${seconds} s`);
+    assert.deepEqual(packets(saved, "video"), packets(file(271), "video"));
+    assert.deepEqual(packets(saved, "audio"), packets(file(140), "audio"));
+    assert.deepEqual(server.problems, []);
+  });
+  await withServer({}, async () => assert.match(look((await save(tabWith("sharp"))).file).video, /^h264/));
 });
 
 test("sound only", async () => {
@@ -186,7 +250,7 @@ test("a click before the player has asked for anything", async () => {
 });
 
 test("the real token comes while the save runs", async () => {
-  await withServer({ seconds: 10, startupLimit: 60 }, async (server) => {
+  await withServer({ seconds: 10, startupLimit: 60, startupStatus: 1 }, async (server) => {
     const { file, error } = await save(tabWith("long", { sent: [[0, { real: false, warm: false }], [900, { real: true }]] }));
     assert.equal(error, null, server.story());
     isWhole(file, "long");
@@ -194,7 +258,7 @@ test("the real token comes while the save runs", async () => {
 });
 
 test("a player that will not ask again is not waited for", async () => {
-  await withServer({ seconds: 10, startupLimit: 60 }, async () => {
+  await withServer({ seconds: 10, startupLimit: 60, startupStatus: 1 }, async () => {
     const from = Date.now();
     const { error } = await save(tabWith("long", { player: { more: false }, sent: [[0, { real: false }]] }));
     assert.equal(error, "yt_errNoToken");
@@ -215,9 +279,10 @@ test("what the page says about it decides", async () => {
   await withServer({}, async (server) => {
     const said = async (player) => (await save(tabWith("short", { player }))).error;
     assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Sign in to confirm you\u2019re not a bot" }), "yt_errBotCheck");
-    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Melde dich an" }), "yt_errSignIn");
+    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "" }), "yt_errSignIn");
+    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Dieses Video ist privat" }), "yt_errUnplayable"); // and why, in YouTube's words
     assert.equal(await said({ status: "UNPLAYABLE", reason: "Nur in Frankreich" }), "yt_errUnplayable");
-    assert.match(await said({ live: true }), /live/);
+    assert.equal(await said({ live: true }), "yt_errLive");
     assert.equal(server.log.length, 0, "the server is not asked at all");
   });
 });
@@ -231,6 +296,12 @@ test("stopped, refused, broken off: no file, and nothing is left", async () => {
     const { file, error, left } = await save(tabWith("short"));
     assert.deepEqual([file, error, left], [undefined, "yt_errRefused", []]);
   });
+  // The player has the whole clip and will never show its real token, so nobody is told to wait for that.
+  for (const [whole, wanted] of [[true, "yt_errRefused"], [false, "yt_errNoToken"]])
+    await withServer({ refuse: 1 }, async () => {
+      const { error } = await save(tabWith("short", { player: { whole, more: false }, sent: [[0, { real: false }]] }));
+      assert.equal(error, wanted);
+    });
 });
 
 test("a disk slower than the line: what waits in memory has a limit", async () => {

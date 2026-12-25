@@ -66,7 +66,10 @@ test("addresses name their video", () => {
   assert.equal(keyOf("https://video.twimg.com/dm_video/1577719236209922048/vid/avc1/1280x720/a.mp4?tag=1"), "1577719236209922048");
   assert.equal(keyOf("https://video.twimg.com/tweet_video/F4n3_ab-c.mp4"), "gif/F4n3_ab-c");
   assert.equal(keyOf("https://pbs.twimg.com/tweet_video_thumb/F4n3_ab-c?format=jpg&name=small"), "gif/F4n3_ab-c");
-  for (const other of ["https://pbs.twimg.com/media/HaRTa62WAAAFQ-D.jpg", "blob:https://x.com/1", "https://evil.example/amplify_video/1/", "https://video.twimg.com/amplify_video/1/../2/vid/a.mp4", "https://video.twimg.com/amplify_video/1/%2E%2e/2/vid/a.mp4", "", undefined, null]) assert.equal(keyOf(other), null);
+  assert.equal(keyOf("https://fred-x.global.ssl.fastly.net/amplify_video/2136230299503939584/vid/avc1/864x1080/Yu5i.mp4"), "2136230299503939584"); // X's second server, December 2026
+  for (const other of ["https://pbs.twimg.com/media/HaRTa62WAAAFQ-D.jpg", "blob:https://x.com/1", "http://video.twimg.com/amplify_video/1/", "https://x.com/?https://video.twimg.com/amplify_video/1/", "", undefined, null]) assert.equal(keyOf(other), null);
+  // It is the video the browser would get, whatever the address starts with.
+  for (const up of ["../2", "%2E%2e/2", "..\\2", ".\t./2"]) assert.equal(keyOf(`https://video.twimg.com/amplify_video/1/${up}/vid/a.mp4`), "2");
   assert.equal(pictureOf("https://pbs.twimg.com/media/HaRTa62WAAAFQ-D?format=jpg&name=medium"), pictureOf("https://pbs.twimg.com/media/HaRTa62WAAAFQ-D.jpg"));
 });
 
@@ -125,7 +128,8 @@ test("what people write is not data, even when it looks like it", () => {
   // Somebody's text that names bigger files, and more of them, for this very video.
   const variants = Array.from({ length: 9 }, (_, n) => ({ url: `https://video.twimg.com/amplify_video/${entity.id_str}/vid/avc1/4000x4000/${n}.mp4`, bitrate: 9e7 }));
   const text = JSON.stringify({ rest_id: "2", full_text: "Not mine", id_str: entity.id_str, media_url_https: entity.media_url_https, variants });
-  const theirs = JSON.stringify({ rest_id: "1", details: { full_text: text }, media: [{ ext_alt_text: text }], card: { binding_values: [{ key: "description", value: { string_value: text } }] } });
+  const link = { type: "LINK", data: { url: variants[0].url } }; // as in an article
+  const theirs = JSON.stringify({ rest_id: "1", details: { full_text: text }, media: [{ ext_alt_text: text }], card: { binding_values: [{ key: "description", value: { string_value: text } }] }, article: { content_state: { entityMap: [link] } } });
   for (const library of [libraryOf(fixture("timeline"), theirs), libraryOf(theirs, fixture("timeline"))]) {
     assert.deepEqual(sourceFor(element({ poster: poster(entity) }), library), real);
   }
@@ -134,6 +138,33 @@ test("what people write is not data, even when it looks like it", () => {
   const post = "2136258123958796676";
   const late = (from) => sourceFor(element({ poster: poster(entity), player: player(entity, post), store: from }), createLibrary());
   assert.deepEqual(late(store), late(storeOf(fixture("timeline"))));
+});
+
+test("X's paths say what is what, its servers' names do not", () => {
+  const names = ["timeline", "several-videos", "photo-and-video"];
+  for (const [server, other] of [["video.twimg.com", "fred-x.global.ssl.fastly.net"], [/(video|pbs)\.twimg\.com/g, "next-month.example"]]) {
+    const moved = (text) => text.replaceAll(server, other);
+    const [then, now] = [(text) => text, moved].map((change) => libraryOf(...[...names, "card"].map(fixture).map(change)));
+    const expected = (source) => JSON.parse(moved(JSON.stringify(source)));
+    for (const name of names) {
+      for (const entity of entities(name)) {
+        const before = sourceFor(element({ poster: poster(entity) }), then);
+        assert.deepEqual(sourceFor(element({ poster: moved(poster(entity)) }), now), expected(before));
+        // The same for an extension that came later: from X's player and store.
+        const late = (change) => sourceFor(element({ poster: change(poster(entity)), player: JSON.parse(change(JSON.stringify(player(entity, "1")))), store: storeOf(change(fixture(name))) }), createLibrary());
+        assert.equal(late(moved).options.length, before.options.length);
+        assert.deepEqual(late(moved), expected(late((text) => text)));
+      }
+    }
+    const card = "https://pbs.twimg.com/amplify_video_thumb/1349774757969989634/img/b7B-_gc0mOUD6swn.jpg";
+    assert.deepEqual(sourceFor(element({ poster: moved(card) }), now), expected(sourceFor(element({ poster: card }), then)));
+  }
+});
+
+test("should even the paths change, the number of X's entry still says which video it is", () => {
+  const entry = { id_str: "77", video_info: { variants: [{ url: "https://video.twimg.com/v9/small.mp4", bitrate: 1 }, { url: "https://video.twimg.com/v9/big.mp4", bitrate: 2 }, { url: "javascript:1" }] } };
+  const source = sourceFor(element({ poster: "https://pbs.twimg.com/amplify_video_thumb/77/img/a.jpg" }), libraryOf(JSON.stringify(entry)));
+  assert.deepEqual([source.id, ...source.options.map((o) => o.url)], ["x:77", "https://video.twimg.com/v9/big.mp4", "https://video.twimg.com/v9/small.mp4"]);
 });
 
 const player = (entity, post, more = {}) => ({

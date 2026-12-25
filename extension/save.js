@@ -40,7 +40,7 @@
 //   ended       when it did
 
 import { isWeb, mayAsk } from "./address.js";
-import { addressOf, anotherLength, attempt, claim, nameFor } from "./attempt.js";
+import { addressOf, anotherLength, attempt, claim, dropLate, nameFor } from "./attempt.js";
 import { takes, typedIn } from "./capture.js";
 import { checkDownloads, drop, dropBroken, giveUp, isOurs, noteNaming, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
@@ -243,12 +243,12 @@ async function onward(save) {
   save.failures.push(failed);
   if (failed.reason === "silent") save.mute ??= option;
   // It took the offscreen document down with it, or another one did: once more,
-  // with the document to itself (attempt.js). Then the next option, and an end.
+  // with the document to itself (attempt.js). But not for ever.
   if (failed.reason === "lost") {
     save.losses = (save.losses ?? 0) + 1;
-    if (save.losses === 1) save.options.unshift(option);
+    if (!option.lost) save.options.unshift({ ...option, lost: true });
   }
-  if (FINAL.includes(failed.reason) || save.losses > 2) Object.assign(save, { options: [], mute: null, searched: true });
+  if (FINAL.includes(failed.reason) || save.losses > 3) Object.assign(save, { options: [], mute: null, searched: true });
   save.now = null;
 }
 
@@ -312,6 +312,7 @@ async function end(save, show) {
 async function finish(save) {
   await clear(save);
   await announce(save);
+  await dropLate(save);
   // The button may still ask how it went, and its download is nobody else's.
   // What it was need not be remembered.
   const { key, asked, show, record, frameId, ids, ended } = save;
@@ -432,10 +433,13 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 
 loaded.then(async () => {
   forget();
-  const saves = running();
+  // Whoever had a place in the offscreen document gets it back before anybody
+  // else: who wants it for itself must wait until the others have gone.
+  const saves = running().sort((a, b) => !!b.now?.given - !!a.now?.given);
   for (const save of saves) run(save, true);
   for (const save of all()) if (save.ended && !save.told) finish(save);
   if (!store.count) return;
+  showBadge(); // it may still show what was going on then
   await keepRules(saves.map(({ now }) => now?.n));
   await keepJobs(saves.map(({ now }) => now?.job));
 });

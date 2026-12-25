@@ -32,7 +32,13 @@ const ADVERTS = 240_000; // ms: as long as adverts in between may last
 const LEFT = 10_000; // ms without the player: they have gone on to something else
 
 const later = window.setTimeout.bind(window);
-const wait = (ms) => new Promise((resolve) => later(resolve, ms));
+// In a tab behind another one, the browser lets a silent page go on with a chain
+// of timers only once a minute. A message in between breaks the chain: once a second.
+const { port1, port2 } = new MessageChannel();
+const post = port1.postMessage.bind(port1); // the browser's own, whatever the page puts in its place later
+const due = [];
+port2.onmessage = () => due.shift()();
+const wait = (ms) => new Promise((resolve) => later(() => post(due.push(resolve)), ms));
 
 /** All players of this document, also inside open shadow roots. */
 function players(root = document, found = []) {

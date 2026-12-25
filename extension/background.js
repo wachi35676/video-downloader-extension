@@ -165,12 +165,13 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 // #if youtube
 // --- YouTube ---------------------------------------------------------------
-// Two things only a page of YouTube's has: the token its player got for the
-// video (youtube-token.js), kept as the player's requests go by; and what a
-// save needs to ask for the same video, read from the page on a click.
+// What only a page of YouTube's has. As its player's requests go by, two things
+// are kept: the requests themselves, for a save by them (youtube-requests.js),
+// and the token in them, for a save by a reply of our own (youtube-token.js).
+// The rest is read from the page on a click. src/offscreen/youtube.js says
+// which video is saved which way.
 
 const withTokens = (fn) => withSession("ytTokens", fn);
-// Whole requests, for the second way of saving (youtube-requests.js).
 const withRequests = (fn) => withSession("ytRequests", fn);
 // Any page can send something to that server, but only YouTube's player means it.
 const YOUTUBE = /^https:\/\/([\w-]+\.)*youtube(-nocookie)?\.com$/;
@@ -238,7 +239,7 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   if (sender.tab) return;
   if (m.type === "youtube-token") chrome.storage.session.get("ytTokens").then(({ ytTokens = {} }) => sendResponse(tokenFor(ytTokens[m.tabId], m.files)));
   else if (m.type === "youtube-page") youtubePage(m).then(sendResponse, () => sendResponse(null));
-  // These two are for the second way.
+  // These two are for a save by the player's own requests.
   else if (m.type === "youtube-player") inPlayers(m, readPlayer).then((found) => sendResponse(found[0] ?? null), () => sendResponse(null));
   else if (m.type === "youtube-request") chrome.storage.session.get("ytRequests").then(({ ytRequests = {} }) => sendResponse(requestFor(ytRequests[m.tabId], m)));
   else return;

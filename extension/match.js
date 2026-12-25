@@ -27,7 +27,9 @@ const onAir = (load) => load.live || load.growing;
 export function clash(stream, load) {
   if (stream.first && load.ready && stream.first > load.ready + SLACK) return "late";
   if (stream.unknown) return null;
-  if (onAir(load)) return stream.live ? null : "length";
+  if (load.growing) return stream.live ? null : "length";
+  // Without an end, or not ready. (The first is a live stream, or a film that
+  // nobody told the player the length of: Steam. That takes proof, see match().)
   if (!load.duration) return null;
   // The player of a live stream shows how much of it there was when it began,
   // which is what the playlist lists; after its next look that grows.
@@ -204,7 +206,13 @@ export function match(video, streams) {
   const nearest = (s) => loads.reduce((a, b) => (Math.abs(b.since - s.first) < Math.abs(a.since - s.first) ? b : a));
   const films = wholeFilms(streams, (a, b) => !!video.since && a.from === b.from && nearest(a) === nearest(b));
 
+  const since = video.since ? video.since - LEAD : null;
+  const lately = since && video.requests?.filter((r) => r.last >= since);
   let left = films.filter((s) => !clash(s, video));
+  // A player without an end is on an ordinary film only if what it holds is
+  // what was fetched of that film since it began.
+  const isRead = (s, asked = lately ?? video.requests ?? []) => (s.files?.length ? asked.some((r) => s.files.includes(bare(r.url))) : agrees(s, video, asked) >= 0.5);
+  if (video.live) left = left.filter((s) => s.live || s.unknown || s.named || isRead(s));
   // Grown, and yet finished: a broadcast that is over by now, or a film whose
   // length the player corrected when it got to the end.
   if (!left.length && video.growing) left = films.filter((s) => !s.live && s.time >= video.since - LEAD && !clash(s, { ...video, growing: false }));
@@ -233,8 +241,6 @@ export function match(video, streams) {
   const fitting = films.filter((s) => (!s.elsewhere || s.from === "worker") && off(s, video) != null && off(s, video) <= exactly(s, video.duration));
   const whose = inTurn(byFilm(fitting), twins);
 
-  const since = video.since ? video.since - LEAD : null;
-  const lately = since && video.requests?.filter((r) => r.last >= since);
   // Once everything is loaded, a player corrects its length to what it got.
   const settled = video.duration && video.buffered?.at(-1)?.[1] > video.duration - 0.5 ? 0.5 : 0.04;
   const most = (values, pick = Math.max) => (values.some((v) => v != null) ? pick(...values.filter((v) => v != null)) : null);
@@ -266,8 +272,8 @@ export function match(video, streams) {
 
   // More films of this length than players that could have asked for them: the
   // next one was fetched ahead. Then it says nothing when each was asked for.
-  const alike = onAir(video) ? [] : judged.filter((j) => !video.duration || (j.off != null && j.off <= j.exact));
-  const askers = [video, ...others.filter((o) => alike.some((j) => j.film.some((s) => !clash(s, o))))];
+  const alike = video.growing ? [] : judged.filter((j) => !(video.live && j.live) && (!video.duration || (j.off != null && j.off <= j.exact)));
+  const askers = [video, ...others.filter((o) => !o.live && alike.some((j) => j.film.some((s) => !clash(s, o))))];
   const hints = alike.length > askers.length ? HINTS : [...HINTS, ...CLOCK];
   let best = judged.find((a) => judged.every((b) => a === b || beats(a, b, hints)));
   if (!best && video.since && !others.length) {
@@ -286,9 +292,11 @@ export function match(video, streams) {
   // asked for and this one had not; or this one cannot say how long its film is.
   const neighbours = others.filter((o) => o.player == null || o.player !== video.player);
   const taken = best.theirs.some((o) => neighbours.includes(o));
-  if (taken && !best.named && (!best.began || !(video.duration || onAir(video)))) return unsure;
-  // The next film, then? Unless the seconds of this one are in the buffer.
-  if ((others.length || judged.length > 1) && best.off > best.exact && !(best.agrees >= 0.5 && !neighbours.length)) return unsure;
+  if (taken && !best.named && (!best.began || !(video.duration || (video.live && best.live)))) return unsure;
+  // The next film, then? Unless the seconds of this one are in the buffer, and
+  // it is no neighbour that fetched them.
+  const fetched = best.agrees >= 0.5 && !neighbours.some((o) => best.film.some((s) => !clash(s, o)));
+  if ((others.length || judged.length > 1) && best.off > best.exact && !fetched) return unsure;
   return { streams: best.film.sort((a, b) => a.unknown - b.unknown || b.master - a.master || b.lines - a.lines || b.time - a.time), why: null };
 }
 

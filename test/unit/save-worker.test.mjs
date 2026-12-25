@@ -382,7 +382,7 @@ for (const [what, bad] of [["gets stuck", sticky], ["crashes, and the worker wit
     const before = edge.documents;
     await edge.run(3 * 60_000);
     assert.equal(button.state, "failed");
-    assert.equal(edge.documents - before, 3);
+    assert.equal(edge.documents - before, 4, "two of them, each twice");
   });
 
   test(`the offscreen document ${what}: not again beside a recording`, async () => {
@@ -398,6 +398,60 @@ for (const [what, bad] of [["gets stuck", sticky], ["crashes, and the worker wit
     assert.deepEqual([edge.files.length, edge.remains, edge.problems], [1, [], []]);
   });
 }
+
+test("after a bad option, a good one that is lost through somebody else's fault gets its second try, too", async () => {
+  const BAD = "https://cdn.example/bad.m3u8";
+  const edge = new Browser({ [BAD]: sticky, [M3U8]: video(20e6, { speed: 2e6 }) });
+  const button = edge.button();
+  button.click({ source: source({ kind: "stream", url: BAD }, { kind: "stream", url: M3U8 }) });
+  while (!edge.requests.some((r) => r.url === M3U8)) await edge.run(500);
+  await edge.run(2_000);
+  edge.closeDocument();
+  await edge.run(60_000);
+  saved({ edge, button });
+});
+
+test("the offscreen document is lost with a finished file nobody has copied yet: it is made again", async () => {
+  const edge = new Browser({ [M3U8]: video() });
+  const button = edge.button();
+  let lost = 0;
+  edge.stopAt = (n, call) => {
+    if (call !== "downloads.download" || lost++) return;
+    edge.closeDocument();
+    return "before";
+  };
+  button.click({ source: source({ kind: "stream", url: M3U8 }) });
+  await edge.run(60_000);
+  saved({ edge, button });
+});
+
+test("who has lost the offscreen document once has it alone, until the file is copied", async () => {
+  const BAD = "https://cdn.example/bad.m3u8";
+  const edge = new Browser({ [M3U8]: video(600e6, { speed: 300e6 }), [BAD]: deadly }); // copied at 100 MB/s
+  const button = edge.button();
+  const id = button.click({ source: source({ kind: "stream", url: M3U8 }) });
+  await edge.run(600);
+  edge.closeDocument();
+  while (edge.documents < 2) await edge.run(100);
+  const bad = button.click({ source: { id: "bad", title: "Bad", options: [{ kind: "stream", url: BAD }] } });
+  await edge.run(60_000);
+  assert.deepEqual([button.about(id).state, button.about(bad).state], ["done", "failed"]);
+  assert.equal(edge.requests.filter((r) => r.url === M3U8).length, 2);
+  assert.deepEqual([edge.files, edge.remains, edge.problems], [["A clip.mp4"], [], []]);
+});
+
+test("the person gives up a save whose offscreen document is stuck", async () => {
+  const edge = new Browser({ [M3U8]: sticky, [A]: video() });
+  const button = edge.button();
+  const id = button.click({ source: source({ kind: "stream", url: M3U8 }, file(A)) });
+  await edge.run(2_000);
+  button.ask({ type: "save-stop", id });
+  await edge.run(3_000);
+  assert.equal(button.state, "cancelled");
+  assert.ok(Object.values(edge.storage.saves).every((save) => save.told), "nothing is left to do for it");
+  await edge.run(60_000);
+  assert.deepEqual([edge.files, edge.remains, edge.problems], [[], [], []]);
+});
 
 test("the offscreen document is closed when it is not needed any more", async () => {
   const { edge } = await save({ [M3U8]: video() }, { source: source({ kind: "stream", url: M3U8 }) }, 10_000);
@@ -1032,6 +1086,9 @@ for (const [name, [servers, message]] of Object.entries(JOURNEYS)) {
           assert.deepEqual(edge.problems, []);
           saved({ edge, button });
           assert.deepEqual(edge.notifications, []);
+          if (!edge.worker) edge.start(); // a page is opened, for instance
+          await edge.run(100);
+          assert.equal(edge.badge, "");
         } catch (e) {
           e.message = `stopped ${where}: ${e.message}`;
           throw e;
@@ -1104,6 +1161,73 @@ test("stopped while Edge waits for the file's name: asked for again, with its na
     await edge.run(60_000);
     saved({ edge, button });
     assert.deepEqual(edge.problems, []);
+  }
+});
+
+test("… and nobody was there until Edge had taken a name from the address", async () => {
+  const edge = new Browser({ [A]: video(40e6, { speed: 1e6 }) });
+  const button = edge.button();
+  edge.answersLate = 1_800;
+  button.click({ source: source(file(A)) });
+  await edge.run(600);
+  edge.answersLate = 0;
+  edge.kill();
+  button.asleep = true; // it does not ask how things are going
+  await edge.run(14_000);
+  assert.deepEqual([edge.worker, edge.list], [null, ["? in_progress"]]);
+  await edge.run(60_000);
+  button.wake();
+  await edge.run(10_000);
+  saved({ edge, button });
+});
+
+test("stopped again and again before the offscreen document has been told: that is no loss", async () => {
+  const edge = new Browser({ [M3U8]: video() });
+  const button = edge.button();
+  let stops = 0;
+  edge.stopAt = (n, call, message) => (call === "runtime.sendMessage" && message.url && ++stops <= 6 ? "before" : undefined);
+  button.click({ source: source({ kind: "stream", url: M3U8 }) });
+  await edge.run(3 * 60_000);
+  saved({ edge, button });
+  assert.deepEqual([stops, edge.requests.length], [7, 1]);
+});
+
+test("after a stop, who was at work in the offscreen document goes on before others begin", async () => {
+  const [one, two] = ["https://cdn.example/1.m3u8", "https://cdn.example/2.m3u8"];
+  const edge = new Browser({ [one]: video(20e6, { speed: 1e6 }), [two]: video(30e6, { speed: 1e6 }) });
+  const button = edge.button();
+  const click = (url) => button.click({ source: { id: url, title: url.at(-6), duration: 10, options: [{ kind: "stream", url }] } });
+  const ids = [click(one)];
+  await edge.run(1_000);
+  edge.closeDocument();
+  ids.push(click(two));
+  await edge.run(15_000);
+  // The first has lost its document, wants to have the new one alone, and waits.
+  const jobs = () => [...edge.document.jobs.keys()].length;
+  assert.deepEqual([edge.requests.map((r) => r.url), jobs()], [[one, two], 1]);
+  edge.kill();
+  await edge.run(12_000);
+  assert.deepEqual([edge.starts, jobs()], [2, 1]);
+  await edge.run(60_000);
+  assert.deepEqual([ids.map((id) => button.about(id).state), edge.requests.length, edge.remains, edge.problems], [["done", "done"], 3, [], []]);
+});
+
+test("given up before Edge has begun the download, and then a stop: it is taken back all the same", async () => {
+  for (const [late, delay] of [[2_500, 100], [0, 3_000], [0, 15_000]]) {
+    const edge = new Browser({ [A]: ({ by }) => video(40e6, { speed: 1e6, delay: by === "download" ? delay : 100 }) });
+    const button = edge.button();
+    edge.answersLate = late;
+    const id = button.click({ source: source(file(A)) });
+    await edge.run(800);
+    button.ask({ type: "save-stop", id }).catch(() => {});
+    await edge.run(200);
+    assert.equal(button.state, "cancelled", "said at once");
+    edge.answersLate = 0;
+    edge.kill();
+    await edge.run(1_000);
+    edge.start(); // a page is opened, for instance
+    await edge.run(60_000);
+    assert.deepEqual([button.state, edge.list, edge.remains, edge.problems], ["cancelled", [], [], []], `answered ${late} ms late, after ${delay} ms`);
   }
 });
 

@@ -13,21 +13,27 @@ const PAGE_DATA = "__UNIVERSAL_DATA_FOR_REHYDRATION__";
 
 /** @returns {Promise<object|null>} the post in the shape of TikTok's JSON, or null */
 export async function findPost(video) {
-  if (video.duration === Infinity) return null; // a live room
+  const { duration } = video; // now: while a post is looked up, the element may go on to the next one
+  if (duration === Infinity) return null; // a live room
   let post = inEmbed(video);
   const sure = post?.id ?? idOf(video);
   const id = sure ?? idInProps(video) ?? idInAddress();
-  if (!id) return null;
+  if (!/^\d+$/.test(id ?? "")) return null; // "live_…" is a room
 
   post ??= inProps(video, id) ?? ofPlayer(video, id) ?? inJson(document.getElementById(PAGE_DATA)?.textContent, id);
-  // Nothing usable here: the post's own page has the same JSON.
-  if (!post || isStale(post)) post = (await fromItsPage(id)) ?? post;
+  // Nothing usable here: the post's own page has the same JSON. A video reply
+  // among the comments is a short copy: every file in it is called H.264.
+  const isShort = post && !post.video.PlayAddrStruct && !post.imagePost;
+  if (!post || isShort || isStale(post)) post = (await fromItsPage(id)) ?? post;
   if (!post) return null;
 
-  // TikTok rounds lengths down to whole seconds. NaN: one of them is not known.
-  const apart = Math.abs((video.duration || NaN) - (post.video.duration || NaN));
+  // TikTok rounds lengths down to whole seconds, but those of adverts and video
+  // replies are in milliseconds. NaN: one of them is not known.
+  const stated = post.video.duration;
+  const off = (unit) => Math.abs((duration || NaN) - (stated || NaN) / unit);
+  const apart = stated < 1000 ? off(1) : Math.min(off(1), off(1000));
   if (!sure && !(apart < 1.1)) return null;
-  if (apart > 2) throw new Error(`the player shows ${video.duration} s, post ${id} has ${post.video.duration} s`);
+  if (apart > 2) throw new Error(`the player shows ${duration} s, post ${id} has ${stated}`);
   return post;
 }
 

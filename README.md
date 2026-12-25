@@ -10,7 +10,7 @@
 - HLS (MPEG-TS / fMP4, AES-128, separate audio tracks, live)
 - DASH (SegmentTemplate / SegmentList / SegmentBase, live)
 - Players without a manifest that fetch whole media files in pieces (TikTok, Instagram, Facebook, bilibili, …): the video and audio files they fetched are merged
-- YouTube, the way yt-dlp does it: best video + best audio merged, live streams included (full edition only)
+- YouTube (full edition only): Shorts, and other videos of up to a minute, in up to 1080p; longer videos in 360p (YouTube gives the rest only to its own player)
 
 Streams are saved as a single MP4 with video and audio merged, copied without re-encoding. No ffmpeg needed.
 
@@ -52,9 +52,9 @@ Click the toolbar button to list the videos on the current page, including embed
 - Pick a quality per download: best, a maximum resolution (1080p, 720p, …; the shorter side, so a 1080×1920 portrait video is 1080p) or audio only (saved as `.m4a`). The last choice is remembered. Players without a manifest can only save what they fetched.
 - Players fed through `blob:` or `srcObject` (MSE) are paired with the HLS / DASH manifests their frame loaded, or else with the media files it fetched (only files as long as that player's video are used, so preloaded neighbours and ads are left out). If nothing is found, start playback and reopen the popup.
 - DRM-protected streams are listed with their buttons disabled.
-- Live streams can be recorded from now (the live edge) or rewound as far as the stream allows (its DVR window; YouTube DVR streams from their very start). Stop and save from the downloads section.
+- Live streams can be recorded from now (the live edge) or rewound as far as the stream allows (its DVR window). Stop and save from the downloads section.
 - Videos that look like ads (ad-server URLs, short clips covering the main player) are tagged and listed last.
-- YouTube: play the video in the tab for a moment before opening the popup; the extension reuses the PO token YouTube's own player minted. If YouTube refuses partway, play a little longer and try again.
+- YouTube: a download goes by what YouTube's own player on the page has been given for that video, so some need to play for a few seconds first. When YouTube refuses or wants a check, the extension says so and stops.
 - Errors, recordings and finished downloads are reported as system notifications; clicking "Saved" shows the file.
 - Failed requests (network errors, 5xx, 429) are retried a few times with backoff.
 
@@ -68,8 +68,8 @@ Files are saved to `Downloads/<title>.mp4` (Chrome numbers duplicates).
 | `extension/popup.html` / `popup.js` | Toolbar popup (video list, progress) |
 | `src/offscreen/main.js` | HLS/DASH → MP4 with Mediabunny, written to OPFS |
 | `src/offscreen/dash.js` | Turns an MPD into virtual HLS playlists for Mediabunny (mpd-parser) |
-| `src/offscreen/youtube.js` | YouTube via youtubei.js: formats, signature/n deciphering, ranged downloads, merge (live: the ANDROID client's HLS) |
-| `src/offscreen/youtube-live.js` | YouTube live from the start, like yt-dlp's `--live-from-start` (DASH segments by sequence number) |
+| `src/offscreen/youtube.js` | YouTube: which of the two ways a video goes; its longer videos in 360p via youtubei.js |
+| `src/offscreen/youtube-backup.js` | YouTube: Shorts and short videos, by the requests of the page's own player (SABR) |
 | `src/sandbox/main.js` | Sandbox page where eval is allowed (runs YouTube's player JS for deciphering) |
 | `scripts/build.mjs` | Builds the full and store editions |
 
@@ -95,7 +95,7 @@ Tested by hand (October 2026). Other sites using the same kinds of players usual
 ## Not supported
 
 - DRM (Widevine / FairPlay / PlayReady, SAMPLE-AES, CENC): detected and refused. This rules out, for example, ABEMA, Netflix, Amazon Prime Video, Disney+, Hulu, U-NEXT, DAZN, Apple TV+, Lemino, FOD and Crunchyroll.
-- Rewinding YouTube live streams that have DVR disabled
+- YouTube live streams
 - Streams whose audio format changes midway (e.g. inserted ads) may have garbled audio in that section, since everything goes into one audio track
 
 ## License

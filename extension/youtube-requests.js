@@ -1,6 +1,6 @@
-// What the second way of saving a YouTube video goes by
-// (src/offscreen/youtube-backup.js): the requests of the page's own player,
-// kept whole as they go by, and what that player holds about a video.
+// What saving a YouTube video by the player's own requests needs
+// (src/offscreen/youtube-backup.js): those requests, kept whole as they go by,
+// and what the page's player holds about a video.
 
 import { fields, readRequest, REAL } from "./youtube-token.js";
 
@@ -48,8 +48,9 @@ export function requestFor(list = [], { playback, files = [] }) {
 }
 
 /**
- * Runs in the page: what its player holds about video `id`, or null. `advert`:
- * one is playing in front; `more`: it will ask for more of the video.
+ * Runs in the page: what its player holds about video `id`, or null. `short`:
+ * it is the player of the Shorts feed; `advert`: one is playing in front;
+ * `whole`: it has all of the video; `more`: it will ask for more.
  */
 export function readPlayer(id) {
   for (const player of document.querySelectorAll(".html5-video-player")) {
@@ -61,15 +62,17 @@ export function readPlayer(id) {
     const { playabilityStatus: status, videoDetails: details, streamingData: data } = reply;
     const advert = player.classList.contains("ad-showing");
     const video = player.querySelector("video");
-    const whole = video?.buffered.length === 1 && video.buffered.start(0) < 0.5 && video.buffered.end(0) > video.duration - 0.5;
+    const whole = !advert && video?.buffered.length === 1 && video.buffered.start(0) < 0.5 && video.buffered.end(0) > video.duration - 0.5;
     return {
       status: status?.status ?? "",
       reason: status?.reason ?? "",
       seconds: Number(details.lengthSeconds) || 0,
       live: !!details.isLive,
+      short: player.id === "shorts-player",
       media: data?.serverAbrStreamingUrl ?? "",
       formats: data?.adaptiveFormats ?? [],
       advert,
+      whole,
       more: advert || !(whole || video?.paused),
     };
   }

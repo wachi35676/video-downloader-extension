@@ -9,15 +9,12 @@
 
 import { watchReplies } from "../replies.js";
 import { site } from "../site.js";
-import { createLibrary } from "../x/library.js";
+import { createLibrary, mayHaveVideo } from "../x/library.js";
 import { sourceFor } from "../x/source.js";
 
 // Timelines, posts and search; messages; an embedded post. Not X's endless
-// streams (live_pipeline, Grok's answers).
-const REPLIES = [
-  /^https:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\/(?:i\/api\/)?(?:graphql|1\.1\/dm|2\/(?:guide|notifications|search))\b/,
-  /^https:\/\/cdn\.syndication\.twimg\.com\/tweet-result\b/,
-];
+// streams (live_pipeline, Grok's answers). By their paths: X changes its servers.
+const REPLIES = /^https:\/\/[^/]+\/(?:(?:i\/api\/)?(?:graphql|1\.1\/dm|2\/(?:guide|notifications|search))|tweet-result)\b/;
 const ROOM = 4_000_000; // characters
 
 const library = createLibrary();
@@ -40,9 +37,9 @@ site({
   name: "x",
   start() {
     watchReplies(
-      (url) => REPLIES.some((address) => address.test(url)),
+      (url) => REPLIES.test(url),
       (reply) => {
-        if (!reply.includes("video.twimg.com")) return;
+        if (!mayHaveVideo(reply)) return;
         unread.push(reply);
         read(ROOM);
       }

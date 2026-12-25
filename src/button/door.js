@@ -109,7 +109,10 @@ if (!Object.hasOwn(globalThis, "videoButton")) { // (an element of the page may 
     addEventListener(CLICKED, hearing);
     dispatchEvent(new CustomEvent(HERE));
     removeEventListener(CLICKED, hearing);
-    // Only what follows a click of the person's own, which no page can pretend.
-    if (click && navigator.userActivation.isActive) open(click);
+    // Only after a click of the person's own, and only when the worker has put this
+    // script into a page that was open already (extension/fresh.js). A page can be
+    // waiting in a frame of its own before any script comes with that, and would
+    // pass off a click on anything as one on the button.
+    if (click && globalThis.comesLater && navigator.userActivation.isActive) open(click);
   }
 }

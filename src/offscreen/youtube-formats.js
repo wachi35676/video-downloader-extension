@@ -6,10 +6,13 @@
 // only VP9 and AV1; those are for when the popup was asked for that very
 // resolution. `f` is youtubei.js's Format.
 
-/** A video's lines: its shorter side ("1080p" also for a 1080x1920 Short). */
-export const linesOf = (f) => Math.min(f.width ?? 0, f.height ?? 0);
-const isH264 = (f) => /^video\/mp4.*\bavc[13]\./.test(f.mime_type);
+/** A video's lines as YouTube counts them: "1080p" also for a 1080x1920 Short and for a wide film of 1920x804. */
+export const linesOf = (f) => parseInt(f.quality_label, 10) || Math.min(f.width ?? 0, f.height ?? 0);
+export const isH264 = (f) => /^video\/mp4.*\bavc[13]\./.test(f.mime_type);
 const isAac = (f) => /\bmp4a\./.test(f.mime_type);
+// Surround sound has the higher bitrate, but YouTube's own page plays stereo,
+// and phones and chat apps often can't make anything of six channels.
+const isStereo = (f) => !(f.audio_channels > 2);
 const isHdr = (f) => /2084|B67/.test(f.color_info?.transfer_characteristics ?? "");
 // Most formats are only for YouTube's own player now, and come without one.
 const hasAddress = (f) => !!(f.url || f.signature_cipher || f.cipher);
@@ -55,7 +58,7 @@ export function chooseFormats(all, { maxLines, audioOnly = false } = {}, seconds
   const audio = usable
     .filter((f) => f.has_audio && !f.has_video)
     // "Stable volume" and "voice boost" are altered sound.
-    .sort(by(originality, (f) => !f.is_drc && !f.is_vb, isAac, (f) => f.bitrate ?? 0))[0] ?? null;
+    .sort(by(originality, (f) => !f.is_drc && !f.is_vb, isAac, isStereo, (f) => f.bitrate ?? 0))[0] ?? null;
   if (audioOnly) {
     const sound = audio ?? usable.filter((f) => f.has_audio).sort(by((f) => -(f.bitrate ?? 0)))[0];
     return sound ? { video: null, audio: sound } : null;

@@ -64,7 +64,7 @@ function known(video) {
 function page(kind, videos, options) {
   const site = { kind, at: 0, options, videos: videos.map(known), advert: known(clip("short")) };
   const { title } = videos[0];
-  // No ytcfg: the second way has to do without it.
+  // No ytcfg: a save by the player's requests has to do without it.
   return `<!doctype html><meta charset="utf-8"><title>${title} - YouTube</title>
 <style>body{margin:0;background:#111;overflow:hidden}.html5-video-player{position:relative;background:#000}video{width:100%;height:100%;display:block}
 #shorts-player{width:450px;height:800px;margin:20px auto}#movie_player{width:960px;height:540px;margin:20px}body.embed #movie_player{width:100vw;height:100vh;margin:0}</style>

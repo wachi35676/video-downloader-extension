@@ -7,7 +7,7 @@
 // it really is the clicked video is decided in extension/seen.js.
 
 const MEDIA = /\.(mp4|m4v|webm|mov|ogv|m3u8|mpd)(?=[?#&]|$)/i;
-const MAX_FOUND = 40;
+const MAX_FOUND = 100;
 
 const absolute = (value) => {
   try {
@@ -144,16 +144,19 @@ export function addressesNear(video, src) {
   for (const s of sources) if (!s.src) add(s.dataset.src ?? s.dataset.lazySrc, "attribute", { type: s.type, lines: labelled(s) });
 
   // Attributes of the player and of the boxes that hold it and no other video.
+  // What a box with several says (the settings of a carousel) is about all of them.
   let box = video;
+  let alone = true;
   for (let depth = 0; box && depth < 12 && !/^(body|html)$/.test(box.localName); depth++) {
-    if (box !== video && box.querySelectorAll("video").length > 1) break;
+    alone &&= box === video || box.querySelectorAll("video").length < 2;
     for (const { name, value } of box.attributes) {
       if (!name.startsWith("data-") && !(box !== video && /^(src|file|hls|stream|source|video-?src|mp4)$/.test(name))) continue;
       if (value.length > 500_000) continue;
-      if (/^\s*[[{]/.test(value)) for (const a of inSettings(json(value))) add(a.url, "attribute", a);
+      if (/^\s*[[{]/.test(value)) for (const a of inSettings(json(value))) add(a.url, alone ? "attribute" : "page", a);
+      else if (!alone) continue;
       else if (MEDIA.test(value) || (box === video && /^data-(video-?|hd-?|sd-?|lazy-?)?(src|url|mp4|hls)$/.test(name) && /^(https?:)?\/|^blob:|^data:/.test(value))) add(value, "attribute", { lines: linesIn(name) });
     }
-    if (depth && depth < 7) for (const a of box.querySelectorAll("a[href]")) if (/\.(mp4|m4v|webm|mov)(?=[?#]|$)/i.test(a.href)) add(a.href, "link", { lines: linesIn(a.textContent) });
+    if (alone && depth && depth < 7) for (const a of box.querySelectorAll("a[href]")) if (/\.(mp4|m4v|webm|mov)(?=[?#]|$)/i.test(a.href)) add(a.href, "link", { lines: linesIn(a.textContent) });
     box = box.parentElement ?? (box.getRootNode() instanceof ShadowRoot ? box.getRootNode().host : null);
   }
 
