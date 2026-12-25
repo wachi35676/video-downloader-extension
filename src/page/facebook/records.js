@@ -89,7 +89,8 @@ const firstText = (record, store, ...paths) => {
   }
 };
 const authorOf = (story, store) => firstText(story, store, "short_form_video_context.video_owner.name", "actors.name");
-const factsOfStory = (story, store) => ({ owner: authorOf(story, store), text: textAt(story, "message", store) });
+const textOf = (story, store) => firstText(story, store, "message", "comet_sections.message.story.message");
+const factsOfStory = (story, store) => ({ owner: authorOf(story, store), text: textOf(story, store) });
 
 /** Everything a record of a video says. */
 export function factsOf(record, store = plainJson) {
@@ -104,7 +105,7 @@ export function factsOf(record, store = plainJson) {
     seconds: read(record, "playable_duration_in_ms", store) / 1000 || read(record, "length_in_second", store) || undefined,
     owner,
     title: firstText(record, store, "video_title", "title") ?? (owner && saved && !saved.includes(owner) ? saved : undefined),
-    text: textAt(story, "message", store) ?? textAt(record, "message", store),
+    text: textOf(story, store) ?? textAt(record, "message", store),
   });
 }
 

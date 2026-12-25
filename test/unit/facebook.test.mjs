@@ -50,16 +50,16 @@ test("a reel whose sound Facebook removed is called silent; the others are not",
   assert.equal(fromPage("reel-page.html", "1491046195556859").silent, undefined);
 });
 
-test("watch and a page's videos: the whole HD file, then SD, then the separate tracks", () => {
+test("watch and a page's videos: the whole HD file, then its separate tracks, then SD", () => {
   const watch = fromPage("watch-page.html", "647537299265662");
   assert.equal(watch.title, "InfoPico - Padre enseña a su hijo a cómo bañar un recién nacido junto con su gato y se hace viral");
   assert.ok(Math.abs(watch.duration - 136.09) < 0.01);
-  assert.deepEqual(watch.options.map((o) => [o.kind, o.width]), [["file", 720], ["file", 224], ["media", 720]]);
+  assert.deepEqual(watch.options.map((o) => [o.kind, o.width]), [["file", 720], ["media", 720], ["file", 224]]);
   assert.match(tag(watch.options[0].url), /C3\.720\./);
 
   const nasa = fromPage("page-videos.html", "1536636381659400");
   assert.equal(nasa.title, "NASA - National Aeronautics and Space Administration - NASA: Best of 2026");
-  assert.deepEqual(nasa.options.map((o) => [o.kind, o.width]), [["file", 1280], ["file", 640], ["media", 1280]]);
+  assert.deepEqual(nasa.options.map((o) => [o.kind, o.width]), [["file", 1280], ["media", 1280], ["file", 640]]);
 });
 
 test("the manifest's tracks", () => {
@@ -79,11 +79,12 @@ test("the manifest's tracks", () => {
 test("separate H.264 tracks go first only when they are larger than the whole file", () => {
   const facts = { id: "1", hd: address("hd", { width: 720 }), sd: address("sd", { width: 360 }) };
   const with_ = (...sets) => plan(sourceOf({ ...facts, xml: manifest(...sets, sound("a")) }, NOW));
-  assert.deepEqual(with_(picture("same", "avc1.64001f", 720, 1280)), ["hd", "sd", "same+a"]);
+  assert.deepEqual(with_(picture("same", "avc1.64001f", 720, 1280)), ["hd", "same+a", "sd"]);
+  assert.deepEqual(with_(picture("small", "avc1.4d001e", 360, 640)), ["hd", "sd", "small+a"]);
   assert.deepEqual(with_(picture("same", "avc1.64001f", 720, 1280), picture("larger", "avc1.640028", 1080, 1920)), ["larger+a", "hd", "sd"]);
   // VP9 and AV1 do not play everywhere: never before a whole H.264 file
   assert.deepEqual(with_(picture("vp9", "vp09.00.40.08", 1080, 1920)), ["hd", "sd", "vp9+a"]);
-  assert.deepEqual(with_(picture("vp9", "vp09.00.40.08", 1080, 1920), picture("h264", "avc1.64001f", 720, 1280)), ["hd", "sd", "h264+a"]);
+  assert.deepEqual(with_(picture("vp9", "vp09.00.40.08", 1080, 1920), picture("h264", "avc1.64001f", 720, 1280)), ["hd", "h264+a", "sd"]);
 });
 
 test("without an HD file, the separate tracks go before the small one", () => {
@@ -180,7 +181,7 @@ test("the site's store: a video that knows its post", () => {
     "77"
   );
   assert.deepEqual([facts.owner, facts.title, facts.text, facts.seconds], ["NASA", "Liftoff", "We are going", 64.5]);
-  assert.deepEqual(plan(sourceOf({ id: "77", ...facts }, NOW)), ["hd", "sd", "v+a"]);
+  assert.deepEqual(plan(sourceOf({ id: "77", ...facts }, NOW)), ["hd", "v+a", "sd"]);
 });
 
 test("news feed and groups: a post that names its video, next to other posts", () => {
@@ -200,6 +201,18 @@ test("news feed and groups: a post that names its video, next to other posts", (
   assert.equal(fromStore(feed, "74"), null);
 });
 
+test("the same feed as the site's replies have it: nested, the text in a section of its own", () => {
+  const unit = (id, who, text) => ({
+    node: { __typename: "Story", comet_sections: { content: { story: { actors: [{ name: who }], comet_sections: { message: { story: { message: { text } } } }, attachments: [{ styles: { attachment: { media: { __typename: "Video", id, videoDeliveryLegacyFields: { id, browser_native_hd_url: address(`hd${id}`) } } } } }] } } } },
+  });
+  const reply = { data: { viewer: { news_feed: { edges: [unit("71", "Ann", "first"), unit("72", "Bob", "second")] } } } };
+  for (const [id, title] of [["71", "Ann - first"], ["72", "Bob - second"]]) {
+    const source = sourceOf({ id, ...fromTexts([JSON.stringify(reply)], id) }, NOW);
+    assert.equal(source.title, title);
+    assert.deepEqual(plan(source), [`hd${id}`]);
+  }
+});
+
 const DELIVERY = {
   progressive_urls: [
     { progressive_url: address("sd", { width: 640 }), failure_reason: null, metadata: { quality: "SD" } },
@@ -212,7 +225,7 @@ const DELIVERY = {
 
 test("the newer way to give addresses, in the page and in the store", () => {
   const page = { data: { node: { id: "77", videoDeliveryLegacyFields: null, videoDeliveryResponseFragment: { videoDeliveryResponseResult: DELIVERY } } } };
-  assert.deepEqual(plan(sourceOf(fromJson(page, "77"), NOW)), ["hd", "sd", "v+a"]);
+  assert.deepEqual(plan(sourceOf(fromJson(page, "77"), NOW)), ["hd", "v+a", "sd"]);
 
   const refs = (list) => ({ __refs: list });
   const facts = fromStore(
@@ -227,7 +240,7 @@ test("the newer way to give addresses, in the page and in the store", () => {
     }),
     "77"
   );
-  assert.deepEqual(plan(sourceOf(facts, NOW)), ["hd", "sd", "v+a"]);
+  assert.deepEqual(plan(sourceOf(facts, NOW)), ["hd", "v+a", "sd"]);
 });
 
 test("the player's own props: a post, a story, a video message, a live stream", () => {
@@ -235,7 +248,7 @@ test("the player's own props: a post, a story, a video message, a live stream", 
   const dash = { manifest: manifest(picture("v", "avc1.64001f", 1280, 720), sound("a")), manifestUrl: null };
   const post = player({ videoFBID: "77", isLiveStreaming: false, graphQLVideoDRMInfo: null }, dash, dash, { hdSrc: address("hd"), sdSrc: address("sd"), mediaStream: null });
   assert.equal(post.id, "77");
-  assert.deepEqual(plan(sourceOf(post, NOW)), ["hd", "sd", "v+a"]);
+  assert.deepEqual(plan(sourceOf(post, NOW)), ["hd", "v+a", "sd"]);
 
   const message = player({}, { hdSrc: null, sdSrc: address("message") });
   assert.deepEqual(plan(sourceOf(message, NOW)), ["message"]);
@@ -252,7 +265,7 @@ test("the old player on other sites: the element's own data, or nothing", () => 
   const facts = fromEmbed(script, "u_0_5_ym");
   assert.equal(facts.id, "647537299265662");
   const source = sourceOf(facts, NOW);
-  assert.deepEqual(source.options.map((o) => [o.kind, o.width]), [["file", 720], ["file", 224], ["media", 720]]);
+  assert.deepEqual(source.options.map((o) => [o.kind, o.width]), [["file", 720], ["media", 720], ["file", 224]]);
   assert.equal(fromEmbed(script, "u_0_4_cg"), null); // another element of the page
   assert.equal(fromEmbed(script, "nope"), null);
   assert.equal(fromEmbed('s.handle({"elements":[["__elem_1","u_0_5_ym",1]', "u_0_5_ym"), null); // cut off

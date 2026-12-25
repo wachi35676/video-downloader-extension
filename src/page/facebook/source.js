@@ -103,6 +103,11 @@ export function sourceOf(facts, now = Date.now()) {
   const files = whole.filter((url) => !isStream(url));
   const streams = [...(facts.streams ?? []).filter((url) => usable(url, now)), ...whole.filter(isStream)];
 
+  // Best first: the largest H.264 picture, and of the same size the whole file.
+  // That is the same encoding as the separate tracks, sound included, and needs
+  // no joining. The separate tracks still go before a smaller whole file, for
+  // when there is no HD file or it cannot be had: fbcdn refuses to send whole
+  // files of more than about 500 MB, but does send them piece by piece.
   const options = [];
   if (!live) {
     for (const url of files) {
@@ -112,15 +117,18 @@ export function sourceOf(facts, now = Date.now()) {
     const pair = pairOf(tracks.filter((t) => usable(t.url, now)));
     if (pair) {
       const { picture, sound } = pair;
-      const candidates = sound ? [picture.url, sound.url] : [picture.url];
-      const joined = { kind: "media", url: picture.url, candidates, duration: seconds ?? undefined, width: picture.width, height: picture.height, bitrate: picture.bitrate, codec: picture.codec };
-      // The whole HD file is the same encoding as the best H.264 track, sound
-      // included, and needs no joining. The pair goes first only when it is
-      // larger, as when there is no HD file.
-      const [file] = options;
-      const larger = file?.width ? picture.width > file.width * 1.1 : files[0] !== facts.hd && size(picture) > 400;
-      if (!file || (isH264(picture) && larger)) options.unshift(joined);
-      else options.push(joined);
+      const smaller = (file) => (file.width ? file.width * 1.1 < picture.width : file.url !== facts.hd && size(picture) > 400);
+      const at = isH264(picture) ? options.findIndex(smaller) : -1;
+      options.splice(at < 0 ? options.length : at, 0, {
+        kind: "media",
+        url: picture.url,
+        candidates: sound ? [picture.url, sound.url] : [picture.url],
+        duration: seconds ?? undefined,
+        width: picture.width,
+        height: picture.height,
+        bitrate: picture.bitrate,
+        codec: picture.codec,
+      });
     }
   }
   options.push(...[...new Set(streams)].map((url) => ({ kind: "stream", url })));
