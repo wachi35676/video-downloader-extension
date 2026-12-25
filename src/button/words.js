@@ -73,6 +73,9 @@ export function reasonFor(text) {
   return "other";
 }
 
+/** The words that take turns on the button while a video is downloaded. */
+export const usual = () => [...["buttonDownload", "buttonPreparing", "buttonDownloading", "buttonDownloaded"].map((key) => say(key)), percent(1)];
+
 /**
  * The button's face: { state, icon, label, action?, note?, name, progress?, does?, full? }
  *   label   what it says; with `action`, what happened and what a click does; `note`: what that costs

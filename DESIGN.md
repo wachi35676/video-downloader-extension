@@ -48,13 +48,15 @@ step is one click away.
 
 ## Shape, size, type
 
-|                   | Normal               | Small player (under 230 px wide or 110 px high) | With a message |
+|                   | Normal               | Small player (under 250 px wide or 110 px high) | With a message |
 | ----------------- | -------------------- | ------------------------ | ------------------------ |
 | Shows             | icon and word        | icon only                | icon and two lines, always in full |
-| Size              | 34 px high           | 32 × 32 px               | up to 270 px wide        |
+| Size              | 34 px high; one width for all the words of a download, 125 px in English | 32 × 32 px | up to 270 px wide |
 | Radius            | 11 px                | 10 px                    | 11 px                    |
 | From the corner   | 12 px (16 px on videos over 900 px wide) | 8 px | the same as the button had |
 
+- **Nothing jumps.** From "Download" to "Downloaded" the button keeps its size, and the icon its place: there is
+  room for the longest of the words from the start. Only a message needs more; it begins in the same corner.
 - 11 px on 34 px is neither a pill, which would look like a chip of the player's, nor
   the square of an advert. On rounded and round players the button moves inwards until
   the curve no longer cuts into it.
@@ -92,7 +94,10 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
 - A click that ends something says so first ("or click to stop"), and one that loads the page again says that,
   how long it takes, and what is lost by it. These words are never cut down to an icon.
 - When the button begins to say something else, a click in the next 400 ms does nothing: it was on its way
-  before anybody could have read that.
+  before anybody could have read that. After "Downloaded" that lasts a second: one more click by habit does
+  not save the video twice.
+- The place where the button was clicked stays its own for 2 s, also when a message has become a short word
+  again and the button no longer reaches there. The second click by habit never pauses the video or follows a link.
 - A failure older than a minute is no news. The button offers the download again.
 - When the extension is updated, switched off or removed, its button leaves every open page at once. A click
   in that moment is handed over to the new one; when none comes within 3 s, the button says so.
@@ -111,8 +116,8 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
   click on the page and when the pointer gets to it: a menu may have opened there. Then it does not move under the pointer.
 - A click within 250 ms after it came up under a pointer that did not move goes to the page. (Two quick taps are a
   "like" on many sites.)
-- The browser's own ⋮ menu on a small player opens over that corner, and no script hears of it: after a click
-  there the button stays away until the pointer has left the video.
+- The browser's own ⋮ menu on a small player opens over that corner, and no script hears of it. But the browser
+  says when something is painted over the button: then it stays away until the pointer has left the video.
 - One button on the whole page, frames included.
 
 ## Motion
@@ -150,4 +155,7 @@ With reduced motion nothing moves or scales; the ring breathes instead of turnin
 - `pointer-events: none`. Clicks are taken by their position, before the page gets them. So hover
   previews go on under the button, the player keeps its focus, and full screen works. The price: the cursor
   over the button is the page's.
-- No fonts, no images, no framework: 32 KB in every frame, and nothing runs until the pointer moves.
+- No fonts, no images, no framework.
+- In every frame of every page there is only a door (`src/button/door.js`, 2 KB): it has the first place on the window,
+  so that a click on the button can be kept from the page, and looks out for a video. All the rest comes in with the
+  first one that loads.
