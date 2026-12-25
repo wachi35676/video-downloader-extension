@@ -38,13 +38,14 @@ function originality(f) {
  * null when nothing fits. `maxLines` comes from the popup's quality menu.
  */
 export function chooseFormats(all, { maxLines, audioOnly = false } = {}, seconds = 0) {
-  // Not usable as one file: protected ones, ones only served in pieces (OTF),
-  // and now and then an encode that broke off early.
+  // Not usable as one file: protected ones, ones only served in pieces (OTF,
+  // live), and now and then an encode that broke off early.
   const usable = all.filter(
     (f) =>
       (f.url || f.signature_cipher || f.cipher) &&
       !f.drm_families?.length &&
       !f.is_type_otf &&
+      !f.target_duration_sec &&
       !(seconds && f.approx_duration_ms && f.approx_duration_ms / 1000 < seconds / 2)
   );
   const audio = usable

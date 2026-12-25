@@ -17,6 +17,9 @@
 //   slot.
 
 import { next, report } from "./save.js"; // clicks on a video's own button
+// #if youtube
+import { fileName, readRequest, remember, tokenFor } from "./youtube-token.js";
+// #endif
 
 const CONCURRENCY = 2;
 const STREAM_RULE_ID = 1;
@@ -218,13 +221,6 @@ async function startStream(state, job, ruleInPlace) {
   }
   await ensureOffscreen();
   state.active[job.url] = { job, downloadIds: [] };
-  let poBodies;
-  // #if youtube
-  if (job.kind === "youtube") {
-    const { ytBodies = {} } = await chrome.storage.session.get("ytBodies");
-    poBodies = (ytBodies[job.sourceTabId] ?? []).filter((b) => b.page === job.pageUrl).map((b) => b.body);
-  }
-  // #endif
   chrome.runtime.sendMessage({
     target: "offscreen",
     type: job.kind,
@@ -235,7 +231,10 @@ async function startStream(state, job, ruleInPlace) {
     plain: job.plain,
     candidates: job.candidates,
     duration: job.duration,
-    poBodies,
+    // #if youtube
+    tabId: job.sourceTabId,
+    frameId: job.save?.frameId,
+    // #endif
   });
 }
 
@@ -505,55 +504,67 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   withStreams((streams) => delete streams[tabId]);
   withMedia((media) => delete media[tabId]);
   // #if youtube
-  withYouTubeBodies((bodies) => delete bodies[tabId]);
+  withTokens((tokens) => delete tokens[tabId]);
   // #endif
 });
 
 // #if youtube
-// --- YouTube PO tokens ---------------------------------------------------
-// YouTube's own player mints a PO token for the video it plays and sends it
-// inside its SABR requests (POST googlevideo.com/videoplayback). Keep the
-// latest few request bodies per tab; the offscreen document decodes them and
-// reuses that token for the download. Nothing is forged.
+// --- YouTube ---------------------------------------------------------------
+// Two things only a page of YouTube's has: the token its player got for the
+// video (youtube-token.js), kept as the player's requests go by; and what a
+// save needs to ask for the same video, read from the page on a click.
 
-let ytLock = Promise.resolve();
-function withYouTubeBodies(fn) {
-  const run = ytLock.then(async () => {
-    const { ytBodies = {} } = await chrome.storage.session.get("ytBodies");
-    fn(ytBodies);
-    await chrome.storage.session.set({ ytBodies });
-  });
-  ytLock = run.catch(() => {});
-  return run;
-}
-
-function toBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
+const withTokens = (fn) => withSession("ytTokens", fn);
 
 chrome.webRequest.onBeforeRequest.addListener(
   (d) => {
-    const raw = d.requestBody?.raw?.[0]?.bytes;
-    if (d.tabId < 0 || d.method !== "POST" || !raw || raw.byteLength > 65536) return;
-    const body = toBase64(raw);
-    // Kept per page URL (YouTube navigates in place; /@channel/live has no
-    // video ID in it).
-    chrome.tabs.get(d.tabId).then((tab) => {
-      const page = tab.url ?? "";
-      if (!/^https:\/\/(www|m)\.youtube\.com\//.test(page)) return;
-      withYouTubeBodies((bodies) => {
-        const list = (bodies[d.tabId] ?? []).filter((b) => b.page === page);
-        list.push({ page, body });
-        bodies[d.tabId] = list.slice(-4);
-      });
-    }, () => {});
+    if (d.tabId < 0) return;
+    const body = d.requestBody?.raw?.[0]?.bytes;
+    const request = readRequest(d.url, body && new Uint8Array(body));
+    if (request) withTokens((tokens) => (tokens[d.tabId] = remember(tokens[d.tabId] ?? [], request)));
   },
   { urls: ["https://*.googlevideo.com/videoplayback*"] },
   ["requestBody"]
 );
+
+// Runs in the page. `files` name the video as the player's requests do.
+function readYouTubePage(id) {
+  const config = (name) => globalThis.ytcfg?.get?.(name) ?? globalThis.ytcfg?.data_?.[name];
+  const client = config("INNERTUBE_CONTEXT")?.client;
+  if (!client) return null;
+  let formats = [];
+  for (const player of document.querySelectorAll(".html5-video-player")) {
+    try {
+      const reply = player.getPlayerResponse?.();
+      if (reply?.videoDetails?.videoId === id) formats = reply.streamingData?.adaptiveFormats ?? [];
+    } catch {}
+  }
+  const script = config("PLAYER_JS_URL") ?? document.querySelector('script[src*="/s/player/"]')?.src;
+  return {
+    client: { visitorData: client.visitorData, gl: client.gl },
+    playerId: script?.match(/\/player\/([\w-]+)\//)?.[1] ?? null,
+    signatureTimestamp: config("STS") ?? null,
+    signedIn: !!config("LOGGED_IN"),
+    formats: formats.map((f) => [f.itag, f.lastModified]),
+  };
+}
+
+async function youtubePage({ tabId, frameId, id }) {
+  const target = frameId == null ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
+  const frames = await chrome.scripting.executeScript({ target, world: "MAIN", func: readYouTubePage, args: [id] });
+  const pages = frames.map((f) => f.result).filter(Boolean);
+  const page = pages.find((p) => p.formats.length) ?? pages[0];
+  return page ? { ...page, files: page.formats.map((f) => fileName(...f)) } : null;
+}
+
+// Questions from the offscreen document (which has no tab; pages do).
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  if (sender.tab) return;
+  if (m.type === "youtube-token") chrome.storage.session.get("ytTokens").then(({ ytTokens = {} }) => sendResponse(tokenFor(ytTokens[m.tabId], m.files)));
+  else if (m.type === "youtube-page") youtubePage(m).then(sendResponse, () => sendResponse(null));
+  else return;
+  return true;
+});
 // #endif
 
 // --- Entry points --------------------------------------------------------

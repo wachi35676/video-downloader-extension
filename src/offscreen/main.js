@@ -23,7 +23,7 @@ import {
 import { dashSource, isMpd } from "./dash.js";
 import { UserError, errorPayload } from "./errors.js";
 // #if youtube
-import { downloadYouTube, openYouTube } from "./youtube.js";
+import { saveYouTube } from "./youtube.js";
 import { youtubeLiveSource } from "./youtube-live.js";
 // #endif
 
@@ -261,43 +261,39 @@ async function runMedia(key, candidates, duration, quality) {
 }
 
 // #if youtube
-async function runYouTube(key, pageUrl, poBodies, liveFrom, quality) {
+async function runYouTube(request) {
+  const { key, liveFrom, quality } = request;
   const abort = new AbortController();
   const fileNames = [];
-  jobs.set(key, { stop: () => abort.abort(), fileNames });
+  jobs.set(key, { stop: () => abort.abort(new UserError("errAborted")), fileNames });
+  let progress = 0;
+  let bytes = 0;
+  let told = -1;
+  const startedAt = Date.now();
+  // Short videos take a second or two: often enough to be seen moving.
+  const reporter = setInterval(() => {
+    if (bytes === told) return;
+    told = bytes;
+    send({ type: "stream-progress", key, live: false, progress, seconds: (Date.now() - startedAt) / 1000, bytes });
+  }, 150);
   try {
-    const video = await openYouTube(pageUrl, poBodies);
-    if (abort.signal.aborted) throw new UserError("errAborted");
+    const { live, file } = await saveYouTube(request, {
+      quality,
+      newFile: async () => {
+        const name = `${crypto.randomUUID()}.part`;
+        fileNames.push(name);
+        return (await opfs).getFileHandle(name, { create: true });
+      },
+      onProgress: (done, total) => ((bytes = done), (progress = done / total)),
+      signal: abort.signal,
+    });
     // Live: the DASH segments give the best quality and can reach back to the
     // start of DVR streams; the HLS manifest is the fallback.
-    if (video.liveDash) {
-      const from = liveFrom === "start" && video.dvr ? "start" : "now";
-      return run(key, null, { liveFrom: "start", quality, openSource: () => youtubeLiveSource(video.liveDash, { from, quality }) });
+    if (live?.dash) {
+      const from = liveFrom === "start" && live.dvr ? "start" : "now";
+      return run(key, null, { liveFrom: "start", quality, openSource: () => youtubeLiveSource(live.dash, { from, quality }) });
     }
-    if (video.liveManifest) return run(key, video.liveManifest, { quality });
-    let progress = 0;
-    let bytes = 0;
-    const startedAt = Date.now();
-    const reporter = setInterval(() => {
-      send({ type: "stream-progress", key, live: false, progress, seconds: (Date.now() - startedAt) / 1000, bytes });
-    }, 1000);
-    let result;
-    try {
-      result = await downloadYouTube(video, {
-        quality,
-        dir: await opfs,
-        newFile: () => {
-          const name = `${crypto.randomUUID()}.part`;
-          fileNames.push(name);
-          return name;
-        },
-        onProgress: (done, total) => ((bytes = done), (progress = done / total)),
-        signal: abort.signal,
-      });
-    } finally {
-      clearInterval(reporter);
-    }
-    const file = await result.handle.getFile();
+    if (live) return run(key, live.manifest, { quality });
     if (!file.size) throw new UserError("errNoData");
     const audioOnly = !!quality?.audioOnly;
     const blobUrl = URL.createObjectURL(new Blob([file], { type: audioOnly ? AUDIO_BLOB_TYPE : "video/mp4" }));
@@ -307,6 +303,8 @@ async function runYouTube(key, pageUrl, poBodies, liveFrom, quality) {
     console.error(e);
     await cleanup(key);
     send({ type: "stream-failed", key, error: errorPayload(new UserError("yt_errYouTube", e instanceof UserError ? e : String(e?.message ?? e))) });
+  } finally {
+    clearInterval(reporter);
   }
 }
 // #endif
@@ -324,7 +322,7 @@ chrome.runtime.onMessage.addListener((message) => {
   if (message.target !== "offscreen") return;
   if (message.type === "stream") run(message.key, message.url, { liveFrom: message.liveFrom, quality: message.quality, plain: message.plain });
   // #if youtube
-  if (message.type === "youtube") runYouTube(message.key, message.url, message.poBodies, message.liveFrom, message.quality);
+  if (message.type === "youtube") runYouTube(message);
   // #endif
   if (message.type === "media") runMedia(message.key, message.candidates, message.duration, message.quality);
   if (message.type === "stop") jobs.get(message.key)?.stop();

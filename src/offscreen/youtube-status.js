@@ -4,8 +4,11 @@
 
 import { UserError } from "./errors.js";
 
-/** YouTube wants a person to prove they are one. Nothing else may be tried after this. */
-export class BotCheck extends UserError {
+/** YouTube's own answer: there is no other way to this video, so none is tried. */
+export class Unplayable extends UserError {}
+
+/** YouTube wants a person to prove they are one. That is for the person, and nothing else may be tried after it. */
+export class BotCheck extends Unplayable {
   constructor() {
     super("yt_errBotCheck");
   }
@@ -13,24 +16,23 @@ export class BotCheck extends UserError {
 
 /** `status`: youtubei.js's playability_status. null when the video can be played. */
 export function problemOf(status) {
-  const reason = status?.reason ?? "";
-  switch (status?.status) {
-    case "OK":
-      return null;
-    case "LOGIN_REQUIRED":
-    case "AGE_VERIFICATION_REQUIRED":
-    case "AGE_CHECK_REQUIRED":
-      if (/\bbot\b/i.test(reason)) return new BotCheck();
-      if (/private/i.test(reason)) return new UserError("yt_errPrivate");
-      if (/\bage\b|inappropriate/i.test(reason) || status.status !== "LOGIN_REQUIRED") return new UserError("yt_errAge");
-      return new UserError("yt_errSignIn");
-    case "LIVE_STREAM_OFFLINE":
-      return new UserError("yt_errNotStarted");
-  }
-  if (/unusual traffic/i.test(reason)) return new BotCheck();
-  if (/members|join this channel/i.test(reason)) return new UserError("yt_errMembers");
-  if (/payment|purchase|\bbuy\b|\brent/i.test(reason)) return new UserError("yt_errPaid");
-  if (/country|region|location/i.test(reason)) return new UserError("yt_errCountry");
-  if (/private/i.test(reason)) return new UserError("yt_errPrivate");
-  return new UserError("yt_errUnplayable", reason || status?.status || "?");
+  if (status?.status === "OK") return null;
+  const screen = status?.error_screen;
+  // "Video unavailable" is often all the reason says; the screen has the rest.
+  const said = [status?.reason, screen?.subreason, screen?.offer_description].map((s) => s?.toString() ?? "").filter(Boolean);
+  const text = said.join(" ");
+  const login = /^(LOGIN_REQUIRED|AGE_VERIFICATION_REQUIRED|AGE_CHECK_REQUIRED)$/.test(status?.status);
+
+  if (/\bbot\b|unusual traffic/i.test(text) || screen?.type === "PlayerCaptchaView") return new BotCheck();
+  if (status?.status === "LIVE_STREAM_OFFLINE") return new Unplayable("yt_errNotStarted");
+  if (/private/i.test(text)) return new Unplayable("yt_errPrivate");
+  if (login && (/\bage\b|inappropriate/i.test(text) || status.status !== "LOGIN_REQUIRED")) return new Unplayable("yt_errAge");
+  if (/premium|payment|purchase|\bbuy\b|\brent/i.test(text)) return new Unplayable("yt_errPaid");
+  if (/\bmembers\b|join this channel/i.test(text)) return new Unplayable("yt_errMembers");
+  if (/\b(country|region|location)\b/i.test(text)) return new Unplayable("yt_errCountry");
+  if (login) return new Unplayable("yt_errSignIn");
+  return new Unplayable("yt_errUnplayable", said.join(": ") || status?.status || "?");
 }
+
+/** A person who is signed in may be allowed to see these. */
+export const needsSignIn = (problem) => ["yt_errPrivate", "yt_errAge", "yt_errMembers", "yt_errPaid", "yt_errSignIn"].includes(problem?.key);
