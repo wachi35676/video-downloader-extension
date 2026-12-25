@@ -14,7 +14,7 @@ function tidy(text) {
   return (
     text
       .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity])
-      .replace(/https?:\/\/\S+/g, " ")
+      .replace(/https?:\/\/[\x21-\x7e]+/g, " ") // up to the first letter that is not in addresses: Japanese goes on without a space
       .replace(/\s+/g, " ")
       .replace(/\u200D[\u2640\u2642]\uFE0F?/gu, "") // a joined emoji without its joiner: keep the person, drop the sign
       .replace(REFUSED, "")
@@ -26,6 +26,7 @@ function tidy(text) {
       .replace(/[?*<>]/g, "")
       .replace(/\s+/g, " ")
       .replace(/^[\s.~-]+|[\s.,;~-]+$/g, "")
+      .replace(/^(con|prn|aux|nul|com\d|lpt\d)\s*\./i, "$1 ") // "Con.Artist" would be the console, for Windows
   );
 }
 

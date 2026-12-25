@@ -18,7 +18,7 @@ const REPLIES = [
   /^https:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\/(?:i\/api\/)?(?:graphql|1\.1\/dm|2\/(?:guide|notifications|search))\b/,
   /^https:\/\/cdn\.syndication\.twimg\.com\/tweet-result\b/,
 ];
-const ROOM = 8_000_000; // characters
+const ROOM = 4_000_000; // characters
 
 const library = createLibrary();
 const unread = [];
@@ -30,7 +30,9 @@ function read(room = 0) {
   while (size > room) {
     const reply = unread.shift();
     size -= reply.length;
-    library.add(reply);
+    try {
+      library.add(reply);
+    } catch {} // what it had until then stays
   }
 }
 

@@ -1,15 +1,15 @@
-// Which video is in this element, and how can it be saved?
+// How can the video in this element be saved?
 
-import { keyOf, optionsFrom, pictureOf } from "./addresses.js";
-import { belongsTo, playerOf, postAround, shownIn } from "./player.js";
+import { keyOf, optionsFrom } from "./addresses.js";
+import { identify, postAround } from "./player.js";
 import { fromStore, storeAround } from "./store.js";
 import { titleFrom } from "./title.js";
 
 /** The Source (docs/on-video-button.md) of a <video>, or null when it is not certain. */
 export function sourceFor(video, library) {
-  const player = [playerOf(video)].find((p) => p && belongsTo(p, video));
-  const key = player?.key ?? shownIn(video) ?? library.videoWithPicture(pictureOf(video.poster))?.key;
-  if (!key) return null;
+  const found = identify(video, library);
+  if (!found) return null;
+  const { key, player } = found;
 
   if (!library.video(key) || (player?.post && !library.post(player.post))) {
     const store = storeAround(video);
@@ -18,14 +18,12 @@ export function sourceFor(video, library) {
   const known = library.video(key);
 
   // An address that names another video is never offered, whoever gave it.
-  const addresses = [...(known?.addresses ?? []), ...(player?.addresses ?? [])].filter(({ url }) => [null, key].includes(keyOf(url)));
+  const addresses = [...(player?.addresses ?? []), ...(known?.addresses ?? [])].filter(({ url }) => [null, key].includes(keyOf(url)));
   const options = optionsFrom(addresses);
   if (!options.length) return null;
 
-  // The video may be in several posts: the one on screen gives the name.
-  const posts = known?.posts ?? new Set();
-  const around = postAround(video);
-  const post = [player?.post, posts.has(around) ? around : null, ...posts].map(library.post).find(Boolean);
+  // The name comes from the post on screen, not from another one with the same video.
+  const post = library.post(player?.post) ?? (player?.name ? player : postOf(video, known?.posts, library));
   return {
     id: `x:${known?.id ?? key}`,
     title: titleFrom({ name: post?.name ?? player?.name, text: post?.text ?? player?.text, id: post?.id ?? player?.post ?? known?.id ?? key }),
@@ -33,4 +31,10 @@ export function sourceFor(video, library) {
     options,
     ...((key.startsWith("gif/") || player?.gif) && { silent: true }),
   };
+}
+
+/** The post the video was in; if it was in several, the one around the element. */
+function postOf(video, posts = new Set(), library) {
+  const around = postAround(video);
+  return [posts.has(around) ? around : null, ...posts].map(library.post).find(Boolean);
 }

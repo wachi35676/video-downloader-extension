@@ -20,14 +20,19 @@ export function storeAround(element) {
 }
 
 /** A record with those it points at put back in their places, as in the reply it came from. */
-function whole(store, value, depth = DEPTH) {
-  if (!value || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((v) => whole(store, v, depth));
+function whole(store, record, depth = DEPTH) {
   const at = (id) => (depth > 0 ? whole(store, store.get(id), depth - 1) : null);
-  if (value.__ref) return at(value.__ref);
-  if (value.__refs) return value.__refs.map(at);
-  // A field that was asked for with arguments has them in its name: "text(short:true)".
-  return Object.fromEntries(Object.entries(value).map(([name, v]) => [name.split("(")[0], whole(store, v, depth)]));
+  const out = {};
+  for (const [name, value] of Object.entries(record ?? {})) {
+    // Relay's own notes. Some hold the query of the whole page, which written out is a million objects.
+    if (name.startsWith("__")) continue;
+    // A field that was asked for with arguments has them in its name: "text(short:true)".
+    const field = name.split("(")[0];
+    if (value?.__ref) out[field] = at(value.__ref);
+    else if (value?.__refs) out[field] = value.__refs.map(at);
+    else if (typeof value !== "object" || Array.isArray(value)) out[field] = value;
+  }
+  return out;
 }
 
 /** What the store has about one video and one post, for library.add(). */

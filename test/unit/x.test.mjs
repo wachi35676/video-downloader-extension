@@ -162,6 +162,29 @@ test("a still picture of the author's own: the player with that same picture, or
   assert.equal(sourceFor(element({ poster: shown }), createLibrary()), null);
 });
 
+test("an ad before the video plays in the same element: the post's video is saved", () => {
+  const entity = entities("timeline").find((e) => e.media_url_https.includes("/media/"));
+  const ad = "https://video.twimg.com/amplify_video/5005/vid/avc1/1280x720/ad.mp4?tag=14";
+  const adData = { preroll_id: "1", media_info: { duration_millis: 15000, variants: [{ bit_rate: 1, url: ad }] } };
+  const props = player(entity, "2136114677750903189");
+  for (const library of [libraryOf(fixture("timeline"), adData), libraryOf(adData), createLibrary()]) {
+    assert.equal(sourceFor(element({ poster: poster(entity), src: ad, player: props }), library).id, `x:${entity.id_str}`);
+    assert.equal(sourceFor(element({ src: ad, player: props, links: ["/SportsCenter/status/2136114677750903189"] }), library).id, `x:${entity.id_str}`);
+    assert.equal(sourceFor(element({ src: ad, player: props }), library), null); // nothing says whose element this is
+  }
+});
+
+test("a video in two posts is named after the one on screen", () => {
+  const variants = [{ bitrate: 1, url: "https://video.twimg.com/amplify_video/1101/vid/avc1/640x360/a.mp4" }];
+  const entity = { id_str: "1101", media_url_https: "https://pbs.twimg.com/amplify_video_thumb/1101/img/a.jpg", video_info: { variants: [...variants, { url: "https://video.twimg.com/amplify_video/1101/pl/a.m3u8" }] } };
+  const post = (id, name, full_text) => ({ rest_id: id, core: { user_results: { result: { core: { name } } } }, details: { full_text }, media_entities2: [entity] });
+  const [maker, other] = [post("2101", "Maker", "I made this"), post("2102", "Reuploader", "look what I found")];
+  const props = { ...player(entity, "2101"), content: { contentId: "1101", tweetId: "2101", displayMetadata: { artist: "Maker", title: "I made this" } } };
+  assert.equal(sourceFor(element({ poster: entity.media_url_https, player: props }), libraryOf(other)).title, "Maker - I made this");
+  assert.equal(sourceFor(element({ poster: entity.media_url_https, player: props }), libraryOf(other, maker)).title, "Maker - I made this");
+  assert.equal(sourceFor(element({ poster: entity.media_url_https, links: ["/maker/status/2101"] }), libraryOf(other, maker)).title, "Maker - I made this");
+});
+
 test("two videos with the same still picture are not told apart by it", () => {
   const picture = "https://pbs.twimg.com/media/Same.jpg";
   const video = (id) => ({ id_str: id, media_url_https: picture, video_info: { variants: [{ bitrate: 1, url: `https://video.twimg.com/amplify_video/${id}/vid/avc1/1x1/a.mp4` }] } });
@@ -248,6 +271,14 @@ function storeOf(json) {
     return { __ref: id };
   };
   put(JSON.parse(json));
+  // Relay also keeps what it computed for a post as records, with the whole
+  // query of the page inside: written out that would be a million objects.
+  const huge = new Proxy({}, { ownKeys: () => assert.fail("nobody may walk through this") });
+  for (const record of [...records.values()].filter((r) => r.rest_id)) {
+    records.set(`${record.__id}:permalink`, { __id: `${record.__id}:permalink`, __typename: "__RELAY_RESOLVER__", __resolverSnapshot: huge, __resolverValue: "https://x.com/a/status/1" });
+    record.permalink = { __ref: `${record.__id}:permalink` };
+    record.odd = huge;
+  }
   records.set("client:deleted", null);
   return { getRecordIDs: () => [...records.keys()], get: (id) => records.get(id) };
 }
@@ -266,6 +297,14 @@ test("the extension came later than a card", () => {
   const source = sourceFor(element({ poster: props.poster, player: props, store: storeOf(fixture("card")) }), createLibrary());
   assert.equal(source.options[0].url, "https://video.twimg.com/amplify_video/1349774757969989634/vid/1280x720/AV7bMKd5YgI9is_d.mp4?tag=14");
   assert.match(source.title, /^Brooklyn Nets - WATCH/);
+});
+
+test("the extension came later than a broadcast: only its name is in the store", () => {
+  const src = "https://prod-fastly-p.video.pscp.tv/Transcoding/v1/hls/2YRr/master_dynamic_1.m3u8?type=replay";
+  const props = { content: { contentId: "28_2130031312853422081", contentType: "broadcast", tweetId: "2135872561263280290" }, poster: "https://pbs.twimg.com/media/HY9kMdcWMAAhmbs.jpg", src };
+  const source = sourceFor(element({ poster: props.poster, player: props, store: storeOf(fixture("timeline")) }), createLibrary());
+  assert.deepEqual(source.options, [{ kind: "stream", url: src }]);
+  assert.match(source.title, /^SpaceX - Watch Falcon 9/);
 });
 
 test("nothing certain, no answer", () => {
@@ -292,6 +331,10 @@ test("file names Edge accepts", () => {
   assert.equal(title("ends in a tilde ~"), "Zoë - ends in a tilde");
   assert.equal(title("hi", "~.Name"), "Name - hi");
   assert.equal(title("https://t.co/abc"), "Zoë - 2026-12-25");
+  assert.equal(title("これ→https://t.co/AbC最高の試合"), "Zoë - これ→ 最高の試合");
+  assert.equal(title("hello", "Con.Artist"), "Con Artist - hello"); // CON, AUX, COM1… are devices for Windows, whatever comes after a dot
+  assert.equal(title("hello", "com1.io"), "com1 io - hello");
+  assert.equal(title("hello", "Console.log"), "Console.log - hello");
   assert.equal(title("", ""), "X - 2026-12-25");
   assert.equal(titleFrom({ name: "Jack", text: "", id: "20" }), "Jack - 20");
   assert.equal(titleFrom({}), "X");
@@ -314,6 +357,15 @@ test("a post's number says its day", () => {
 
 test("data of any kind does no harm", () => {
   const library = createLibrary();
-  for (const odd of [null, 1, "", "{", "not json", [], [null, [undefined]], { variants: [null, {}, { url: 5 }] }, { video_info: null }, { rest_id: 7, details: { full_text: 3 } }]) library.add(odd);
+  for (const odd of [null, 1, "", "{", "not json", [], [null, [undefined]], { variants: [null, {}, { url: 5 }] }, { video_info: null }, { rest_id: 7, details: { full_text: 3 } }, { rest_id: "7", details: { full_text: "a", display_text_range: 5 } }]) library.add(odd);
   assert.equal(library.video("1"), null);
+});
+
+test("it does not grow for ever", () => {
+  const library = createLibrary();
+  const id = (i) => String(1000 + i);
+  for (let i = 0; i < 6000; i++) library.add([{ rest_id: id(i), user: { name: "A" }, text: "b" }, { variants: [{ url: `https://video.twimg.com/amplify_video/${id(i)}/vid/avc1/1x1/a.mp4` }] }]);
+  assert.equal(library.post(id(999)), null);
+  assert.equal(library.video(id(999)), null);
+  assert.ok(library.post(id(1000)) && library.video(id(1000)) && library.post(id(5999)) && library.video(id(5999)));
 });

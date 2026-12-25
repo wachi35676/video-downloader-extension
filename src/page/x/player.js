@@ -1,13 +1,15 @@
-// What X's own player was told: which video, for which post. It draws every
-// video with one component, in feeds, posts and quotes, the full-size viewer,
-// cards and broadcasts alike, and that component's props name both.
+// Which video is in this element? The element's still picture says it: its
+// address has the video's number in it, unless the author chose the picture.
+// X's own player says it too: it draws every video with one component, in feeds,
+// posts and quotes, the full-size viewer, cards and broadcasts alike, and that
+// component's props name the video and the post.
 
 import { fromReact } from "../react.js";
 import { keyOf, pictureOf } from "./addresses.js";
 
 const text = (value) => (typeof value === "string" && value ? value : undefined);
 
-/** The player around this element, or null. It may still be another video's: see belongsTo(). */
+/** What the player around this element was told, or null. */
 export function playerOf(video) {
   return fromReact(video, ({ content, poster, progressiveSrc, src }) => {
     if (!content || typeof content !== "object" || !(text(content.contentId) ?? text(content.mediaAssetUrl))) return null;
@@ -34,17 +36,27 @@ export function postAround(video) {
   return numbers.size === 1 ? [...numbers][0] : null;
 }
 
-/**
- * Is this really the player of this element? React's data alone is not enough:
- * what the element itself shows has to say the same.
- */
-export function belongsTo(player, video) {
-  const shown = shownIn(video);
+const playing = (video) => keyOf(video.currentSrc || video.src);
+
+// React's data alone is not enough: what the element itself shows has to say
+// the same.
+function agree(player, video) {
+  const shown = keyOf(video.poster);
   if (shown) return player.key === shown || keyOf(player.poster) === shown;
-  // A still picture chosen by the author, or a broadcast's: it has no video number, but is the same picture.
   if (video.poster) return !!player.poster && (player.poster === video.poster || (pictureOf(player.poster) ?? 0) === pictureOf(video.poster));
-  return !!player.post && player.post === postAround(video);
+  return player.key === playing(video) || (!!player.post && player.post === postAround(video));
 }
 
-/** The video the element names by itself, with its still picture or its own file. */
-export const shownIn = (video) => keyOf(video.poster) ?? keyOf(video.currentSrc || video.src);
+/**
+ * The video in this element, `{ key, player }`, or null when it is not certain.
+ * The file being played proves little: an ad before the video plays in the same
+ * element. It counts when there is no still picture and no player.
+ */
+export function identify(video, library) {
+  const player = playerOf(video);
+  if (player && agree(player, video)) return { key: player.key, player };
+  let key = keyOf(video.poster);
+  if (!key && video.poster) key = library.videoWithPicture(pictureOf(video.poster))?.key;
+  if (!key && !video.poster && !player) key = playing(video);
+  return key ? { key, player: null } : null;
+}

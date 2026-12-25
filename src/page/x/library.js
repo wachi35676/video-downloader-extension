@@ -8,7 +8,7 @@
 
 import { keyOf, pictureOf } from "./addresses.js";
 
-const MOST = 5000; // videos remembered; a post more than that ago is off the page
+const MOST = 5000; // videos and posts remembered; one more than that ago is off the page
 
 const text = (value) => (typeof value === "string" ? value : null);
 const isRepost = (part) => !!(part?.retweeted_status_results ?? part?.retweeted_status_result ?? part?.retweeted_status);
@@ -22,7 +22,7 @@ function postIn(o) {
   if (isRepost(o) || isRepost(o.legacy)) return null;
   const user = o.core?.user_results?.result ?? o.user;
   // The range leaves out the names a reply starts with and the link to its own video.
-  const [from, to] = said.display_text_range ?? [];
+  const [from, to] = Array.isArray(said.display_text_range) ? said.display_text_range : [];
   return {
     id,
     name: text(user?.core?.name) ?? text(user?.legacy?.name) ?? text(user?.name),
@@ -53,6 +53,7 @@ export function createLibrary() {
   function addPost(post) {
     const known = posts.get(post.id);
     if (!known?.name) posts.set(post.id, { ...known, ...post });
+    if (posts.size > MOST) posts.delete(posts.keys().next().value);
   }
   function addVideo(video, post) {
     const known = videos.get(video.key);
@@ -63,7 +64,6 @@ export function createLibrary() {
     videos.delete(video.key); // to the end: the newest are kept
     videos.set(video.key, merged);
     if (videos.size > MOST) videos.delete(videos.keys().next().value);
-    if (posts.size > MOST) posts.delete(posts.keys().next().value);
   }
 
   return {
