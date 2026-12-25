@@ -7,6 +7,7 @@
 // in a closed shadow root, so page styles cannot reach it.
 
 import { ANSWER, ASK } from "../shared/channel.js";
+import { lookAt } from "../page/capture/look.js";
 import { inspect } from "./inspect.js";
 
 const MIN_WIDTH = 140;
@@ -168,9 +169,10 @@ async function save(video) {
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("");
   saves.set(id, { video, state: "preparing", progress: 0 });
   draw();
+  const look = lookAt(video); // at the moment of the click: a feed may move on
   try {
     const { source, error } = await askSite(video);
-    await chrome.runtime.sendMessage({ type: "save", id, video: inspect(video), source, siteError: error });
+    await chrome.runtime.sendMessage({ type: "save", id, video: inspect(video), source, siteError: error, look });
   } catch (e) {
     update(id, { state: "failed", text: String(e?.message ?? e) });
   }

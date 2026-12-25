@@ -20,6 +20,7 @@ import {
   StreamTarget,
   UrlSource,
 } from "mediabunny";
+import { capture } from "./capture.js";
 import { dashSource, isMpd } from "./dash.js";
 import { UserError, errorPayload } from "./errors.js";
 // #if youtube
@@ -311,6 +312,37 @@ async function runYouTube(key, pageUrl, poBodies, liveFrom, quality) {
 }
 // #endif
 
+// The last resort (capture.js): a hidden copy of the page plays the video through.
+async function runCapture(key, { look, page }) {
+  const abort = new AbortController();
+  const fileNames = [];
+  jobs.set(key, { stop: () => abort.abort(new UserError("errAborted")), fileNames });
+  try {
+    const file = await capture(
+      { look, page },
+      {
+        signal: abort.signal,
+        onProgress: ({ progress }) => send({ type: "stream-progress", key, live: false, recording: true, progress }),
+        newFile: async (kind) => {
+          const name = `${crypto.randomUUID()}.${kind}`;
+          fileNames.push(name);
+          return (await opfs).getFileHandle(name, { create: true });
+        },
+        // #if dev
+        log: (...parts) => devLog("capture", ...parts),
+        // #endif
+      }
+    );
+    const blobUrl = URL.createObjectURL(new Blob([file], { type: "video/mp4" }));
+    jobs.get(key).url = blobUrl;
+    send({ type: "stream-done", key, files: [{ url: blobUrl, suffix: "", ext: ".mp4" }] });
+  } catch (e) {
+    console.error(e);
+    await cleanup(key);
+    send({ type: "stream-failed", key, error: errorPayload(userError(e)) });
+  }
+}
+
 async function cleanup(key) {
   const job = jobs.get(key);
   if (!job) return;
@@ -326,6 +358,7 @@ chrome.runtime.onMessage.addListener((message) => {
   // #if youtube
   if (message.type === "youtube") runYouTube(message.key, message.url, message.poBodies, message.liveFrom, message.quality);
   // #endif
+  if (message.type === "capture") runCapture(message.key, message);
   if (message.type === "media") runMedia(message.key, message.candidates, message.duration, message.quality);
   if (message.type === "stop") jobs.get(message.key)?.stop();
   if (message.type === "revoke") cleanup(message.key);

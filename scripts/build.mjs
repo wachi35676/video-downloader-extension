@@ -59,6 +59,7 @@ function bundleOptions(outdir, { youtube, dev }) {
     entryPoints: {
       offscreen: "src/offscreen/main.js",
       button: "src/button/main.js",
+      capture: "src/page/capture.js",
       ...Object.fromEntries(siteScripts(youtube).map((name) => [`sites/${name}`, `src/page/sites/${name}.js`])),
       ...(youtube && { sandbox: "src/sandbox/main.js" }),
     },

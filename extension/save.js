@@ -47,9 +47,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-async function start({ id, video, source, siteError }, sender) {
+async function start({ id, video, source, siteError, look }, sender) {
   if (siteError) console.warn(siteError);
   const options = [...(source?.options ?? []).filter(valid), ...(await seen(video, sender.tab.id, sender.frameId))];
+  // When no address leads to the whole video: play it through in a hidden copy of the page.
+  if (look) options.push({ kind: "capture", url: isWeb(look.url) ? look.url : sender.tab.url, look });
+  // #if dev
+  if (globalThis.captureOnly && look) options.splice(0, options.length - 1); // tests of the last resort (test/e2e/capture.mjs)
+  // #endif
   const title = source?.title || video.title || video.pageTitle || "video";
   const save = { id, tabId: sender.tab.id, frameId: sender.frameId, title, documentUrl: video.frameUrl, pageUrl: sender.tab.url, options };
   if (!(await next({ save }))) throw new Error("nothing to download");
@@ -64,6 +69,7 @@ export async function next({ save }) {
     url: option.url,
     candidates: option.candidates,
     duration: option.duration,
+    look: option.look,
     documentUrl: option.referrer ?? save.documentUrl,
     pageUrl: save.pageUrl,
     title: save.title,
