@@ -30,6 +30,18 @@ export function opus() {
   return names.map(bytes);
 }
 
+/** The best picture and the better sound together as MPEG-TS, in segments of 2 s. Its clock begins at 1.4 s (as ffmpeg has it) and the two frames that a B-frame waits. */
+export function transport() {
+  const names = Array.from({ length: 6 }, (_, i) => `transport-${i}.ts`);
+  const all = (n) => {
+    const file = path.join(media(), `transport-${n}.mp4`);
+    fs.writeFileSync(file, Buffer.concat([init(n), ...[1, 2, 3, 4, 5, 6].map((i) => segment(n, i))]));
+    return ["-i", file];
+  };
+  if (!fs.existsSync(path.join(DIR, names[5]))) ff(...all(0), ...all(3), "-map", "0", "-map", "1", "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", "-hls_segment_filename", "transport-%d.ts", "transport.m3u8");
+  return names.map(bytes);
+}
+
 export const bytes = (name) => new Uint8Array(fs.readFileSync(path.join(DIR, name)));
 export const segment = (track, n) => bytes(`seg-${track}-${String(n).padStart(2, "0")}.m4s`);
 export const init = (track) => bytes(`init-${track}.mp4`);

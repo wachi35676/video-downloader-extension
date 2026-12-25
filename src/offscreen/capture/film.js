@@ -30,7 +30,7 @@ export class Film {
   /** @param {{ write(bytes: Uint8Array): number, read(at: number, size: number): Promise<Uint8Array> }} store */
   constructor(store) {
     this.store = store;
-    this.buffers = new Map(); // SourceBuffer id -> { cutter, init }
+    this.buffers = new Map(); // SourceBuffer id -> { cutter, init, known }
     this.inits = [];
     this.pieces = []; // { init, at, size, offset, from, to }
     this.qualities = []; // { type, codec, width, height, config, bytes }
@@ -40,7 +40,7 @@ export class Film {
 
   /** The same buffer again: its type changed. */
   buffer(id, mime, source = 0) {
-    this.buffers.set(id, { source, mime, cutter: cutterFor(mime), init: this.buffers.get(id)?.init ?? null });
+    this.buffers.set(id, { source, cutter: cutterFor(mime), init: this.buffers.get(id)?.init ?? null, known: {} });
   }
 
   reset(id) {
@@ -87,16 +87,16 @@ export class Film {
   }
 
   async #piece(id, buffer, bytes, { offset, from, to }) {
-    const init = buffer.init;
-    if (init === null && !/mpeg|aac/i.test(buffer.mime)) return; // nothing can be made of it
+    const init = buffer.cutter.needsInit ? buffer.init : null;
+    if (init === null && buffer.cutter.needsInit) throw new Error("a piece came before its initialisation");
     const piece = { source: buffer.source, buffer: id, init, size: bytes.byteLength, at: this.store.write(bytes), offset };
     const n = this.pieces.push(piece) - 1;
     await this.#read(n, bytes, { metadataOnly: true }, (type, track, packets) => {
       // What exactly the track is can only be read from a piece with a key frame.
-      const known = init === null ? {} : this.inits[init].qualities;
-      const quality = known[type] ?? (packets.some((p) => p.key) ? this.#quality(type, track) : null);
-      if (quality === null) return;
-      known[type] = quality;
+      const known = init === null ? buffer.known : this.inits[init].qualities;
+      if (packets.some((p) => p.key) && (init === null || known[type] === undefined)) known[type] = this.#quality(type, track);
+      const quality = known[type];
+      if (quality === undefined) return;
       // The page can have everything outside a window of time thrown away. The
       // decoder still wants the bit of sound just before the very beginning.
       const inside = (p) => p.at + p.lasts > from - (type === "audio" && !from ? PRIMING : 0) && p.at < to;

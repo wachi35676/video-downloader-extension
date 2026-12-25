@@ -15,15 +15,18 @@ export function concat(parts) {
   return out;
 }
 
-/** The cutter for what a SourceBuffer of this type is given. */
+/** The cutter for what a SourceBuffer of this type is given. `needsInit`: its pieces do not say themselves what they are. */
 export function cutterFor(mime) {
-  if (/webm/i.test(mime)) return new EbmlCutter();
-  if (/mp4|iso/i.test(mime)) return new BoxCutter();
-  return new PlainCutter(); // audio/mpeg, audio/aac: frames, no init
+  const [type] = mime.toLowerCase().split(";"); // not the codecs: "mp4a" comes in any container
+  if (/webm/.test(type)) return new EbmlCutter();
+  if (/mp4/.test(type)) return new BoxCutter();
+  if (/mp2t/.test(type)) return new TransportCutter();
+  return new PlainCutter(); // audio/mpeg, audio/aac: frames
 }
 
 // Bytes that have arrived but do not yet make up a whole box or element.
 class Cutter {
+  needsInit = true;
   #parts = [];
   #size = 0;
   #need = 0; // bytes the next whole thing takes, once known
@@ -172,8 +175,40 @@ class EbmlCutter extends Cutter {
   }
 }
 
+/**
+ * MPEG-TS, which Edge plays as well (Shaka makes use of that). A segment begins
+ * with a table of what is in it. A lump without one belongs to the segment
+ * before: then that comes once more, longer than it was.
+ */
+class TransportCutter {
+  needsInit = false;
+  #segment = null;
+
+  push(bytes) {
+    const begins = this.#begins(bytes);
+    if (!begins && !this.#segment) throw new Error("the beginning of a segment is missing");
+    this.#segment = begins ? bytes : concat([this.#segment, bytes]);
+    return [{ kind: "piece", bytes: this.#segment }];
+  }
+
+  // The table is number 0. Only other tables (below 32) and stuffing (8191) may come before it.
+  #begins(bytes) {
+    for (let at = 0; bytes[at] === 0x47; at += 188) {
+      const number = ((bytes[at + 1] & 31) << 8) | bytes[at + 2];
+      if (number === 0) return true;
+      if (number >= 32 && number !== 8191) break;
+    }
+    return false;
+  }
+
+  reset() {
+    this.#segment = null;
+  }
+}
+
 /** Sound without a container: every lump is a piece. */
 class PlainCutter {
+  needsInit = false;
   push(bytes) {
     return bytes.byteLength ? [{ kind: "piece", bytes }] : [];
   }

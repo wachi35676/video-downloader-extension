@@ -9,7 +9,7 @@ import { concat } from "../../src/offscreen/capture/cut.js";
 import { differences, missing } from "../../src/offscreen/capture/compare.js";
 import { isProtected } from "../../src/offscreen/capture/protected.js";
 import { gaps, join, without } from "../../src/page/capture/ranges.js";
-import { DIR, bytes, init, media, memoryStore, opus, packets, pictures, segment } from "./capture-media.mjs";
+import { DIR, bytes, init, media, memoryStore, opus, packets, pictures, segment, transport } from "./capture-media.mjs";
 
 media();
 const SOURCE = new Set([1]);
@@ -260,6 +260,29 @@ test("WebM: the last frame of every piece is there, too", async () => {
   for (const piece of opus()) await f.append(A, piece);
   const { file } = await save(f, "opus");
   sameFrames(fromZero(packets(file, "audio")), fromZero(packets(path.join(DIR, "opus.webm"), "audio")), "sound");
+});
+
+test("MPEG-TS, whole segments and parts of them", async () => {
+  const segments = transport();
+  for (const parts of [1, 3]) {
+    const f = film();
+    f.buffer(V, 'video/mp2t; codecs="avc1.64001e,mp4a.40.2"', 1);
+    for (const bytes of segments) {
+      const size = Math.ceil(bytes.length / 188 / parts) * 188;
+      for (let at = 0; at < bytes.length; at += size) await f.append(V, bytes.slice(at, at + size), { offset: -1.4 - 2 / 30 });
+    }
+    assert.deepEqual(f.troubles, []);
+    const { file, tracks, seconds } = await save(f, `transport-${parts}`);
+    assert.ok(Math.abs(seconds - 12) < 0.05, `${seconds} s`);
+    for (const t of tracks) assert.deepEqual([t.holes, t.strange], [[], []]);
+    // The same pictures (their data has other separators), the very same sound.
+    const [is, was] = [pictures(file), pictures(all(0))];
+    assert.equal(is.complaints, "");
+    assert.deepEqual(is.frames, was.frames);
+    const times = (frames) => frames.map(([at]) => [at, null]);
+    sameFrames(times(packets(file, "video")), times(packets(all(0), "video")), "picture");
+    sameFrames(packets(file, "audio"), packets(all(3), "audio"), "sound");
+  }
 });
 
 test("protected video is refused at its first bytes", async () => {
