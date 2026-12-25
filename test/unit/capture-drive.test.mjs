@@ -29,7 +29,11 @@ const fire = (type, target) => {
   let stopped = false;
   for (const [t, f] of [...listeners]) if (t === type && !stopped) f({ type, target, isTrusted: true, stopImmediatePropagation: () => (stopped = true) });
 };
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userActivation: { isActive: false } } });
+const click = (f) => {
+  fire("pointerdown");
+  fire("pointerup");
+  f();
+};
 Object.assign(globalThis, { scrollX: 0, scrollY: 0 });
 
 class HTMLMediaElement {
@@ -244,18 +248,14 @@ test("the person pauses it: it stays paused until they play it again", async () 
     async during() {
       await life(1500);
       {
-        navigator.userActivation.isActive = true;
-        video.pause();
-        navigator.userActivation.isActive = false;
+        click(() => video.pause());
         seeks = video.seeks.length;
       }
       await life(5000);
       {
         assert.equal(video.paused, true);
         assert.equal(video.seeks.length, seeks);
-        navigator.userActivation.isActive = true;
-        video.play();
-        navigator.userActivation.isActive = false;
+        click(() => video.play());
       }
     },
   });

@@ -9,7 +9,7 @@ import { concat } from "../../src/offscreen/capture/cut.js";
 import { differences, missing } from "../../src/offscreen/capture/compare.js";
 import { isProtected } from "../../src/offscreen/capture/protected.js";
 import { gaps, join, without } from "../../src/page/capture/ranges.js";
-import { DIR, bytes, init, media, memoryStore, packets, pictures, segment } from "./capture-media.mjs";
+import { DIR, bytes, init, media, memoryStore, opus, packets, pictures, segment } from "./capture-media.mjs";
 
 media();
 const SOURCE = new Set([1]);
@@ -43,6 +43,9 @@ function sameFrames(actual, expected, note) {
   const late = expected.findIndex(([at], i) => Math.abs(actual[i][0] - at) > 1);
   assert.ok(late < 0, `${note}: frame ${late} at ${actual[late]?.[0]} ms, not ${expected[late]?.[0]}`);
 }
+
+// Opus begins 7 ms before it is heard, which the two containers say in different ways.
+const fromZero = (frames) => frames.map(([at, hash]) => [at - frames[0][0], hash]);
 
 test("one quality, in order", async () => {
   const f = film();
@@ -248,6 +251,15 @@ test("WebM: VP9 and Opus", async () => {
   assert.ok(Math.abs(seconds - 12) < 0.1, `${seconds} s`);
   assert.deepEqual(tracks.map((t) => t.quality.codec), ["vp9", "opus"]);
   sameFrames(packets(file, "video"), packets(path.join(DIR, "v.webm"), "video"), "picture");
+  sameFrames(fromZero(packets(file, "audio")), fromZero(packets(path.join(DIR, "a.webm"), "audio")), "sound");
+});
+
+test("WebM: the last frame of every piece is there, too", async () => {
+  const f = film();
+  f.buffer(A, 'audio/webm; codecs="opus"', 1);
+  for (const piece of opus()) await f.append(A, piece);
+  const { file } = await save(f, "opus");
+  sameFrames(fromZero(packets(file, "audio")), fromZero(packets(path.join(DIR, "opus.webm"), "audio")), "sound");
 });
 
 test("protected video is refused at its first bytes", async () => {

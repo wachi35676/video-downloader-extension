@@ -22,6 +22,14 @@ export function media() {
   return DIR;
 }
 
+/** Sound in WebM, in pieces of a second. The last frame of each does not say how long it lasts. */
+export function opus() {
+  const names = ["init", ...Array.from({ length: 4 }, (_, i) => `piece-${i + 1}`)].map((n) => `opus-${n}`);
+  if (!fs.existsSync(path.join(media(), names[4]))) ff("-f", "lavfi", "-i", "sine=frequency=440:beep_factor=4:duration=4", "-c:a", "libopus", "-f", "dash", "-dash_segment_type", "webm", "-seg_duration", "1", "-use_template", "1", "-use_timeline", "0", "-init_seg_name", "opus-init", "-media_seg_name", "opus-piece-$Number$", "opus.mpd");
+  fs.writeFileSync(path.join(DIR, "opus.webm"), Buffer.concat(names.map((n) => fs.readFileSync(path.join(DIR, n)))));
+  return names.map(bytes);
+}
+
 export const bytes = (name) => new Uint8Array(fs.readFileSync(path.join(DIR, name)));
 export const segment = (track, n) => bytes(`seg-${track}-${String(n).padStart(2, "0")}.m4s`);
 export const init = (track) => bytes(`init-${track}.mp4`);

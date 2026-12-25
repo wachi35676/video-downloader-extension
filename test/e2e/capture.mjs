@@ -27,9 +27,10 @@ const PAGES = {
   advert: { film: "film", ready: 40 },
   worker: { film: "film" },
   two: { film: "other", nth: 1 },
-  swap: { film: "other", nth: 1 },
-  frame: { film: "film" },
-  click: { film: "film", play: true },
+  swap: { film: "other", nth: 1, then: 0 }, // it is the first one after the page was loaded again
+  frame: { film: "film", inFrame: true },
+  embed: { film: "film", inFrame: true },
+  click: { film: "film", play: true, loud: true },
   webm: { film: "webm", play: true, codecs: ["vp9", "opus"] },
   protected: { offer: false },
   "turns-protected": { error: /DRM|protect/i },
@@ -60,7 +61,9 @@ function compare(file, { film, mixed, codecs = ["h264", "aac"] }) {
   const [picture, sound] = [packets(file, "video"), packets(file, "audio")];
   const best = original("v0", "video");
   // In a film of several qualities the frames are compared as they are shown.
-  check("picture", picture, mixed ? best.map(([at]) => [at, null]) : best);
+  const shown = (frames) => frames.map(([at]) => [at, null]).sort((a, b) => a[0] - b[0]);
+  if (mixed) check("picture", shown(picture), shown(best));
+  else check("picture", picture, best);
   if (mixed) {
     const { frames, complaints } = pictures(file);
     const all = ["v0", "v1", "v2"].map((track) => pictures(whole(film, track)).frames.map(String));
@@ -109,12 +112,19 @@ const player = (nth) =>
     return v && { duration: v.duration, time: v.time, ...(await v.frame.evaluate(() => ({ native: /native code/.test(SourceBuffer.prototype.appendBuffer), own: Object.hasOwn(document.querySelector("video") ?? {}, "muted"), muted: document.querySelector("video")?.muted }))) };
   });
 
+/** Is the video silent, really and as far as its page can see? */
+const sound = () =>
+  t.page.evaluate(() => {
+    const video = document.querySelector("video");
+    return { real: Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "muted").get.call(video), page: video.muted, paused: video.paused };
+  });
+
 let bad = 0;
 try {
   if (calm) await t.worker.evaluate(() => void (globalThis.recordCalmly = true));
   for (const [name, film] of names.map((n) => n.split(":"))) {
     const page = { ...PAGES[name], ...(film && { film, timeout: 900_000 }) };
-    const { nth = 0 } = page;
+    const { nth = 0, then = nth } = page;
     const say = (ok, text) => {
       if (!ok) bad++;
       console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(16)} ${text}`);
@@ -128,9 +138,9 @@ try {
       await play();
       const ready = await until(async () => ((p) => p?.duration > 0 && p.time > 1 && (!page.ready || Math.abs(p.duration - page.ready) < 0.5))(await player(nth)), 30_000);
       if (!ready) throw new Error("the page itself does not play");
-      const field = name === "frame" && t.page.locator("input");
+      const field = page.inFrame && t.page.locator("input");
       if (field) await field.fill("typed by a person");
-      const loads = () => site.hits.slice(from).filter((h) => h.path === `/pages/capture-${name === "frame" ? "tokens" : name}.html`).length;
+      const loads = () => site.hits.slice(from).filter((h) => h.path === `/pages/capture-${page.inFrame ? "tokens" : name}.html`).length;
       await press(nth);
       if (!(await until(async () => (await state()) === "failed", 60_000))) throw new Error(`no failure to begin with, but ${await state()}`);
       const before = await player(nth);
@@ -140,6 +150,7 @@ try {
       const clicked = Date.now();
       let recording = false;
       let touched = false;
+      let quiet = null; // is a loud video silent now, and does the page still think it is not?
       if (page.offer === false) {
         await t.wait(5000);
         say(loads() === 1 && (await state()) === "failed", `nothing to record: loaded ${loads()} time(s), then ${await state()}`);
@@ -149,12 +160,13 @@ try {
       const file = await until(async () => {
         const now = await state();
         recording ||= now === "recording";
+        if (page.loud && recording && !quiet?.real) quiet = await sound();
         // It waits for somebody to press play. (Also where that does not help: then the page is asked for its other codecs.)
         if (page.play && !touched && Date.now() - clicked > 9000) {
           touched = true;
           await t.page.mouse.click(400, 260);
         }
-        await t.page.mouse.move(300 + (Date.now() % 7), 240 + nth * 360);
+        await t.page.mouse.move(300 + (Date.now() % 7), 240 + then * 360);
         return now === "failed" ? "failed" : t.files().find((f) => !had.has(f));
       }, page.timeout ?? 120_000);
       const took = ((Date.now() - clicked) / 1000).toFixed(1);
@@ -166,10 +178,15 @@ try {
       if (!file || file === "failed") throw new Error(`${file ?? "nothing"} after ${took} s, recording was ${recording ? "seen" : "never seen"}\n${(await story()).map((line) => `       ${line.slice(0, 600)}`).join("\n")}`);
       await t.wait(700);
       const wrong = compare(path.join(t.downloads, file), page);
-      const after = await player(nth);
+      const after = await player(then);
       if (loads() !== (name === "webm" ? 3 : 2)) wrong.push(`the page was loaded ${loads()} times`);
       if (field && (await field.inputValue()) !== "typed by a person") wrong.push("the page around the frame was loaded again, too");
       if (!recording) wrong.push("nobody saw it recording");
+      if (page.loud) {
+        const now = await sound();
+        if (!calm && !(quiet?.real && !quiet.page)) wrong.push(`while it was recorded: ${JSON.stringify(quiet)}`);
+        if (now.real || now.page || !now.paused) wrong.push(`the sound was not given back: ${JSON.stringify(now)}`);
+      }
       if (!after.native || after.own) wrong.push("the recorder is still there");
       // It went on until the click.
       if (!calm && !(after.time > before.time - 0.5 && after.time < before.time + (clicked - seen) / 1000 + 0.5)) wrong.push(`the video is at ${after.time.toFixed(1)} s, it was at ${before.time.toFixed(1)} s ${clicked - seen} ms before the click`);

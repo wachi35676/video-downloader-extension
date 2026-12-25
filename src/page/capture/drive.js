@@ -23,7 +23,8 @@ const ALIKE = 0.8; // see likeness()
 const PLAIN = 6; // pictures with less detail than this say nothing
 const HOLE = 0.25; // s; shorter ones are in the film itself, players skip them
 const STUCK = 6000; // ms without anything new
-const THEIRS = 10_000; // ms: after a click of theirs the video is left alone
+const INPUT = 1000; // ms: what happens to the video so soon after a click or a key comes from the person
+const THEIRS = 10_000; // ms: … and then it is left alone
 const TAIL = 3000; // ms to wait for a last piece that is shorter than what gaps() lets pass
 
 const later = window.setTimeout.bind(window);
@@ -61,6 +62,8 @@ function players(root = document, found = []) {
 export function drive({ look, quick, recorder, tell, signal }) {
   let theirs = -Infinity; // when the person last did something with the video
   let resting = false; // they have paused it
+  let input = -Infinity; // when they last clicked or pressed a key
+  let held = false; // the pointer is down: they may be dragging the playhead
   let ours = { to: -1, play: false }; // what was last done here, which is not theirs
   let current = null; // number of the MediaSource it plays
   let wanted = []; // stretches to be fetched once more
@@ -69,6 +72,14 @@ export function drive({ look, quick, recorder, tell, signal }) {
     wanted = ranges;
     wake?.();
   };
+
+  // (Not navigator.userActivation: that is still on from the click before the page was loaded again.)
+  const touch = (e) => {
+    if (!e.isTrusted) return;
+    held = e.type === "pointerdown";
+    input = Date.now();
+  };
+  for (const type of ["pointerdown", "pointerup", "pointercancel", "click", "keydown", "keyup"]) addEventListener(type, touch, { capture: true, passive: true, signal });
 
   const refused = new WeakSet(); // other videos
   const over = (async () => {
@@ -131,7 +142,6 @@ export function drive({ look, quick, recorder, tell, signal }) {
     const began = Date.now();
     let said = null;
     let touched = 0;
-    for (const type of ["pointerup", "keyup"]) addEventListener(type, (e) => e.isTrusted && (touched ||= Date.now()), { capture: true, passive: true, signal });
     for (; !signal.aborted; await wait(TICK * 2)) {
       if (document.readyState === "loading") continue;
       const all = players();
@@ -142,6 +152,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
       const why = all.some((other) => !other.paused && !other.ended && other.readyState > 2 && distance(other) < look.box.width / 4) ? "advert" : "play";
       if (why !== said && Date.now() - began > 5000) tell({ type: "waiting", why: (said = why) });
       // They pressed play, and the site has nothing for a browser with H.264 alone.
+      if (input > 0) touched ||= input;
       if (touched && Date.now() - touched > 8000 && !recorder.any()) return void tell({ type: "nothing" });
     }
     return null;
@@ -171,7 +182,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
     const { loop } = video;
     const loud = quick ? hush(video) : () => {};
     const isTheirs = (e) => {
-      if (e.target !== video || !navigator.userActivation.isActive) return false;
+      if (e.target !== video || !(held || Date.now() - input < INPUT)) return false;
       if (e.type === "seeking") return Math.abs(video.currentTime - ours.to) > 0.05;
       return !(e.type === "play" && ours.play);
     };

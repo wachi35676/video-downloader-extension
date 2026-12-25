@@ -15,8 +15,8 @@ async function unlock() {
   session.addEventListener("message", () => session.update(new TextEncoder().encode(JSON.stringify({ keys: [{ kty: "oct", kid: text, k: text }], type: "temporary" }))));
   await session.generateRequest("keyids", new TextEncoder().encode(JSON.stringify({ kids: [text] })));
 }
-const again = sessionStorage.getItem("again");
-sessionStorage.setItem("again", 1);
+const again = sessionStorage.getItem(location.pathname);
+sessionStorage.setItem(location.pathname, 1);
 if (again) await unlock();
 play(video, { film: again ? "protected" : "clear", way: ways.plain });
 </script>

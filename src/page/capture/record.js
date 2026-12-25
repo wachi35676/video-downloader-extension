@@ -4,7 +4,9 @@
 // copied, however its pieces travelled: from addresses that work only once,
 // scrambled by the site's own code, over a socket. Nothing is changed for the
 // page: the browser's own functions run first, with the same arguments,
-// results and errors. (Proxies keep their name, length and source text.)
+// results and errors. A page that looks for it can see it, though: the source
+// text of these functions has lost its name. One more reason to have this only
+// in a loading that the person has asked to be recorded.
 
 import { join, without } from "./ranges.js";
 

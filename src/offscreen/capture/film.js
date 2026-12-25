@@ -129,6 +129,8 @@ export class Film {
           packets.push({ at: packet.timestamp + piece.offset, lasts: packet.duration, key: packet.type === "key" ? 1 : 0, bytes: packet.byteLength, packet });
         }
         if (!packets.length) continue;
+        // The last frame of a WebM piece does not say how long it lasts.
+        packets.forEach((p, i) => (p.lasts ||= packets[i - 1]?.lasts || (track.isVideoTrack() ? 0.04 : 0.02)));
         // Some files do not say where decoding can begin: then every frame
         // claims it, or none does. The frames themselves know.
         if (track.isVideoTrack() && packets.length > 1 && packets.every((p) => p.key === packets[0].key)) {
