@@ -34,6 +34,23 @@ export async function findDownload(url, since) {
   return items.filter((item) => isOurs(item) && Date.parse(item.startTime) >= since - 1000).map((item) => item.id);
 }
 
+const naming = new Set(); // ids of downloads the browser has asked this worker to name
+
+export const noteNaming = (id) => naming.add(id);
+
+/**
+ * Was a worker asked for this download's name that has been stopped since? The
+ * browser does not ask again; after 15 s it takes the name from the address.
+ */
+export async function isNameless(id) {
+  for (let i = 0; i < 4; i++) {
+    const [item] = await chrome.downloads.search({ id });
+    if (item?.state !== "in_progress" || item.filename || naming.has(id)) return false;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return true;
+}
+
 /** Leaves neither a file nor an entry in the list. */
 export async function drop(id) {
   if (id == null) return;
@@ -54,11 +71,12 @@ export async function dropBroken() {
 
 /**
  * Resolves to the finished item. `hear({ progress, paused, asking })` on the
- * way; `patience`: ms without a single byte.
+ * way; `asking`: what the browser wants to know from the person, "keep" or
+ * "where"; `patience`: ms without a single byte.
  */
 export function watch(id, hear, patience) {
   return new Promise((resolve, reject) => {
-    watched.set(id, { resolve, reject, hear, patience, bytes: -1, moved: Date.now(), resumed: 0 });
+    watched.set(id, { resolve, reject, hear, patience, bytes: -1, moved: Date.now(), since: Date.now(), resumed: 0 });
     look(id);
   }).finally(() => watched.delete(id));
 }
@@ -80,7 +98,8 @@ async function look(id) {
   if (item.state === "complete") return watcher.resolve(item);
   if (item.state === "interrupted") return interrupted(item, watcher);
 
-  const asking = !FINE.has(item.danger); // the browser asks whether to keep it
+  // "Ask me where to save each file": it has no name until that is answered.
+  const asking = !FINE.has(item.danger) ? "keep" : !item.filename && Date.now() - watcher.since > 2000 ? "where" : null;
   if (item.bytesReceived !== watcher.bytes || item.paused || asking || !item.filename) {
     watcher.bytes = item.bytesReceived;
     watcher.moved = Date.now();
@@ -95,7 +114,7 @@ async function look(id) {
 function interrupted(item, watcher) {
   if (item.error === "USER_CANCELED") return watcher.reject(new Cancelled("cancelled in the list"));
   // The connection of this PC is gone: it goes on when that is back, unless it takes too long.
-  if (/^NETWORK_/.test(item.error) && !navigator.onLine && Date.now() - watcher.moved < 60_000) return watcher.hear({ progress: null, bytes: item.bytesReceived, paused: true, asking: false });
+  if (/^NETWORK_/.test(item.error) && !navigator.onLine && Date.now() - watcher.moved < 60_000) return watcher.hear({ progress: null, bytes: item.bytesReceived, paused: true, asking: null });
   if (/^NETWORK_/.test(item.error) && item.canResume && watcher.resumed++ < 3 && navigator.onLine) return void chrome.downloads.resume(item.id).catch(() => {});
   watcher.reject(new Failure(REASONS.find(([error]) => error.test(item.error))?.[1] ?? "network", item.error));
 }

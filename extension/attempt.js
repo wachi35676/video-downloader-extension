@@ -21,10 +21,11 @@
 //   job                   the offscreen document's
 //   file                  what it, or the page, made: { url, ext, size, silent }
 //   asked, name, downloadId   the browser's download
+//   named    … and it was told the name (save.js)
 //   wrong    … is something else than what was looked at
 
 import { isWeb } from "./address.js";
-import { download, drop, findDownload, watch } from "./downloads.js";
+import { download, drop, findDownload, isNameless, watch } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { doJob, Lost } from "./jobs.js";
 import { look, LookError } from "./look.js";
@@ -64,7 +65,7 @@ export async function attempt(save, tools) {
     if (now.via !== "browser" || !isWeb(now.option.url) || !["refused", "gone", "notVideo"].includes(e.reason)) throw e;
     const { downloadId } = now;
     save.trash.push(downloadId);
-    Object.assign(now, { via: "offscreen", asked: null, downloadId: null, wrong: false });
+    Object.assign(now, { via: "offscreen", asked: null, downloadId: null, named: false, wrong: false });
     await keep(); // before it is taken back: that looks as if the person had cancelled it
     await drop(downloadId);
     await fetchFile(save, tools);
@@ -203,7 +204,7 @@ async function readFile(save, { hear, signal }) {
 
 // --- The browser's download -------------------------------------------------------------
 
-async function saveFile(save, { hear, signal }) {
+async function saveFile(save, { hear, signal, again }) {
   const { now } = save;
   const url = now.file?.url ?? now.option.url;
   const leave = now.via === "browser" ? await take("browser", save, signal) : () => {};
@@ -214,6 +215,13 @@ async function saveFile(save, { hear, signal }) {
       now.downloadId = (await findDownload(url, now.asked))[0] ?? null;
       if (now.downloadId == null) await new Promise((r) => setTimeout(r, 500));
     }
+    if (again && now.downloadId != null && !now.named && (await isNameless(now.downloadId))) {
+      const { downloadId } = now;
+      save.trash.push(downloadId);
+      now.downloadId = null;
+      await keep();
+      await drop(downloadId);
+    }
     if (now.downloadId == null) {
       signal.throwIfAborted();
       const id = await ask(save, url);
@@ -222,7 +230,7 @@ async function saveFile(save, { hear, signal }) {
       await keep();
     }
     if (now.wrong) throw new Failure("notVideo", "the browser got something else");
-    const tell = ({ progress, paused, asking }) => hear({ state: "downloading", live: false, progress, paused: paused || asking, asking });
+    const tell = ({ progress, paused, asking }) => hear({ state: "downloading", live: false, progress, paused: paused || !!asking, asking });
     const item = await watch(now.downloadId, tell, save.options.length ? PATIENCE.more : PATIENCE.last);
     check(item, now);
     return item;

@@ -110,6 +110,7 @@ export class Browser {
   worker = null;
   starts = 0;
   calls = 0;
+  answersLate = 0; // ms until the worker hears the id of its download
   /** (n, name) => "before" | "after" | undefined: stops the worker at its n-th call. */
   stopAt = null;
   diskFull = false;
@@ -228,8 +229,9 @@ export class Browser {
                 result = Promise.reject(e);
               }
               if (when === "after") browser.kill();
+              const late = name === "download" ? browser.answersLate : 0;
               result.then(
-                (value) => browser.clock.set(() => life.alive && resolve(value), 1),
+                (value) => browser.clock.set(() => life.alive && resolve(value), 1 + late),
                 (error) => browser.clock.set(() => life.alive && reject(error), 1)
               );
             }),
@@ -389,6 +391,7 @@ export class Browser {
     const go = (suggestion) => {
       if (item.name) return void this.problems.push("suggested twice");
       if (item.state !== "in_progress") return;
+      if (item.asks) return void (item.asks = () => ((item.asks = null), go(suggestion))); // where to save it?
       const wanted = suggestion?.filename ?? fallback;
       if (INVALID_NAME.test(wanted)) this.problems.push(`suggested ${wanted}`);
       const taken = new Set([...this.downloads.values()].filter((d) => d !== item && d.name && (d.file || d.state === "in_progress")).map((d) => d.name));
@@ -404,7 +407,7 @@ export class Browser {
     const suggest = (suggestion) => worker.alive && go(suggestion);
     for (const listener of worker.listeners["downloads.determining"] ?? []) waits = listener({ ...this.#search({ id: item.id })[0], filename: fallback }, suggest) === true || waits;
     if (!waits) go();
-    else this.clock.set(() => !item.name && go(), 15_000);
+    else this.clock.set(() => !item.name && !item.asks && go(), 15_000);
   }
 
   // Bytes arrive four times a second.
@@ -449,6 +452,10 @@ export class Browser {
   erase(id = this.current.id) {
     this.downloads.delete(id);
     this.clock.set(() => this.#emit("downloads.erased", id), 1);
+  }
+  /** Answers "Where do you want to save this?". */
+  choose(item = this.current) {
+    item.asks();
   }
   pause(paused = true, item = this.current) {
     item.paused = paused;

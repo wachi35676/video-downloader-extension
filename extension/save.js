@@ -35,7 +35,7 @@
 
 import { isWeb, mayAsk } from "./address.js";
 import { anotherLength, attempt, nameFor } from "./attempt.js";
-import { checkDownloads, drop, dropBroken, giveUp, isOurs, settled } from "./downloads.js";
+import { checkDownloads, drop, dropBroken, giveUp, isOurs, noteNaming, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { checkJobs, close, keepJobs, revokeJob, stopJob, sweep } from "./jobs.js";
 import { dropRule, keepRules } from "./rules.js";
@@ -270,7 +270,10 @@ async function clear(save) {
 
 async function end(save, show) {
   if (save.ended) return;
-  if (show.state === "failed" && save.now?.downloadId != null) save.trash.push(save.now.downloadId);
+  // What failed is taken back. What the person cancelled stays in the browser's
+  // list, to be started again there; not so a copy, whose source goes now.
+  const { downloadId, file } = save.now ?? {};
+  if (downloadId != null && (show.state === "failed" || (show.state === "cancelled" && file))) save.trash.push(downloadId);
   Object.assign(save, { ended: Date.now(), show, live: false, waiting: false, video: null, options: [] });
   stops.get(save.key)?.abort();
   stops.delete(save.key);
@@ -309,7 +312,7 @@ function shown(save, { asking, ...show }) {
   // First the offscreen document (or the page) fetches, then the browser copies the result.
   const { via, file } = save.now ?? {};
   if (show.progress != null && via !== "browser") show.progress = file ? 0.97 + show.progress * 0.03 : show.progress * 0.97;
-  save.show = { ...show, ...(asking && { text: chrome.i18n.getMessage("noteAsking") }) };
+  save.show = { ...show, ...(asking && { text: chrome.i18n.getMessage(asking === "where" ? "noteWhere" : "noteAsking") }) };
   if (show.live !== undefined && !!save.live !== show.live) {
     save.live = show.live;
     if (show.live) announceRecording(save);
@@ -360,11 +363,13 @@ function stayAwake() {
 // taken back before it is in the list.
 chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   if (!isOurs(item)) return;
+  noteNaming(item.id);
+  let save;
   (async () => {
     await loaded;
     await settled(); // every id is known then
     const address = ({ now }) => now.file?.url ?? now.option.url;
-    const save =
+    save =
       running().find(({ now }) => now?.downloadId === item.id) ??
       running().find((s) => s.now?.asked && s.now.downloadId == null && address(s) === item.url); // the worker was stopped in between
     if (save) save.now.downloadId = item.id;
@@ -378,7 +383,12 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     await drop(item.id);
   })()
     .catch(console.error)
-    .then((name) => suggest(name))
+    .then((name) => {
+      suggest(name);
+      // From now on, a download without a name is waiting for the person.
+      if (name) save.now.named = true;
+      return keep();
+    })
     .catch(() => {}); // the download is gone
   return true;
 });
