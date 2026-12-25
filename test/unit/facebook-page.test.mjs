@@ -130,14 +130,18 @@ test("facts that do not fit the element are not used", async () => {
   assert.equal(saved(await answer(one({ duration: 10.01, mark: "70002" })))[0], "facebook:70001");
 });
 
-test("an element that plays a plain file says itself what it is", async () => {
+test("an element that plays a plain file", async () => {
   const [video] = draw([], [{ props: [player("70001", 10)], duration: 10 }]);
-  video.currentSrc = `${address("sd70001")}&_nc_sc=1`;
-  assert.deepEqual(saved(await answer(video)), ["facebook:70001", "Facebook - 70001", "hd70001"]); // the same video, larger
-  video.currentSrc = address("something-else");
-  assert.equal((await answer(video)).source, null); // the worker then takes the element's own file
-  video.currentSrc = "blob:https://www.facebook.com/1";
-  assert.equal(saved(await answer(video))[0], "facebook:70001");
+  const plays = async (src, duration) => {
+    Object.assign(video, { currentSrc: src, duration });
+    return saved(await answer(video));
+  };
+  const right = ["facebook:70001", "Facebook - 70001", "hd70001"];
+  assert.deepEqual(await plays(`${address("sd70001")}&_nc_sc=1`, NaN), right); // one of this video's files: the larger one is saved
+  assert.deepEqual(await plays(address("signed-anew"), 10.1), right); // another address, but exactly as long
+  assert.equal(await plays(address("an-advert"), 11), null); // the worker then takes the element's own file
+  assert.equal(await plays(address("an-advert"), NaN), null);
+  assert.deepEqual(await plays("blob:https://www.facebook.com/1", 11), right);
 });
 
 test("without the site's store, the name comes from the page's scripts", async () => {
