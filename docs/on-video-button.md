@@ -14,7 +14,11 @@ the extension's world, every frame   src/button/                draws the button
    |  "save"   ^ "save-state"
    v           |
 service worker                       extension/save.js          options in order until one gives a file
-                                     extension/background.js    queue, browser downloads, what each tab loaded
+                                       attempt.js                 one option -> one finished download
+                                       look.js, downloads.js      looks at an address first; the browser's own downloads
+                                       jobs.js, rules.js          the offscreen document's jobs, and the Referer for them
+                                       names.js, address.js       page text -> file name; which addresses are fetched
+                                     extension/background.js    what each tab loaded
    |           ^
    v           |
 offscreen document                   src/offscreen/             fetches and joins what is not one plain file
@@ -23,11 +27,53 @@ offscreen document                   src/offscreen/             fetches and join
 1. `src/button` asks the page's own world about the `<video>` (event `vdl:ask`).
 2. The site's script, if there is one, answers with a **Source**.
 3. `src/button` sends `{ type: "save", id, video, source, siteError }` to the worker.
-4. The worker tries `source.options`, then what it saw that frame load, in order.
-   The first option that gives a real video wins; the button only says "failed"
-   when all of them failed.
-5. The worker reports `{ type: "save-state", id, state, progress?, text? }` to the
-   frame. States: `preparing`, `downloading`, `done`, `failed`.
+4. The worker tries `source.options` in order, and after them only the address
+   the clicked player itself is at. When the site's script has no options (`null`,
+   or an empty list), `extension/seen.js` looks for the file or stream that belongs
+   to the player among all that the frame loaded. The first option that gives a
+   real video wins; the button only says "failed" when all of them failed.
+5. The worker reports `{ type: "save-state", id, … }` to the frame, see below.
+
+A plain file is looked at first (64 KB, one round trip): a refusal, a sign-in
+page, another video's length or a missing sound track sends the worker to the
+next option before anything shows in the download list. Then the browser
+downloads the file itself. Where a server wants the page's Referer, which
+`chrome.downloads` cannot send, the offscreen document fetches the file, and it
+appears in the list when it is complete.
+
+## Messages between button and worker
+
+The worker can be stopped by the browser at any moment, so every message can
+get lost, and nothing may hang because of it.
+
+| From the button | Answer |
+|---|---|
+| `{ type: "save", id, video, source, siteError }` | `{ ok: true }` once the click is stored where it survives. No answer: the button sends the same message again (3 tries), with the **same id**; the worker never saves an id twice |
+| `{ type: "save-check", id }`, when a running save has not been heard of for 10 s | the fields of `save-state`; `{ state: "cancelled" }` when the worker knows nothing of it (the browser was restarted) |
+| `{ type: "save-stop", id }` | ends a live recording and keeps its file; gives up any other save |
+
+`{ type: "save-state", id, state, progress, paused, live, silent, reason, text }`
+goes to the frame of every button that waits for the save, at least every five
+seconds while it runs. The button answers `true` when the person can see that
+state now, and `false` when not; that decides whether a failure becomes a
+Windows notification. ("Done" only becomes one when the page is gone: Edge
+shows finished downloads itself.)
+
+| `state` | |
+|---|---|
+| `preparing` | |
+| `downloading` | `progress` 0..1, or null while the size is unknown. `paused: true`: in Edge's own list, or Edge asks something (then `text` says so) |
+| `recording` | the video has to play through to be saved (`progress`), or it is a live stream (`live: true`) |
+| `done` | the file is on the disk. `silent: true`: its sound could not be had |
+| `failed` | `reason`: `offline`, `network`, `refused`, `gone`, `notVideo`, `protected`, `disk`, `diskFull`, `blocked` (the browser or Windows stopped the file), `notFound`, `other`. `text` only when it says more than that: "This video is private" |
+| `cancelled` | by the person, in Edge's list or with `save-stop`. Not an error |
+
+A second click on the same video while it is being saved joins that save. The
+same video means: the same `source.id` on the same site, or the same address in
+the same page. After it has ended, a click saves it again, as "(1)".
+
+For the test kit the button's element has `data-video-button` and `data-state`
+(`idle`, `preparing`, `downloading`, `recording`, `done`, `failed`).
 
 ## Source (a site script's answer; plain JSON)
 
@@ -50,9 +96,15 @@ offscreen document                   src/offscreen/             fetches and join
   the files are for sending to people, and some chat apps play nothing else. VP9,
   AV1, HEVC or Opus only when there is nothing better.
 - `referrer: "https://www.example.com/"` on an option whose server refuses requests
-  without that Referer.
-- `silent: true` when the original has no sound track, so that a file without
-  sound is known to be right.
+  without a Referer: it saves one refused request. What is sent is always the
+  address of the page the player is in, as the browser itself would do.
+- `silent: true`, on the source or on one option, when the original has no sound
+  track, so that a file without sound is known to be right. Otherwise such a file
+  is only kept when no other option of the site has the sound.
+- `duration` lets the worker reject a file of another length (off by more than 2 s
+  and 2 %). Leave it out rather than guess.
+- Addresses are `http(s)`. A page of the internet cannot name one in the person's
+  own network.
 - `null` when the script cannot tell. Never guess: saving a neighbour's video is
   worse than failing.
 

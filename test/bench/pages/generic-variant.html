@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Only a part of it</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- The player was handed the small playlist; the one with every size stands in a setting next to it. -->
+<div data-stream="/m/film/master.m3u8"><video muted loop></video></div>
+<script type="module">
+  import { $, hls, ready } from "./generic-play.js";
+  hls($("video"), "/m/film/360/index.m3u8");
+  ready($("video"));
+</script>
