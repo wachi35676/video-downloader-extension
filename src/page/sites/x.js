@@ -14,7 +14,10 @@ import { sourceFor } from "../x/source.js";
 
 // Timelines, posts and search; messages; an embedded post. Not X's endless
 // streams (live_pipeline, Grok's answers).
-const REPLIES = /^https:\/\/(?:(?:api\.)?(?:x|twitter)\.com\/(?:i\/api\/)?(?:graphql|1\.1\/dm|2\/(?:guide|notifications|search))\/|cdn\.syndication\.twimg\.com\/tweet-result)/;
+const REPLIES = [
+  /^https:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\/(?:i\/api\/)?(?:graphql|1\.1\/dm|2\/(?:guide|notifications|search))\b/,
+  /^https:\/\/cdn\.syndication\.twimg\.com\/tweet-result\b/,
+];
 const ROOM = 8_000_000; // characters
 
 const library = createLibrary();
@@ -35,7 +38,7 @@ site({
   name: "x",
   start() {
     watchReplies(
-      (url) => REPLIES.test(url),
+      (url) => REPLIES.some((address) => address.test(url)),
       (reply) => {
         if (!reply.includes("video.twimg.com")) return;
         unread.push(reply);

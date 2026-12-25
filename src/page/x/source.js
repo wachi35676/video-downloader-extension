@@ -8,7 +8,7 @@ import { titleFrom } from "./title.js";
 /** The Source (docs/on-video-button.md) of a <video>, or null when it is not certain. */
 export function sourceFor(video, library) {
   const player = [playerOf(video)].find((p) => p && belongsTo(p, video));
-  const key = shownIn(video) ?? player?.key ?? library.videoWithPicture(pictureOf(video.poster))?.key;
+  const key = player?.key ?? shownIn(video) ?? library.videoWithPicture(pictureOf(video.poster))?.key;
   if (!key) return null;
 
   if (!library.video(key) || (player?.post && !library.post(player.post))) {

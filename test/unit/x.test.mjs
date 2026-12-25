@@ -144,6 +144,14 @@ test("a player that names another video than the element shows is not believed",
   assert.ok(source.options.every((o) => o.url.includes(one.id_str)));
 });
 
+test("a still picture with another video's number: the player's own file counts", () => {
+  const [one, two] = entities("timeline");
+  const props = { ...player(two, "1"), poster: poster(one) }; // plays two, shows the picture of one
+  const source = sourceFor(element({ poster: poster(one), player: props }), libraryOf(fixture("timeline")));
+  assert.equal(source.id, `x:${two.id_str}`);
+  assert.ok(source.options.every((o) => o.url.includes(two.id_str)));
+});
+
 test("a still picture of the author's own: the player with that same picture, or the replies", () => {
   const entity = entities("timeline").find((e) => e.media_url_https.includes("/media/"));
   const other = entities("timeline")[0];
@@ -218,6 +226,14 @@ test("X's app of before, messages and embedded posts: other places, same shapes"
   assert.equal(from(202).options[0].url, variants(202)[0].url);
   assert.equal(from(303).title, "Embedded - an embedded one");
   assert.equal(from(303).options.length, 1);
+});
+
+test("a repost in X's app of before has the video twice; the name is still the author's", () => {
+  const media = [{ id_str: "404", media_url_https: "https://pbs.twimg.com/amplify_video_thumb/404/img/a.jpg", video_info: { duration_millis: 9000, variants: [{ bitrate: 1, url: "https://video.twimg.com/amplify_video/404/vid/avc1/640x360/a.mp4" }] } }];
+  const post = (id, name, full_text, more) => ({ __typename: "Tweet", rest_id: id, core: { user_results: { result: { legacy: { name } } } }, legacy: { id_str: id, full_text, extended_entities: { media }, ...more } });
+  const inner = post("1800000000000000010", "The Author", "the real text");
+  const library = libraryOf({ entries: [post("1800000000000000020", "A Fan", "RT @author: the real te…", { retweeted_status_result: { result: inner } })] });
+  assert.equal(sourceFor(element({ poster: media[0].media_url_https }), library).title, "The Author - the real text");
 });
 
 // The same post, as X's page keeps it: small records that point at each other.

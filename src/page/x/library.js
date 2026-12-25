@@ -11,6 +11,7 @@ import { keyOf, pictureOf } from "./addresses.js";
 const MOST = 5000; // videos remembered; a post more than that ago is off the page
 
 const text = (value) => (typeof value === "string" ? value : null);
+const isRepost = (part) => !!(part?.retweeted_status_results ?? part?.retweeted_status_result ?? part?.retweeted_status);
 
 function postIn(o) {
   const id = text(o.rest_id) ?? text(o.id_str);
@@ -18,7 +19,7 @@ function postIn(o) {
   const said = [o.details, o.legacy, o].find((part) => typeof part?.full_text === "string") ?? (o.user && typeof o.text === "string" ? o : null);
   if (!id || !said) return null;
   // A repost only repeats the start of the post inside it, and that is the one on screen.
-  if (o.legacy?.retweeted_status_results ?? o.legacy?.retweeted_status_result ?? o.retweeted_status) return null;
+  if (isRepost(o) || isRepost(o.legacy)) return null;
   const user = o.core?.user_results?.result ?? o.user;
   // The range leaves out the names a reply starts with and the link to its own video.
   const [from, to] = said.display_text_range ?? [];
