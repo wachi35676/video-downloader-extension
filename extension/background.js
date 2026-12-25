@@ -103,7 +103,8 @@ chrome.webRequest.onHeadersReceived.addListener(
     // Without a tab: a worker of a page, or this extension's own downloads.
     const owner = d.tabId >= 0 ? d.tabId : /^https?:/.test(d.initiator ?? "") ? "workers" : null;
     // isWeb: a page can make up addresses of any length, and all tabs share 10 MB.
-    if (owner == null || d.statusCode >= 400 || !isWeb(d.url)) return;
+    // "#t=0": this extension, reading something in the page (in-page.js).
+    if (owner == null || d.statusCode >= 400 || !isWeb(d.url) || d.url.endsWith("#t=0")) return;
     const type = d.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
     if (isStreamType(type) || isStreamUrl(d.url)) {
       withStreams((streams) => {

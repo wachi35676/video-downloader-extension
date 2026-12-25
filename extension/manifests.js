@@ -14,18 +14,22 @@ export const bare = (url) => url.replace(/[?#].*/s, "");
 
 // Parameters that change with every request: tokens, times, live positions.
 const VOLATILE =
-  /^(_|_t|t|ts|time|timestamp|cb|cachebuster|nonce|rnd|rand|random|r|e|ex|exp|expires?|expiry|expiration|st|s|h|hash|hmac|md5|sig|sign|signature|token|tok|jwt|auth|authorization|access_?token|policy|key-pair-id|hdnts|hdnea|hdntl|hdcore|sid|session|sessionid|session_id|playsessionid|play_session_id|p|play_token|btime|etime|_hls_msn|_hls_part|_hls_skip|x-amz-.+|x-goog-.+|verify|ip|ttl)$/i;
+  /^(_|_t|ts|timestamp|cb|cachebuster|nonce|rnd|rand|random|exp|expires?|expiry|expiration|hmac|md5|sig|sign|signature|token|tok|jwt|auth|authorization|access_?token|policy|key-pair-id|hdnts|hdnea|hdntl|hdcore|sessionid|session_id|playsessionid|play_session_id|play_token|btime|etime|_hls_msn|_hls_part|_hls_skip|x-amz-.+|x-goog-.+|verify|ip|ttl)$/i;
+// These name the film as often ("?s=1&e=4", "?hash=ab12"). They count as such
+// only when they look it: a time, or a long signature next to one.
+const PERHAPS = /^(t|time|r|e|ex|st|s|h|hash|sid|session|p)$/i;
+const isTime = (value) => /^1\d{9}(\d{3})?$/.test(value);
 
-/** The same address, but for parameters that change with every request? */
-export function sameStream(a, b) {
-  if (a === b) return true;
-  if (bare(a) !== bare(b)) return false;
+/** The same query, but for parameters that change with every request? */
+export function sameQuery(a, b) {
   const [p, q] = [a, b].map((url) => new URLSearchParams(url.replace(/#.*/s, "").split(/\?(.*)/s)[1]));
-  for (const name of new Set([...p.keys(), ...q.keys()])) {
-    if (p.get(name) !== q.get(name) && !VOLATILE.test(name)) return false;
-  }
-  return true;
+  const timed = [p, q].every((query) => [...query.values()].some(isTime));
+  const changes = (name) => VOLATILE.test(name) || (PERHAPS.test(name) && [p, q].every((query) => isTime(query.get(name)) || (timed && query.get(name)?.length >= 16)));
+  return [...new Set([...p.keys(), ...q.keys()])].every((name) => p.get(name) === q.get(name) || changes(name));
 }
+
+/** The same address, but for such parameters? */
+export const sameStream = (a, b) => a === b || (bare(a) === bare(b) && sameQuery(a, b));
 
 /**
  * Does `master` name the playlist at `url`? Players of signed streams (Loom)
@@ -51,13 +55,18 @@ export const linesOf = (sizes) => [...new Set(sizes.map((s) => Math.min(s.width,
 
 /**
  * What a manifest says. `text` null: nobody could read it (`unknown`).
- * @returns {Stream} { url, type: "HLS"|"DASH", unknown, master, children, sizes, formats, levels, lines, duration, live, drm, aes, slop, pieces, files }
+ * @returns {Stream} { url, type: "HLS"|"DASH", unknown, master, children, sizes, formats, levels, lines, duration, live, drm, aes, aside, sound, slop, step, opening, pieces, files }
  *   children  [{ url, video }], the playlists a master names
  *   sizes     [{ width, height, format }] of its pictures
  *   formats   of its pictures ("avc", "hevc", "vp9", "av1"), as far as it says
  *   levels    the lines it comes in, best first; `lines`: what is saved unless somebody asks for another
+ *   duration  seconds; of a live HLS playlist only those it lists now
+ *   aside     no film at all: subtitles, or pictures for the seek bar
+ *   sound     a film's sound without its picture
  *   slop      seconds its length may be off, because the lengths in it are rounded
+ *   step      seconds of its longest piece
  *   pieces    [{ url, from, to } | { match, at }]: which address holds which seconds
+ *   opening   the first piece's address with its query (those in `pieces` have none)
  *   files     addresses of whole files that are read in ranges
  */
 export function parseManifest(url, text) {
@@ -73,7 +82,11 @@ export function parseManifest(url, text) {
     live: false,
     drm: false,
     aes: false,
+    aside: false,
+    sound: false,
     slop: 0,
+    step: 0,
+    opening: "",
     pieces: [],
     files: [],
     ...(text && (isMpd ? readMpd(url, text) : readHls(url, text))),
@@ -83,6 +96,12 @@ export function parseManifest(url, text) {
   // The offscreen document takes the biggest H.264 picture, if there is one.
   const [lines = levels[0] ?? 0] = linesOf(stream.sizes.filter((s) => !s.format || s.format === "avc"));
   return { ...stream, formats, levels, lines };
+}
+
+/** Is this a playlist's sound, by its name? ".../audio/en/playlist.m3u8", but not ".../audio-video/720p.m3u8". */
+export function namedSound(url) {
+  const end = bare(url).split("/").slice(-3).join("/");
+  return /(^|[/_.-])audio(?=[/_.-]|\d|$)/i.test(end) && !/video|avc|h\.?26\d|\d{3,4}p/i.test(end);
 }
 
 // --- HLS -----------------------------------------------------------------------
@@ -117,15 +136,20 @@ function readHls(url, text) {
   const pieces = [];
   let at = 0;
   let length = null;
+  let step = 0;
   let rounded = 0;
   let ranged = false;
+  let opening = "";
   for (const line of lines) {
     if (line.startsWith("#EXTINF:")) {
       length = parseFloat(line.slice(8)) || 0;
-      if (Number.isInteger(length)) rounded++;
+      if (/^#EXTINF:\s*\d+\s*(,|$)/.test(line)) rounded++; // "10", where "10.000" is meant as it is written
     } else if (line.startsWith("#EXT-X-BYTERANGE")) ranged = true;
     else if (line && !line.startsWith("#") && length != null) {
-      pieces.push({ url: bare(resolve(line, url) ?? line), from: at, to: (at += length) });
+      const address = resolve(line, url) ?? line;
+      opening ||= address;
+      step = Math.max(step, length);
+      pieces.push({ url: bare(address), from: at, to: (at += length) });
       length = null;
     }
   }
@@ -134,8 +158,11 @@ function readHls(url, text) {
     duration: at || null,
     // Newer formats are never put into .ts files.
     formats: every(/\.ts$/i) ? ["avc"] : [],
-    text: every(/\.(vtt|webvtt|srt|ttml)$/i), // subtitles, not a film
+    aside: every(/\.(vtt|webvtt|srt|ttml|jpe?g|png|webp)$/i) || lines.includes("#EXT-X-I-FRAMES-ONLY"),
+    sound: every(/\.(aac|m4a|mp3|ac3|ec3)$/i),
     slop: rounded === pieces.length ? rounded * 0.5 : 0,
+    step,
+    opening,
     // Ranges of one file: the address does not tell which part was read.
     pieces: ranged ? [] : pieces,
     files: ranged ? [...new Set(pieces.map((p) => p.url))] : [],
@@ -205,10 +232,12 @@ function readMpd(url, text) {
     }
   });
   const films = sets.some((s) => s.video) ? sets.filter((s) => s.video) : sets;
+  // A finished broadcast may still say "dynamic", with its full length.
+  const live = mpd.a.type === "dynamic" && total == null;
   return {
-    duration: total ?? (clock || null),
-    // A finished broadcast may still say "dynamic", with its full length.
-    live: mpd.a.type === "dynamic" && total == null,
+    duration: live ? null : (total ?? (clock || null)),
+    live,
+    sound: sets.length > 0 && !sets.some((s) => s.video),
     drm: films.length > 0 && films.every((s) => s.locked),
     sizes: sets.filter((s) => s.video).flatMap((s) => s.sizes),
     pieces,

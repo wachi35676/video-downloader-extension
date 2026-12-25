@@ -170,8 +170,10 @@ describe("the same film under several addresses", () => {
     assert.equal(match(player(), [stream("film", { children: [{ url: "https://x.example/one/720.m3u8", video: true }] }), { ...copy, children: [{ url: "https://x.example/one/720.m3u8", video: true }] }]).streams.length, 2);
   });
   test("two films with alike addresses stay two", () => unsure(player({ others: [other()] }), [stream("lesson-01"), stream("lesson-02")]));
-  test("the only player there ever was: whatever has its exact length is its film", () => {
-    assert.equal(match(player(), [stream("eu-cdn"), stream("us-cdn", { duration: 60.02 })]).streams.length, 2);
+  test("the only player there ever was, and two streams of its odd length", () => {
+    assert.equal(match(player({ duration: 60.27 }), [stream("eu-cdn", { duration: 60.27 }), stream("us-cdn", { duration: 60.29 })]).streams.length, 2);
+    // A round length is one that many clips have.
+    unsure(player(), [stream("a"), stream("b")]);
     unsure(player({ duration: 60.6 }), [stream("a", { duration: 60 }), stream("b", { duration: 61.2 })]);
   });
 });

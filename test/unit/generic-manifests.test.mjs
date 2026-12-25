@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { parseManifest, sameStream } from "../../extension/manifests.js";
+import { namedSound, parseManifest, sameStream } from "../../extension/manifests.js";
 
 const at = "https://cdn.example/films/abc/master.m3u8?token=1";
 const piece = (from, to) => ({ from, to });
@@ -49,6 +49,16 @@ describe("HLS", () => {
     const m = parseManifest(at, "#EXTM3U\n#EXTINF:10,\na.ts\n#EXTINF:10,\nb.ts\n#EXTINF:4,\nc.ts\n#EXT-X-ENDLIST");
     assert.equal(m.duration, 24);
     assert.equal(m.slop, 1.5);
+    // "10.000" is meant as it is written, however round it is.
+    assert.equal(parseManifest(at, "#EXTM3U\n#EXTINF:10.000,\na.ts\n#EXTINF:10.000,\nb.ts\n#EXT-X-ENDLIST").slop, 0);
+    // One piece that is a second long by chance does not make the others rounded.
+    assert.equal(parseManifest(at, "#EXTM3U\n#EXTINF:9.6,\na.ts\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST").slop, 0);
+  });
+
+  test("what tells one playlist from another: its longest piece, and the whole address of its first", () => {
+    const { step, opening, pieces } = parseManifest(at, "#EXTM3U\n#EXTINF:4.0,\np.ts?video=7&n=0\n#EXTINF:6.5,\np.ts?video=7&n=1\n");
+    assert.deepEqual([step, opening], [6.5, "https://cdn.example/films/abc/p.ts?video=7&n=0"]);
+    assert.equal(pieces[0].url, "https://cdn.example/films/abc/p.ts");
   });
 
   test("byte ranges: the address does not tell which part", () => {
@@ -128,6 +138,14 @@ describe("DASH", () => {
     assert.equal(parseManifest(url, mpd("", period('duration="PT10S"') + period('duration="PT1M"'))).duration, 70);
     assert.equal(parseManifest(url, mpd('type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z"', period(""))).live, true);
     assert.equal(parseManifest(url, mpd('type="dynamic" mediaPresentationDuration="PT30S"', period(""))).live, false);
+    // What a live one lists is not how long it is.
+    assert.equal(parseManifest(url, mpd('type="dynamic"', period('duration="PT10S"'))).duration, null);
+  });
+
+  test("sound without a picture", () => {
+    const set = (type) => `<AdaptationSet mimeType="${type}/mp4"><Representation id="1"/></AdaptationSet>`;
+    const sound = (...types) => parseManifest(url, mpd('mediaPresentationDuration="PT9S"', `<Period>${types.map(set).join("")}</Period>`)).sound;
+    assert.deepEqual([sound("audio"), sound("video", "audio"), sound("video")], [true, false, false]);
   });
 
   test("protected only when every video track is", () => {
@@ -178,6 +196,20 @@ describe("the same stream under another address", () => {
     assert.ok(!same("play.m3u8?v=abc&token=1", "play.m3u8?v=def&token=1"));
     assert.ok(!same("a/m.m3u8", "b/m.m3u8"));
   });
+  test("short names that are a token here and the film there", () => {
+    assert.ok(!same("play.m3u8?s=1&e=3", "play.m3u8?s=1&e=4")); // season and episode
+    assert.ok(!same("play.m3u8?hash=ab12", "play.m3u8?hash=cd34"));
+    assert.ok(!same("play.m3u8?hash=0123456789abcdef0123", "play.m3u8?hash=fedcba98765432103210")); // no time next to it
+    assert.ok(same("m.m3u8?e=1766650000", "m.m3u8?e=1766653600"));
+    assert.ok(same("m.m3u8?st=Zk3Jx81QmLp0aTbc&e=1766650000", "m.m3u8?st=r9Vw2KdNn4Yh7Uqe&e=1766653600"));
+    assert.ok(!same("m.m3u8?h=7&e=1766650000", "m.m3u8?h=8&e=1766653600"));
+  });
+});
+
+test("which playlists are a film's sound, by their names", () => {
+  const sound = (path) => namedSound(`https://x.example/${path}`);
+  for (const path of ["v/77/audio/en/playlist.m3u8", "v/77/audio_en.m3u8", "v/77/audio.m3u8?t=720p", "v/77/audio0/index.m3u8"]) assert.ok(sound(path), path);
+  for (const path of ["v/77/audio-video/720p.m3u8", "audiobook/77/film/index.m3u8", "v/77/video_audio.m3u8", "v/77/index.m3u8?audio=1", "claudio/77.m3u8"]) assert.ok(!sound(path), path);
 });
 
 test("picture formats: what is saved by default is the biggest H.264 size", () => {
@@ -195,5 +227,8 @@ test("picture formats: what is saved by default is the biggest H.264 size", () =
 
 test("a playlist of .ts files is H.264, one of subtitles is no film", () => {
   const list = (ending) => parseManifest("https://x.example/m.m3u8", `#EXTM3U\n#EXTINF:4,\na.${ending}\n#EXTINF:4,\nb.${ending}?x=1\n#EXT-X-ENDLIST\n`);
-  assert.deepEqual([list("ts").formats, list("m4s").formats, list("vtt").text, list("ts").text], [["avc"], [], true, false]);
+  assert.deepEqual([list("ts").formats, list("m4s").formats, list("vtt").aside, list("ts").aside], [["avc"], [], true, false]);
+  // Nor are the pictures for the seek bar; and sound alone is none that is seen.
+  assert.deepEqual([list("jpg").aside, list("aac").aside, list("aac").sound, list("ts").sound], [true, false, true, false]);
+  assert.equal(parseManifest("https://x.example/i.m3u8", "#EXTM3U\n#EXT-X-I-FRAMES-ONLY\n#EXTINF:4,\n#EXT-X-BYTERANGE:10@0\na.ts\n#EXT-X-ENDLIST\n").aside, true);
 });
