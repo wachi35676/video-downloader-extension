@@ -25,7 +25,7 @@ $("unseen").value = "abc";
 $("volume").value = 20;
 // As React does it: what is typed is copied into the attribute.
 $("controlled").addEventListener("input", (e) => (e.target.defaultValue = e.target.value));
-$("closed").attachShadow({ mode: "closed" }).innerHTML = '<input aria-label="In a component" style="width:200px;height:20px">';
+$("closed").attachShadow({ mode: "closed" }).innerHTML = '<input aria-label="In a component" style="width:100%;height:20px">';
 </script>
 <script type="module">
 import { play, ways } from "/capture/player.js";

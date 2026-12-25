@@ -148,10 +148,11 @@ const until = async (test, ms) => {
   }
   return null;
 };
+// A function of the recorder's has lost its name: "function () { [native code] }".
 const player = (nth) =>
   t.videos().then(async (videos) => {
     const v = videos.sort((a, b) => a.y - b.y)[nth];
-    return v && { duration: v.duration, time: v.time, ...(await v.frame.evaluate(() => ({ native: /native code/.test(SourceBuffer.prototype.appendBuffer), own: Object.hasOwn(document.querySelector("video") ?? {}, "muted"), muted: document.querySelector("video")?.muted }))) };
+    return v && { duration: v.duration, time: v.time, ...(await v.frame.evaluate(() => ({ native: /^function appendBuffer\(/.test(SourceBuffer.prototype.appendBuffer), own: Object.hasOwn(document.querySelector("video") ?? {}, "muted"), muted: document.querySelector("video")?.muted }))) };
   });
 
 /** Is the video silent, really and as far as its page can see? */
