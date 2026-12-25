@@ -77,7 +77,10 @@ async function find(video, frame, documentId, hints) {
   if (isWeb(video.src) && !isStream) return { options: await filesFor(video, frame, hints, record) };
   const held = await heldBy(video, frame);
   if (held?.option) return video.protected ? { why: "seenProtected" } : { options: [held.option] };
-  return streamsFor(video, frame, hints, record, held?.text);
+  const found = await streamsFor(video, frame, hints, record, held?.text);
+  // There is a player, but it was never started (Wikipedia).
+  const isEmpty = !video.duration && !video.live && !video.width && !video.buffered?.length;
+  return isEmpty && !found.options?.length && found.why !== "seenProtected" ? notStarted(video, frame, hints) : found;
 }
 
 // What a page holds behind the player's blob: address, if it can be read back:
@@ -412,7 +415,9 @@ async function streamsFor(video, frame, hints, record, heldText) {
   // One plain file of the same film is simpler than a stream, if it is no smaller.
   const now = clear[0] ?? { formats: ["none"], lines: 0 };
   const simpler = (f) => best(f, now) <= 0;
-  const files = await otherFiles(video, frame, hints, (h) => (h.by === "script" ? !options.length && !found.why : simpler({ ...h, lines: h.lines || Infinity })));
+  const film = { ...video, duration: video.duration ?? now.duration }; // (some players do not know it)
+  const worthwhile = (h) => (h.by === "script" ? !options.length && !found.why : simpler({ ...h, lines: h.lines || Infinity }));
+  const files = film.duration ? await otherFiles(film, frame, hints, worthwhile) : [];
   const good = files.filter((f) => playsAnywhere(f) && simpler(f));
   options.unshift(...good.map(asFile));
   options.push(...files.filter((f) => !good.includes(f)).map(asFile));
@@ -424,11 +429,16 @@ async function streamsFor(video, frame, hints, record, heldText) {
 }
 
 /**
- * The same film in another stream that the player's own settings name: in
- * H.264 where the browser took AV1 (New York Times), or in more lines.
+ * The same film in another stream that the player's own settings name, or that
+ * the page names in the same folder: in H.264 where the browser took AV1 (New
+ * York Times, Steam), or in more lines.
  */
 async function betterStreams(video, frame, hints, now, read) {
-  const named = hints.filter((h) => NEAR.includes(h.by) && isWeb(h.url) && (isStreamUrl(h.url) || isStreamType(h.type)) && !sameStream(h.url, now.url));
+  const folder = (url) => bare(url).replace(/[^/]*$/, "");
+  const beside = (h) => folder(h.url) === folder(now.url);
+  const named = hints
+    .filter((h) => (NEAR.includes(h.by) || beside(h)) && isWeb(h.url) && (isStreamUrl(h.url) || isStreamType(h.type)) && !sameStream(h.url, now.url))
+    .sort((a, b) => beside(b) - beside(a));
   if (!named.length || now.unknown || now.live) return [];
   const mine = (s) => !s.unknown && !s.live && !s.drm && !s.aside && !s.sound && !names(now, s.url) && sameLength(s.duration, now.duration, Math.max(0.3, s.slop, now.slop));
   const others = (await read(named.slice(0, 6).map(({ url, by }) => ({ url, by })))).filter(mine);

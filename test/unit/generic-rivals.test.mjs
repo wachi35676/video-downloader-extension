@@ -152,7 +152,7 @@ describe("clips of one length", () => {
   plays("… and nobody saw any pieces", "seenUnsure", feed([50, 120], [0, 0]), {});
   plays("the second one plays, the third is being fetched", "seenUnsure", feed([-20_000, -9000, 150], [2, 1, 1]), { buffered: [[0, 4]], others: [ant] });
   plays("of 8, 11 and 14 s the second", /bee/, feed([-20_000, -9000, 150], [2, 1, 1], [8, 11, 14]), { duration: 11, buffered: [[0, 4]], others: [ant] });
-  plays("… clicked before the player knows its length", "seenUnsure", feed([-20_000, -9000, 150], [2, 1, 1], [8, 11, 14]), { duration: null, ready: null, width: 0, height: 0, others: [ant] });
+  plays("… clicked before the player knows its length", "seenNotStarted", feed([-20_000, -9000, 150], [2, 1, 1], [8, 11, 14]), { duration: null, ready: null, width: 0, height: 0, others: [ant] });
 
   const mp4 = (n) => at(`/out/${["ant", "bee", "cat"][n]}.mp4`);
   offers("three players that began together: the files in the page's scripts are no answer either", "seenUnsure", { net: Object.fromEntries([0, 1, 2].map((n) => [url(n), vod(8)])), files: Object.fromEntries([0, 1, 2].map((n) => [mp4(n), [8, 1280, 720]])), streams: [0, 1, 2].map((n) => load(url(n))) }, video({ duration: 8, count: 3, others: [other({ duration: 8 }), other({ player: 3, duration: 8 })], addresses: [0, 1, 2].map(mp4).map(hint("script")) }));
@@ -261,4 +261,50 @@ describe("manifests that say things their own way", () => {
     }
   });
   offers("an address that ends in .mpd, but answers with JSON that has the manifest inside", /site\.example\/watch\/.+\.m3u8/, { net: { [at("/api/film.mpd")]: { text: JSON.stringify({ stream: vod(60, { name: at("/f/") }) }), type: "application/json" } }, streams: [load(at("/api/film.mpd"))] }, video(), ({ options }) => assert.ok(options.every((o) => !o.url.includes("film.mpd"))));
+});
+
+describe("players that never say how long their film is (Steam)", () => {
+  // Three trailers in one place, each in a player of its own. The <video> says
+  // it has no end, although the manifest gives a length.
+  const folder = (id) => `https://video.example/store_trailers/620/${id}/1750108721`;
+  const mpd = (seconds, codecs) => `<MPD type="static" mediaPresentationDuration="PT${seconds}S"><Period start="PT0.0S"><AdaptationSet contentType="video">${[[0, 940, 528], [1, 854, 480]].map(([id, w, h]) => `<Representation id="${id}" mimeType="video/mp4" codecs="${codecs}" width="${w}" height="${h}"><SegmentTemplate timescale="1000000" duration="3000000" media="dash/chunk-stream$RepresentationID$-$Number%05d$.m4s" startNumber="1"/></Representation>`).join("")}</AdaptationSet></Period></MPD>`;
+  const trailers = [[3746, 105.6, 0], [5096, 75.9, 5000], [7495, 103.9, 87_000]].map(([id, seconds, from]) => ({ id, seconds, from, url: `${folder(id)}/dash_av1.mpd?t=16827${id}` }));
+  const net = Object.fromEntries(trailers.flatMap((t) => [[t.url, mpd(t.seconds, "av01.0.04M.08")], [`${folder(t.id)}/dash_h264.mpd?t=16827${t.id}`, mpd(t.seconds, "avc1.64001f")]]));
+  const streams = trailers.map((t) => load(t.url, t.from));
+  const chunks = (id, count, from) => Array.from({ length: count }, (_, i) => request(`${folder(id)}/dash/chunk-stream1-${String(i + 1).padStart(5, "0")}.m4s`, from + 200 + i * 900));
+  const endless = { duration: null, live: true };
+  const loads = trailers.map((t, i) => other({ ...endless, player: i + 1 }, t.from));
+  const requests = [...chunks(3746, 2, 0), ...chunks(5096, 22, 5000), ...chunks(7495, 11, 87_000)];
+  const playing = (i, held, more) => video({ ...endless, ...loads[i], requests, buffered: [[0, held]], others: loads.filter((l) => l !== loads[i]), count: 3, ...more });
+
+  offers("the first of three", /3746/, { net, streams }, playing(0, 6));
+  offers("the second", /5096/, { net, streams }, playing(1, 66));
+  offers("the third", /7495/, { net, streams }, playing(2, 33));
+  offers("the same in H.264, which the page names in the same folder, first", /5096.*h264/, { net, streams }, playing(1, 66, { addresses: trailers.flatMap((t) => ["dash_av1", "dash_h264"].map((n) => hint("page")(`${folder(t.id)}/${n}.mpd?t=16827${t.id}`))) }), ({ options }) => {
+    assert.ok(options.every((o) => o.url.includes("5096")));
+    assert.equal(options[0].duration, 75.9);
+  });
+  offers("a file that the page names somewhere is not taken for it, though nothing says how long the film is", /5096/, { net, streams, files: { [at("/micro.mp4")]: [6, 940, 528], [at("/other.mp4")]: [103.9, 1920, 1080] } }, playing(1, 66, { addresses: [at("/micro.mp4"), at("/other.mp4")].map(hint("attribute")) }));
+
+  const tv = at("/broadcast/index.m3u8");
+  offers("… next to a broadcast in the same page", /5096/, { net: { ...net, [tv]: onAir(500) }, streams: [load(tv, -60_000, 60_000), ...streams] }, playing(1, 66, { others: [other({ ...endless, player: 9 }, -60_100), loads[0], loads[2]] }));
+  offers("the broadcast itself", /broadcast/, { net: { ...net, [tv]: onAir(500) }, streams: [load(tv, 5100, 60_000), ...streams] }, playing(1, 20, { buffered: [[12, 30]], requests: [...requests.filter((r) => !r.url.includes("5096")), request(at("/broadcast/seg-500.ts"), 5300)], others: [loads[0], loads[2]] }));
+  offers("a broadcast nobody saw, after an advert that is known", "seenPieces", { net: { [at("/ad.m3u8")]: vod(15) }, streams: [load(at("/ad.m3u8"), -15_500)] }, video({ ...endless, buffered: [[0, 18]], others: [before({ duration: 15 }, -15_600)], requests: [0, 1, 2].map((n) => request(at(`/seg-${n}.ts`), -15_300 + n * 100)) }));
+  {
+    // Two such players that began together, and each has its first seconds.
+    const both = [3746, 5096].flatMap((id) => chunks(id, 2, 0));
+    const together = trailers.slice(0, 2).map((t) => load(t.url, 0));
+    offers("two that began together: no telling", "seenUnsure", { net, streams: together }, playing(0, 6, { requests: both, others: [other({ ...endless, player: 2 }, 0)] }));
+    offers("… and only the other one's manifest was seen", "seenUnsure", { net, streams: together.slice(1) }, playing(0, 6, { requests: both, others: [other({ ...endless, player: 2 }, 0)] }));
+  }
+});
+
+describe("a player that is there, but was never started (Wikipedia)", () => {
+  // Its address is already a blob:, and there is nothing in it.
+  const waiting = (more) => video({ duration: null, width: 0, height: 0, ready: null, ...more });
+  const files = [["480p.vp9.webm", 480], ["720p.vp9.webm", 720]].map(([name, lines]) => ({ url: at(`/transcoded/Bridge.ogv/Bridge.ogv.${name}`), type: 'video/webm; codecs="vp9, opus"', lines }));
+  const known = Object.fromEntries(files.map((f) => [f.url, [150.3, (f.lines * 4) / 3, f.lines]]));
+  offers("its player object knows the files", /720p/, { files: known, player: files }, waiting({ count: 3 }));
+  offers("nothing says what it is going to play", "seenNotStarted", {}, waiting());
+  offers("what a script of the page names is not enough when there are other players", "seenNotStarted", { files: known }, waiting({ count: 3, addresses: files.map((f) => hint("script")(f.url)) }));
 });
