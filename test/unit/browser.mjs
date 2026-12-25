@@ -299,7 +299,6 @@ export class Browser {
         getURL: (p) => `chrome-extension://${ID}/${p}`,
         getManifest: () => copy(manifest),
         onMessage: event("message"),
-        onMessageExternal: event("external"),
         onStartup: event("startup"),
         onInstalled: event("installed"),
         ...calls("runtime", {
