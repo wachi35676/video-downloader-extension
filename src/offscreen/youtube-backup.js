@@ -66,10 +66,11 @@ class Page {
 const namesOf = ({ media, formats }) => ({ playback: URL.parse(media)?.searchParams.get("id"), files: formats.map((f) => fileName(f.itag, f.lastModified)) });
 
 /**
- * Saves the video of `request` ({ url, tabId, frameId }) and returns it as one
- * file. `newFile()` gives the handle of a temporary file. `onProgress(done,
- * total)` hears of bytes, and also while there is a reason to wait (an advert,
- * the token), so silence means that something is wrong. A UserError tells the
+ * Saves the video of `request` ({ url, tabId, frameId }) as one file and
+ * returns it as perform() (jobs.js) wants it: { blob, ext, silent }.
+ * `newFile()` gives the handle of a temporary file. `onProgress(done, total)`
+ * hears of bytes, and also while there is a reason to wait (an advert, the
+ * token), so silence means that something is wrong. A UserError tells the
  * person what to do.
  */
 export async function downloadBackup(request, { quality = {}, newFile, onProgress, signal }) {
@@ -138,8 +139,7 @@ async function join(pipes, { newFile, ...options }) {
     const tracks = (await Promise.all(inputs.map((input) => input.getTracks()))).flat();
     const picture = tracks.find((track) => track.isVideoTrack());
     const sound = tracks.find((track) => track.isAudioTrack());
-    const { blob } = await writeVideo({ newFile }, options, (writer, hooks) => joinTracks({ picture, sound }, writer, hooks));
-    return blob;
+    return await writeVideo({ newFile }, options, (writer, hooks) => joinTracks({ picture, sound }, writer, hooks));
   } finally {
     inputs.forEach((input) => input.dispose());
   }

@@ -46,7 +46,7 @@ function make() {
   let hue = 0;
   for (const v of VIDEOS.values()) {
     hue += 47;
-    if (fs.existsSync(file("shown", v))) continue;
+    if (fs.existsSync(file("small", v))) continue;
     const seconds = v === LONG ? 20 : v.seconds;
     // Smaller than YouTube's 1080p, which would take minutes to make, but noisy
     // enough to weigh the same.
@@ -58,8 +58,9 @@ function make() {
     ff("-f", "lavfi", "-i", `sine=frequency=${200 + hue}:duration=${seconds}:sample_rate=44100`, "-c:a", "aac", "-b:a", "128k", ...pieces, "part-a.mp4");
     const again = v === LONG ? ["-stream_loop", String(v.seconds / seconds - 1)] : [];
     ff(...again, "-i", "part-v.mp4", "-c", "copy", ...pieces, file("video", v));
-    ff(...again, "-i", "part-a.mp4", "-c", "copy", ...pieces, file("audio", v));
+    ff(...again, "-i", "part-a.mp4", "-c", "copy", "-t", String(v.seconds), ...pieces, file("audio", v));
     ff("-i", file("video", v), "-i", file("audio", v), "-vf", "scale=iw/2:ih/2", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "150k", "-c:a", "copy", "-g", "60", "-movflags", "frag_keyframe+empty_moov+default_base_moof", file("shown", v));
+    ff("-i", file("shown", v), "-c", "copy", "-movflags", "+faststart", file("small", v));
   }
   if (!fs.existsSync(path.join(MEDIA, "key.pem"))) execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "30", "-subj", "/CN=stand-in"], { cwd: MEDIA, stdio: "ignore", env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
 }
@@ -81,15 +82,24 @@ const MOVED = `x${reversed(N)}`;
 const signature = (v, itag) => `sig-${itag}-${v.id}`;
 const VERSION = 20444; // base.js's own number; signatures are made for the number a request names
 
-/** The formats as the page's own player gets them (no addresses), or, given `forVersion`, as the MWEB client does. */
-function formats(v, base, forVersion) {
+const KINDS = { 137: "video", 140: "audio", 18: "small" }; // the formats there are files for
+
+/**
+ * The formats as the page's own player gets them (no addresses), or, given
+ * `forVersion`, as the MWEB client does: an address for the small file alone,
+ * or (`every`), as it was until 2026, for all of them.
+ */
+function formats(v, base, forVersion, every) {
   return formatsOf({ seconds: v.seconds, stamp: v.stamp, tall: v.tall, dubs: v.dubs }).map(({ signatureCipher, ...f }) => {
-    const kind = f.itag === 137 ? "video" : f.itag === 140 ? "audio" : null;
+    const kind = KINDS[f.itag];
     const size = kind ? fs.statSync(file(kind, v)).size : Number(f.contentLength);
     const url = `${base}/videoplayback?expire=1&id=o-${v.id}&itag=${f.itag}&lmt=${f.lastModified}&c=MWEB&n=${N}&clen=${size}&video=${v.id}&track=${encodeURIComponent(f.audioTrack?.displayName.split(" ").at(-1) ?? "")}`;
     // What base.js turns back into the signature: reversed, and three letters too many.
     const s = reversed(`${forVersion === VERSION ? "abc" : "other"}${signature(v, f.itag)}`);
-    return { ...f, contentLength: String(size), ...(forVersion && { signatureCipher: new URLSearchParams({ s, sp: "sig", url }).toString() }) };
+    const cipher = { contentLength: String(size), signatureCipher: new URLSearchParams({ s, sp: "sig", url }).toString() };
+    // The small file comes signed, and often without its size.
+    const small = { contentLength: v.tall ? String(size) : undefined, url: `${url}&sig=${signature(v, f.itag)}` };
+    return { ...f, contentLength: String(size), ...(forVersion && (f.itag === 18 ? small : every && cipher)) };
   });
 }
 
@@ -109,23 +119,27 @@ function page(kind, id, options) {
 <body class="${kind}"><script>window.ytcfg={data_:${JSON.stringify(config)},get(k){return this.data_[k]}};const SITE=${JSON.stringify(site).replace(/</g, "\\u003c")}</script><script>${fs.readFileSync(path.join(here, "page.js"), "utf8")}</script>`;
 }
 
-function reply(body, base) {
+function reply(body, base, every) {
   const v = VIDEOS.get(body.videoId);
   if (!v) return { playabilityStatus: { status: "ERROR", reason: "Video unavailable" } };
   const version = body.playbackContext?.contentPlaybackContext?.signatureTimestamp ?? -1;
-  return { responseContext: {}, playabilityStatus: { status: "OK", playableInEmbed: true }, videoDetails: details(v), streamingData: { expiresInSeconds: "21540", formats: [], adaptiveFormats: formats(v, base, version) } };
+  const list = formats(v, base, version, every);
+  return { responseContext: {}, playabilityStatus: { status: "OK", playableInEmbed: true }, videoDetails: details(v), streamingData: { expiresInSeconds: "21540", serverAbrStreamingUrl: `${base}/videoplayback?expire=4102444800&id=o-${v.id}&sabr=1&c=MWEB`, formats: list.filter((f) => f.itag === 18), adaptiveFormats: list.filter((f) => f.itag !== 18) } };
 }
 
 // --- The server --------------------------------------------------------------------
 
 /**
  * `delay`: ms before any answer; `mbps`: the line's speed, shared by all;
- * `answer(request)`: may answer something else (return true when it did), or
- * keep it waiting (return a promise).
+ * `every`: all formats have an address; `answer(request)`: may answer something
+ * else (return true when it did), or keep it waiting (return a promise).
+ *
+ * The page's own way of getting media (SABR) is not to be had here: whoever
+ * tries it is told so at once. test/fixtures/youtube-backup has that.
  */
 export async function serve({ delay = 30, mbps = 300 } = {}) {
   make();
-  const site = { log: [], delay, mbps, answer: null, served: new Map() };
+  const site = { log: [], delay, mbps, every: false, answer: null };
   let free = 0; // when the line is free again
 
   async function send(res, data) {
@@ -165,14 +179,14 @@ export async function serve({ delay = 30, mbps = 300 } = {}) {
       const good = token.startsWith(`real:${v.id}:`) || (token.startsWith(`cold:${v.id}:`) && to < MB);
       Object.assign(entry, { video: v.id, itag: Number(q.get("itag")), track: q.get("track"), from, to, token: token.replace(/\.+$/, "") });
       if (!good || q.get("sig") !== signature(v, q.get("itag")) || q.get("n") !== MOVED) return res.writeHead(403, open).end();
-      const data = fs.readFileSync(file(q.get("itag") === "140" ? "audio" : "video", v));
+      const data = fs.readFileSync(file(KINDS[q.get("itag")], v));
       const part = data.subarray(from, to + 1);
       res.writeHead(206, { ...open, "content-type": "video/mp4", "content-length": part.length, "content-range": `bytes ${from}-${to}/${data.length}` });
       return send(res, part);
     }
     if (url.pathname === "/youtubei/v1/player") {
       entry.body = JSON.parse(body);
-      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply(entry.body, "https://rr1---sn-stand-in.googlevideo.com")));
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply(entry.body, "https://rr1---sn-stand-in.googlevideo.com", site.every)));
     }
     if (url.pathname.startsWith("/s/player/")) return res.writeHead(200, { "content-type": "text/javascript" }).end(fs.readFileSync(path.join(here, "base.js")));
     if (url.pathname.startsWith("/play/")) return res.writeHead(200, { "content-type": "video/mp4", ...open }).end(shown(VIDEOS.get(url.pathname.slice(6)), Number(url.searchParams.get("part"))));

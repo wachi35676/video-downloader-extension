@@ -3,9 +3,11 @@
 // sends at a time (10 to 20 seconds of video) and how long to wait.
 //
 // Only what may be an accident of the line is tried again. A no of the
-// server's is the end: nothing here asks once more in some other way.
+// server's is the end: nothing here asks once more in some other way, and an
+// Unplayable tells the caller not to do so either.
 
 import { UserError } from "../errors.js";
+import { Unplayable } from "../youtube-status.js";
 import { keyOf, PART, say, writeRequest } from "./request.js";
 import { Parts, readNumber } from "./ump.js";
 
@@ -147,9 +149,10 @@ export class Session {
     this.real = newest.real;
   }
 
-  // Without the real token it helps to let the video play for a while.
-  #refusal() {
-    return new UserError(this.real ? "yt_errRefused" : "yt_errNoToken");
+  // Without the real token it helps to let the video play for a while. `said`:
+  // the server has said no in so many words.
+  #refusal(said) {
+    return new (said ? Unplayable : UserError)(this.real ? "yt_errRefused" : "yt_errNoToken");
   }
 
   async #ask(n) {
@@ -188,7 +191,7 @@ export class Session {
       const res = await overLine(fetch(url.href, { method: "POST", body, credentials: "omit", cache: "no-store", signal: AbortSignal.any([this.signal, line.signal]) }));
       reader = res.body?.getReader();
       if (res.status >= 500) throw new Broken(`HTTP ${res.status}`);
-      if (!res.ok) throw Object.assign(this.#refusal(), { cause: `HTTP ${res.status}` });
+      if (!res.ok) throw Object.assign(this.#refusal([401, 403, 429].includes(res.status)), { cause: `HTTP ${res.status}` });
       const type = res.headers.get("content-type") ?? "nothing";
       if (!type.startsWith("application/vnd.yt-ump")) throw new Error(`${type} came instead of video`);
       const parts = new Parts();
@@ -243,7 +246,7 @@ export class Session {
         break;
       case PART.PROTECTION:
         this.#status = said.status;
-        if (said.status === 3) throw this.#refusal();
+        if (said.status === 3) throw this.#refusal(true);
         break;
       case PART.REDIRECT: {
         const to = URL.parse(said.url);

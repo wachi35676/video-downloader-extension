@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allProtected, chooseFormats, linesOf } from "../../src/offscreen/youtube-formats.js";
+import { allProtected, chooseFormats, lesser, linesOf } from "../../src/offscreen/youtube-formats.js";
 import { parsed } from "../fixtures/youtube/formats.mjs";
 
 const pick = (options, quality, seconds) => {
@@ -59,6 +59,34 @@ test("files that cannot be fetched whole are left alone", () => {
 
 test("sound only: AAC", () => {
   assert.deepEqual(pick({}, { audioOnly: true }), { video: null, audio: 140, language: null, lines: null });
+});
+
+// Since 2026, as a rule: everything is in the list, but only 360p has an address.
+const withAddress = (all, ...itags) => {
+  for (const f of all) if (!itags.includes(f.itag)) f.signature_cipher = f.url = undefined;
+  return all;
+};
+
+test("only the small file has an address: that one, and it says so", () => {
+  const all = withAddress(parsed(), 18);
+  const chosen = chooseFormats(all);
+  assert.deepEqual([chosen.video.itag, chosen.audio], [18, null]);
+  assert.equal(lesser(all, chosen), 360);
+  assert.equal(lesser(all, chosen, { maxLines: 720 }), 360);
+  assert.equal(lesser(all, chosen, { maxLines: 360 }), undefined, "no more was asked for");
+});
+
+test("the best H.264 is not a lesser version, though VP9 goes higher", () => {
+  assert.equal(lesser(parsed(), chooseFormats(parsed())), undefined);
+  assert.equal(lesser(parsed({ dash: false }), chooseFormats(parsed({ dash: false }))), undefined, "YouTube has no more");
+});
+
+test("sound only, and no file of its own for it: out of the small one", () => {
+  const all = withAddress(parsed(), 18);
+  const chosen = chooseFormats(all, { audioOnly: true });
+  assert.deepEqual([chosen.video, chosen.audio.itag], [null, 18]);
+  assert.equal(lesser(all, chosen, { audioOnly: true }), undefined);
+  assert.equal(chooseFormats(withAddress(parsed()), { audioOnly: true }), null);
 });
 
 test("an encode that broke off early is not the video", () => {

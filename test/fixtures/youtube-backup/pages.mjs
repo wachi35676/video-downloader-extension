@@ -80,6 +80,7 @@ export const clipsOn = (media) => async ({ url, host, req, res, body }) => {
     await media.handle(req, res, body);
     return true;
   }
+  if (url.pathname === "/youtubei/v1/player") return res.writeHead(500).end(), true; // The other way asks here.
   const [, kind, id] = url.pathname.split("/");
   const video = find(url.searchParams.get("v") ?? id);
   if (!video) return false;
