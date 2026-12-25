@@ -1,10 +1,81 @@
-// Facebook (reels, watch, feed, stories)
+// Facebook: reels, watch, posts in the news feed and in groups, stories, and
+// videos embedded on other sites.
+//
+// Which video is it? Every player of the site is the same React component, and
+// gets the video's id and addresses as props. So the clicked element itself
+// leads to them, whatever kind of page it is on and also when the extension
+// was installed after the page was opened. Nothing is hooked and nothing is
+// fetched for this; the name for the file comes from the site's own store.
 
+import { fromEmbed, fromPlayer, fromStore, fromTexts, jsonIn, merge } from "../facebook/records.js";
+import { sourceOf } from "../facebook/source.js";
+import { fromReact } from "../react.js";
 import { site } from "../site.js";
 
-site({
-  name: "facebook",
-  resolve() {
-    return null; // not written yet: the worker falls back to what the tab loaded
-  },
-});
+const DEPTH = 5000; // the store is given near the root, some 100 to 400 components up
+const isId = (value) => typeof value === "string" && /^\d{5,}$/.test(value);
+
+/** What the player that drew `video` was given. */
+const playerOf = (video) => fromReact(video, (props) => (Array.isArray(props.implementations) && props.implementations.length ? fromPlayer(props) : null), DEPTH);
+
+/** Only the id, should the player get its addresses in some other way one day. */
+const idAround = (video) => fromReact(video, (p) => [p.coreVideoPlayerMetaData?.videoFBID, p.videoFBID, p.videoID, p.videoId, p.video?.id].find(isId) ?? null, DEPTH);
+
+function storeOf(video) {
+  const environment = fromReact(video, (p) => [p.value?.environment, p.environment].find((e) => typeof e?.getStore === "function") ?? null, DEPTH);
+  return environment?.getStore().getSource() ?? null;
+}
+
+const markOf = (video) => video.closest("[data-video-id]")?.dataset.videoId;
+
+/** The video on another site (plugins/video.php) has no React; a script of the page ties it to its data. */
+function embedOf(video) {
+  for (const script of document.scripts) {
+    const facts = video.id && script.text.includes('"videoData"') ? fromEmbed(script.text, video.id) : null;
+    if (!facts) continue;
+    const links = [...document.links];
+    const title = links.find((a) => a.href.includes(facts.id) && a.textContent.trim())?.textContent;
+    const owner = links.find((a) => a.title && /[?&]ref=embed_video/.test(a.href) && !a.href.includes(facts.id))?.title;
+    return merge(facts, { title, owner });
+  }
+  return null;
+}
+
+const pageTexts = () => [...document.querySelectorAll('script[type="application/json"]')].map((script) => script.textContent);
+
+/** The video's own page, for when this one has no address for it that still works. */
+async function ownPage(id) {
+  const reply = await fetch(`/watch/?v=${id}`, { headers: { accept: "text/html" } });
+  return reply.ok ? jsonIn(await reply.text()) : [];
+}
+
+/**
+ * A second sign that the facts are about this very element: it is marked with
+ * the same id, or what it plays is exactly as long.
+ */
+function belongs(video, id, seconds) {
+  const real = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null; // unknown until it loads, endless when live
+  const off = real && seconds ? Math.abs(real - seconds) : null;
+  const mark = markOf(video);
+  if (mark && id && mark !== id) return off !== null && off < 0.1;
+  return off === null || off <= Math.max(2, seconds * 0.03);
+}
+
+async function resolve(video) {
+  let facts = playerOf(video) ?? embedOf(video) ?? { id: idAround(video) ?? markOf(video) };
+  const add = (more) => {
+    const { hd, sd, xml, streams, ...rest } = facts;
+    facts = merge(sourceOf(facts) ? facts : rest, more); // addresses that no longer work make room for others
+  };
+  const { id } = facts;
+  if (id) {
+    const store = storeOf(video);
+    if (store) add(fromStore(store, id));
+    if (!sourceOf(facts) || !facts.owner || !(facts.title || facts.text)) add(fromTexts(pageTexts(), id));
+    if (!sourceOf(facts)) add(fromTexts(await ownPage(id), id));
+  }
+  const source = sourceOf(facts);
+  return source && belongs(video, id, source.duration) ? source : null;
+}
+
+site({ name: "facebook", resolve });
