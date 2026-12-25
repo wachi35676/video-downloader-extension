@@ -104,7 +104,7 @@ const press = async (nth) => {
   await t.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
 };
 const state = async () => (await t.button())?.state;
-/** What the offscreen document had to say since the last call (devLog). */
+/** What the offscreen document had to say since the last call (devLog), and whether it has been recording. */
 const story = () =>
   t.worker.evaluate(() => {
     if (!globalThis.heard) {
@@ -112,6 +112,7 @@ const story = () =>
       chrome.runtime.onMessage.addListener((m) => {
         if (m?.type === "dev-log") heard.push(m.text);
         if (m?.type === "stream-failed") heard.push(`failed: ${JSON.stringify(m.error)}`);
+        if (m?.recording) heard.push("recording");
       });
     }
     return heard.splice(0);
@@ -150,7 +151,7 @@ try {
       await story();
       const from = site.hits.length;
       await t.open(`${site.url}/pages/capture-${name}.html${film ? `?film=${film}` : ""}`, 800);
-      const play = async () => page.play && name === "click" && (await t.page.mouse.click(400, 260));
+      const play = async () => page.play && name === "click" && (await t.page.mouse.click(360, 220));
       await play();
       const ready = await until(async () => ((p) => p?.duration > 0 && p.time > 1 && (!page.ready || Math.abs(p.duration - page.ready) < 0.5))(await player(nth)), 30_000);
       if (!ready) throw new Error("the page itself does not play");
@@ -162,9 +163,10 @@ try {
       const before = await player(nth);
       const seen = Date.now();
       const had = new Set(t.files());
+      await story(); // of the first click
+      const told = [];
       await press(nth);
       const clicked = Date.now();
-      let recording = false;
       let touched = false;
       let quiet = null; // is a loud video silent now, and does the page still think it is not?
       if (page.offer === false) {
@@ -175,29 +177,30 @@ try {
       if (!(await until(() => loads() > 1, 30_000))) throw new Error("the page was not loaded again");
       const file = await until(async () => {
         const now = await state();
-        recording ||= now === "recording";
-        if (page.loud && recording && !quiet?.real) quiet = await sound();
+        if (page.loud && now === "recording" && !quiet?.real) quiet = await sound();
         // It waits for somebody to press play. (Also where that does not help: then the page is asked for its other codecs.)
         if (page.play && !touched && Date.now() - clicked > 9000) {
           touched = true;
-          await t.page.mouse.click(400, 260);
+          await t.page.mouse.click(360, 220);
         }
         await t.page.mouse.move(300 + (Date.now() % 7), 240 + then * 360);
-        return now === "failed" ? "failed" : t.files().find((f) => !had.has(f));
+        // A failure before the video was found: the button in the new page knows nothing of it.
+        told.push(...(await story()));
+        return told.some((line) => line.startsWith("failed")) ? "failed" : t.files().find((f) => !had.has(f));
       }, page.timeout ?? 120_000);
       const took = ((Date.now() - clicked) / 1000).toFixed(1);
       if (page.error) {
-        const why = (await story()).findLast((line) => line.startsWith("failed")) ?? "";
+        const why = told.findLast((line) => line.startsWith("failed")) ?? told.join(" | ");
         say(file === "failed" && page.error.test(why), `${file} after ${took} s: ${why.slice(0, 160)}`);
         continue;
       }
-      if (!file || file === "failed") throw new Error(`${file ?? "nothing"} after ${took} s, recording was ${recording ? "seen" : "never seen"}\n${(await story()).map((line) => `       ${line.slice(0, 600)}`).join("\n")}`);
+      if (!file || file === "failed") throw new Error(`${file ?? "nothing"} after ${took} s\n${told.map((line) => `       ${line.slice(0, 600)}`).join("\n")}`);
       await t.wait(700);
       const wrong = compare(path.join(t.downloads, file), page);
       const after = await player(then);
       if (loads() !== (name === "webm" ? 3 : 2)) wrong.push(`the page was loaded ${loads()} times`);
       if (field && (await field.inputValue()) !== "typed by a person") wrong.push("the page around the frame was loaded again, too");
-      if (!recording) wrong.push("nobody saw it recording");
+      if (!told.includes("recording")) wrong.push("nothing was recorded");
       if (page.loud) {
         const now = await sound();
         if (!calm && !(quiet?.real && !quiet.page)) wrong.push(`while it was recorded: ${JSON.stringify(quiet)}`);
