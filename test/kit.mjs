@@ -226,6 +226,27 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
       const h = await page.evaluate(() => innerHeight);
       return all.filter((v) => v.width > 80 && v.height > 60 && v.y < h - 40 && v.y + v.height > 40).sort((a, b) => b.width * b.height - a.width * a.height);
     },
+    // Whether that player has any sound to decode: true, false, or null when it has not played enough to tell.
+    sound(video) {
+      return video.frame
+        .evaluate(([x, y]) => {
+          let best = null;
+          const visit = (root) => {
+            for (const e of root.querySelectorAll("*")) {
+              if (e.shadowRoot) visit(e.shadowRoot);
+              if (e.localName !== "video") continue;
+              const r = e.getBoundingClientRect();
+              const far = Math.abs(r.x - x) + Math.abs(r.y - y);
+              if (!best || far < best.far) best = { far, e };
+            }
+          };
+          visit(document);
+          if (!best) return null;
+          if (best.e.webkitAudioDecodedByteCount > 0) return true;
+          return best.e.webkitVideoDecodedByteCount > 0 && best.e.currentTime > 1 ? false : null;
+        }, [video.x - video.off.x, video.y - video.off.y])
+        .catch(() => null);
+    },
 
     /** Moves over a player the way a hand does. */
     async point(video) {

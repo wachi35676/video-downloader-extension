@@ -71,16 +71,17 @@ const SITES = {
   },
   facebook: {
     open: async (t) => {
-      await t.open(process.env.VDL_START ?? "https://www.facebook.com/reel/1195289147628387", 7000);
+      await t.open(process.env.VDL_START ?? "https://www.facebook.com/reel/1182078910952515", 7000);
       await closePopup(t.page);
     },
     next: async (t, done) => {
       if (done.length) {
-        await t.page.keyboard.press("ArrowDown");
+        // Signed out, the arrow keys do not move the reels here.
+        await t.page.locator('[aria-label="Next card"]').first().click({ timeout: 8000 }).catch(() => {});
         await t.wait(3500);
       }
       await closePopup(t.page);
-      return t.page.url();
+      return done.includes(t.page.url()) ? null : t.page.url();
     },
   },
 };
@@ -101,11 +102,13 @@ try {
       continue;
     }
     const seen = await frameNow(t, video);
+    // Some originals are silent, or were muted by the site: the player then has no sound to decode.
+    const sound = await t.sound(video);
     const r = await t.save(video, { timeout: 60_000 }).catch((e) => ({ error: e.message.split("\n")[0] }));
     const like = r.file && !r.file.error ? compare(seen, path.join(t.downloads, r.file.name)) : null;
     const length = r.file?.seconds != null && Number.isFinite(seen?.duration) ? Math.abs(r.file.seconds - seen.duration) < Math.max(0.7, seen.duration * 0.01) : null;
-    const why = [r.error, !r.file && `no file (${r.state})`, r.file?.error, r.file && !r.file.video && "no picture", r.file && !r.file.audio && "no sound", length === false && `length ${r.file.seconds} instead of ${seen.duration.toFixed(1)}`, like != null && like < 0.85 && `picture differs (${like})`].filter(Boolean).join(", ");
-    rows.push({ id: String(id).slice(-40), ok: !why, why, took: r.took, like, ...r.file });
+    const why = [r.error, !r.file && `no file (${r.state})`, r.file?.error, r.file && !r.file.video && "no picture", r.file && !r.file.audio && sound !== false && "no sound", length === false && `length ${r.file.seconds} instead of ${seen.duration.toFixed(1)}`, like != null && like < 0.85 && `picture differs (${like})`].filter(Boolean).join(", ");
+    rows.push({ id: String(id).slice(-40), ok: !why, why, took: r.took, like, sound, ...r.file });
     console.log(why ? "FAIL" : "ok  ", JSON.stringify(rows.at(-1)));
     if (why) await t.shot(`fail-${i}`);
   }
