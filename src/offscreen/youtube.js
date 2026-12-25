@@ -219,7 +219,7 @@ async function join(files, { newFile, onProgress, signal }) {
  * A second, independent way to the same file, for when this one breaks (a new
  * player script, a refusal). Optional: the module exports
  * `downloadBackup(request, options)`, called like saveYouTube(), returning a
- * Blob or File.
+ * Blob or File. A UserError it throws is what the person gets to read.
  */
 async function backup() {
   try {
@@ -254,7 +254,7 @@ export async function saveYouTube(request, options) {
     try {
       return { file: await other.downloadBackup(request, options) };
     } catch (e2) {
-      throw options.signal.aborted || e2 instanceof BotCheck ? e2 : e;
+      throw options.signal.aborted || e2 instanceof UserError ? e2 : e; // the one that says more
     }
   }
 }
