@@ -24,7 +24,7 @@ const loads = []; // every load in this frame, oldest first, also of players tha
 
 const clock = (t) => Math.round(performance.timeOrigin + t); // the worker's clock
 
-function noteLoad(event) {
+export function noteLoad(event) {
   const video = event.target;
   if (video?.localName !== "video") return;
   let load = latest.get(video);

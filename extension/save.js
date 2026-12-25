@@ -32,6 +32,7 @@
 //   noSound     … and then it was
 //   searched    … and what was found is in the options
 //   failures    { reason, text } of the options tried
+//   given       what the site's own script offered, and siteError; tried: { option, reason, detail } for report.js
 //   losses      … and how often the offscreen document was lost with one
 //   now         the attempt that is running (attempt.js)
 //   ids         downloads it has had
@@ -45,9 +46,11 @@ import { takes, typedIn } from "./capture.js";
 import { checkDownloads, drop, dropBroken, giveUp, isOurs, noteNaming, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { checkJobs, close, keepJobs, revokeJob, stopJob, sweep } from "./jobs.js";
+import { clean, hostOf, optionOf, pageOf, remember, tidy } from "./report.js";
 import { dropRule, keepRules } from "./rules.js";
 import { ownFile, seen } from "./seen.js";
 import { all, keep, loaded, number, running, store } from "./store.js";
+import { BUILD } from "./dist/build.js";
 import { announce, announceRecording, showBadge, tell, verdict, view } from "./tell.js";
 
 // Every other option would end the same way.
@@ -109,6 +112,8 @@ function fromButton(message, sender) {
     pageUrl,
     tabId: sender.tab.id,
     frameId: sender.frameId,
+    given: options.map(optionOf),
+    siteError: clean(message.siteError ?? ""),
     video,
     // When everything else has failed, the person can have the page loaded
     // again and its video recorded: that is another click, with this one option.
@@ -130,7 +135,7 @@ function fromPopup({ kind, url, title, documentUrl, pageUrl, sourceTabId, frameI
 
 async function begin(save) {
   save.key = `s${number()}`;
-  store.saves[save.key] = { failures: [], trash: [], show: { state: "preparing" }, startedAt: Date.now(), ...save };
+  store.saves[save.key] = { failures: [], tried: [], trash: [], show: { state: "preparing" }, startedAt: Date.now(), ...save };
   await keep();
   run(store.saves[save.key]);
 }
@@ -223,7 +228,7 @@ async function run(save, again = false) {
       if (e instanceof Cancelled) return end(save, { state: "cancelled" });
       if (!(e instanceof Failure)) console.error(e);
       save.now ??= { option: {} };
-      save.now.failed = e instanceof Failure ? { reason: e.reason, text: e.text } : { reason: "other", text: null };
+      save.now.failed = e instanceof Failure ? { reason: e.reason, text: e.text, detail: clean(e.message) } : { reason: "other", text: null, detail: clean(e) };
       if (e.reason === "network" && !navigator.onLine) save.now.failed.reason = "offline";
     }
     again = false;
@@ -240,7 +245,9 @@ async function onward(save) {
   if (now.downloadId != null) save.trash.push(now.downloadId);
   await keep();
   await clear(save);
-  save.failures.push(failed);
+  const { detail, ...failure } = failed;
+  save.failures.push(failure);
+  if (save.tried.length < 12) save.tried.push({ option: optionOf(option), reason: failure.reason, detail });
   if (failed.reason === "silent") save.mute ??= option;
   // It took the offscreen document down with it, or another one did: once more,
   // with the document to itself (attempt.js). But not for ever.
@@ -311,6 +318,7 @@ async function end(save, show) {
 // What is left to do once a save has ended; done again if the worker was stopped in between.
 async function finish(save) {
   await clear(save);
+  if (save.show.state === "failed") await note(save);
   await announce(save);
   await dropLate(save);
   // The button may still ask how it went, and its download is nobody else's.
@@ -319,6 +327,12 @@ async function finish(save) {
   store.saves[key] = { key, asked, show, record, frameId, ids, ended, told: true };
   forget();
   await keep();
+}
+
+/** For "Copy details" in the popup. */
+function note({ key, startedAt, ended, by, pageUrl, documentUrl, given, siteError, tried, why, show }) {
+  const frame = hostOf(documentUrl ?? "");
+  return remember({ id: `${key} ${startedAt}`, page: pageOf(pageUrl), ...(frame && frame !== hostOf(pageUrl) && { frame }), by, given, siteError, tried, reason: show.reason, why, build: BUILD }, ended);
 }
 
 const HOUR = 3_600_000;
@@ -432,6 +446,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 // --- After a stop ------------------------------------------------------------------------------
 
 loaded.then(async () => {
+  tidy();
   forget();
   // Whoever had a place in the offscreen document gets it back before anybody
   // else: who wants it for itself must wait until the others have gone.

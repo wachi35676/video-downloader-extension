@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
+import { restPlugin } from "../../scripts/rest.mjs";
 import { MEDIA, makeMedia, serve } from "../bench/server.mjs";
 import { ROOT, start } from "../kit.mjs";
 
@@ -69,7 +70,8 @@ async function standIn(to) {
   fs.writeFileSync(path.join(to, "manifest.json"), JSON.stringify(manifest));
   fs.writeFileSync(path.join(to, "worker.js"), WORKER);
   await build({ absWorkingDir: ROOT, stdin: { contents: SITE, resolveDir: ROOT }, outfile: path.join(to, "dist/site.js"), bundle: true, format: "iife", target: "chrome120", logLevel: "error" });
-  await build({ absWorkingDir: ROOT, entryPoints: ["src/button/main.js"], outfile: path.join(to, "dist/button.js"), bundle: true, format: "iife", target: "chrome120", logLevel: "error", plugins: [{ name: "record", setup: (b) => b.onLoad({ filter: /[\\/]button[\\/]record\.js$/ }, () => ({ contents: RECORD })) }] });
+  await build({ absWorkingDir: ROOT, entryPoints: ["src/page/capture/link.js"], outfile: path.join(to, "dist/capture-link.js"), bundle: true, format: "iife", target: "chrome120", logLevel: "error" });
+  await build({ absWorkingDir: ROOT, entryPoints: ["src/button/door.js"], outfile: path.join(to, "dist/button.js"), bundle: true, format: "iife", target: "chrome120", logLevel: "error", plugins: [restPlugin({ absWorkingDir: ROOT, target: "chrome120", plugins: [{ name: "record", setup: (b) => b.onLoad({ filter: /[\\/]button[\\/]record\.js$/ }, () => ({ contents: RECORD })) }] })] });
 }
 
 makeMedia();
@@ -85,7 +87,9 @@ const other = await serve();
 const foreign = other.url.replace("127.0.0.1", "localhost"); // another site, which gets a process of its own, and has a script
 const extension = path.join(ROOT, ".test/button/extension");
 await standIn(extension);
-const t = await start("button", { extension });
+// BUTTON_LANG=ja: with the texts of another language
+const { BUTTON_LANG } = process.env;
+const t = await start("button", { extension, args: BUTTON_LANG ? [`--lang=${BUTTON_LANG}`] : [] });
 const { page, wait } = t;
 let { worker } = t;
 const cdp = await t.ctx.newCDPSession(page);
@@ -183,6 +187,30 @@ async function heard() {
   return { name: nodes.find((n) => n.role?.value === "button")?.name.value, status: live && texts(live.nodeId).trim() };
 }
 
+/** Where a part of the button is, inside its closed shadow root ("icon", "label" …), how wide it is, and how wide its words are. */
+async function part(name) {
+  const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+  const find = (node, is) => {
+    const { attributes = [], shadowRoots = [], children = [] } = node;
+    if (is(Object.fromEntries(attributes.flatMap((a, i) => (i % 2 ? [] : [[a, attributes[i + 1]]]))))) return node;
+    for (const inner of [...shadowRoots, ...children]) {
+      const hit = find(inner, is);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const host = find(root, (a) => "data-video-button" in a);
+  const { nodeId } = find(host, (a) => a.class?.split(" ").includes(name));
+  const { object } = await cdp.send("DOM.resolveNode", { nodeId });
+  const measure = function () {
+    const range = document.createRange();
+    range.selectNodeContents(this);
+    const { x, y, width } = this.getBoundingClientRect();
+    return { x, y, width, words: range.getBoundingClientRect().width };
+  };
+  return (await cdp.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: `${measure}`, returnByValue: true })).result.value;
+}
+
 // --- The checks -----------------------------------------------------------------------------------
 
 const groups = {
@@ -208,6 +236,7 @@ const groups = {
     let took;
     for (let i = 0; i < 5; i++) {
       await gone();
+      await wait(1100); // sooner than that it is right to come back at once
       await page.mouse.move(video.x + 100, video.y - 20);
       await page.evaluate(() => (times.length = 0));
       const flashes = watch(700);
@@ -306,7 +335,7 @@ const groups = {
     check("… whose entries can be clicked", (await page.evaluate(() => events)).includes("click row1") && !(await got()).length, await page.evaluate(() => events));
 
     // A menu that a component opens right under the pointer, over the button.
-    await page.evaluate(() => scrollTo(0, 0));
+    await open("button-covered"); // the place it had found for a video of that size is forgotten with the page
     await over("#link");
     b = await button();
     await page.mouse.move(...middle(b), { steps: 3 });
@@ -317,7 +346,7 @@ const groups = {
     await wait(500);
     check("a component's own menu over the button: the click is the menu's", (await page.evaluate(() => events)).includes("click tray") && !(await got()).length, await page.evaluate(() => events), (await got()).length);
     b = await t.button();
-    check("… and the button makes room", b && !b.covered && b.x + b.width <= 500, b);
+    check("… and the button makes room", b && !touching(b, { x: 500, y: 90, width: 180, height: 120 }), b);
     await page.evaluate(() => (openTray(false), (window.chatty = true)));
     await away();
     await over("#link");
@@ -385,8 +414,7 @@ const groups = {
     check("a click on a running save does nothing", (await got()).length === 1 && (await events()).length === 0);
     await tell({ state: "cancelled" });
 
-    await over("#link");
-    b = await button();
+    b = await buttonOn(await over("#link"));
     await page.mouse.move(...middle(b));
     await page.mouse.dblclick(...middle(b));
     await wait(300);
@@ -427,6 +455,120 @@ const groups = {
     check("pressed, and let go elsewhere: nothing", (await got()).length === 2 && (await events()).length === 0);
     await page.mouse.click(b.x - 60, b.y + 90);
     check("clicks beside it are the page's", (await events()).some((e) => e.startsWith("click")));
+  },
+
+  // An ordinary download says four things, one after the other, on a button of
+  // one size. And wherever on it the first click was: the next one there, by
+  // habit, never comes down on something else.
+  async steady() {
+    await open("button-covered");
+    await over("#layer", [0.3, 0.5]);
+    let b = await button();
+    const spot = [b.x + 2, b.y + b.height / 2]; // the far end, which a narrower button would give up
+    await page.mouse.move(...spot, { steps: 4 });
+    await wait(400);
+    await page.evaluate(() => (events.length = 0));
+    const again = async () => (await page.mouse.down(), await page.mouse.up(), page.evaluate(() => events.length));
+    const look = async () => ({ ...(await box("[data-video-button]")), icon: (await part("icon")).x, word: (await part("label")).x });
+    const before = await look();
+    const word = await part("label");
+    check("it is as wide as its first word needs, and no wider", near(word.width, word.words, 0.6), word);
+    await saveFrom(again);
+    const says = { preparing: null, "how much is not known": {}, "7 %": { progress: 0.07 }, "42 %": { progress: 0.42 }, "99 %": { progress: 0.99 }, paused: { progress: 0.99, paused: true }, saved: { state: "done" } };
+    for (const [what, news] of Object.entries(says)) {
+      if (news) await tell({ state: "downloading", ...news });
+      await wait(60);
+      const now = await look();
+      check(`the button, its icon and the start of its word stay where they are: ${what}`, Object.keys(before).every((k) => near(before[k], now[k], 0.6)), before, now);
+      const heard = await again();
+      check("… and one more click there does nothing", !heard && (await got()).length === 1, heard, (await got()).length);
+    }
+
+    // A message is longer. A click at its far end makes it short again.
+    await tell({ state: "failed", reason: "network" });
+    await wait(500);
+    const long = await look();
+    check("a message begins in the same corner", near(long.x + long.width, before.x + before.width) && near(long.y, before.y) && long.width > before.width + 20, long, before);
+    const far = [long.x + 4, long.y + long.height / 2];
+    await page.mouse.move(...far, { steps: 4 });
+    await wait(1100);
+    await saveFrom(again);
+    await state("preparing", 1500);
+    const short = await look();
+    const heard = await again();
+    check("where only the message was, a second click is not the page's", short.x > far[0] && !heard && (await got()).length === 2, short, far, heard, (await got()).length);
+    await wait(2100);
+    check("… for two seconds", (await again()) > 0);
+
+    // After "Saved" a click means "again": but only when somebody had the time to read it.
+    b = await t.button();
+    await page.mouse.move(...middle(b), { steps: 4 });
+    await tell({ state: "done" });
+    await wait(500);
+    await again();
+    await wait(200);
+    check("a click right after the end does not save it twice", (await got()).length === 2, (await got()).length);
+    await wait(800);
+    check("… one that is meant does", await saveFrom(again));
+  },
+
+  // Most frames never have a video in them. There the larger part of the script stays outside.
+  async door() {
+    const doors = () =>
+      worker.evaluate(async () => {
+        const [{ id: tabId }] = await chrome.tabs.query({ url: "http://*/*" });
+        const all = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => ((door) => (!door ? "none" : door.get ? "shut" : "open"))(Object.getOwnPropertyDescriptor(globalThis, "videoButton")) });
+        return all.map((one) => one.result).join(" ");
+      });
+    await open(`${site.url}/pages/button-feed.html?videos=0`);
+    await page.mouse.move(400, 300, { steps: 5 });
+    await page.mouse.wheel(0, 300);
+    await page.keyboard.press("Tab");
+    await page.mouse.click(420, 320);
+    await wait(700);
+    check("without a video only the door is there", (await doors()) === "shut", await doors());
+    await page.evaluate(() => {
+      const video = Object.assign(document.createElement("video"), { id: "late", src: "/media/a.mp4", muted: true, autoplay: true, loop: true, width: 480, height: 270 });
+      addEventListener("loadstart", (e) => (window.began = Math.round(performance.timeOrigin + e.timeStamp)), { capture: true, once: true });
+      document.body.prepend(video);
+      scrollTo(0, 0);
+    });
+    check("it opens when one begins to load", await until(async () => (await doors()) === "open", 3000), await doors());
+    const save = await saveFrom(async () => press((await buttonOn(await over("#late"))) ?? { x: 0, y: 0, width: 2, height: 2 }));
+    const began = await page.evaluate(() => window.began);
+    check("… and nothing of it was missed", near(save?.video.since, began, 1), save?.video.since, began);
+
+    // The popup asks every frame.
+    await open(`${site.url}/pages/button-feed.html?videos=0`);
+    const list = await worker.evaluate(async () => {
+      const [{ id: tabId }] = await chrome.tabs.query({ url: "http://*/*" });
+      return (await chrome.scripting.executeScript({ target: { tabId }, func: () => globalThis.videoButton.list() }))[0].result;
+    });
+    check("the popup gets its answer from any frame", list?.videos.length === 0 && list.url === page.url() && (await doors()) === "open", list);
+
+    // A page was loaded again to record a video, and its player has loaded nothing yet: the recorder's way out of
+    // the page (src/page/capture/link.js) calls for the button.
+    await page.mouse.move(-20, -20); // a pointer over the page would have opened it already
+    await page.goto(`${site.url}/pages/button-empty.html`, { waitUntil: "load" });
+    const before = await doors();
+    await worker.evaluate(async () => {
+      const [{ id: tabId }] = await chrome.tabs.query({ url: "http://*/*" });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["dist/capture-link.js"] });
+    });
+    await page.evaluate(() => postMessage({ type: "vdl:recorder" }, "*", [new MessageChannel().port1]));
+    check("a recorder calls it in before anything loads", before === "shut" && (await until(async () => (await doors()) === "open", 3000)), before, await doors());
+    await worker.evaluate(async () => {
+      const [{ id: tabId }] = await chrome.tabs.query({ url: "http://*/*" });
+      await tell({ state: "recording", waiting: "play" }, { tabId, id: "of the page before" });
+    });
+    await over("#a");
+    check("… so that it can say what to do", (await button()) && (await heard()).name === "Waiting for the video. Press play to record it", await heard());
+
+    // An element of the page's own may have the name.
+    await open("two");
+    await page.evaluate(() => (document.querySelector("video").id = "videoButton"));
+    await over("video");
+    check("a page's element of that name changes nothing", await button());
   },
 
   async touch() {
@@ -470,14 +612,14 @@ const groups = {
       return h;
     };
     check("preparing", (await heard()).name === "Preparing" && (await heard()).status === "Preparing", await heard());
-    await says("downloading, how much is not known", { state: "downloading" }, "Downloading");
-    let h = await says("downloading, 42 %", { state: "downloading", progress: 0.426 }, "Downloading, 42%");
-    check("… but only the change of state is announced", h.status === "Downloading", h);
-    await says("never 100 % before it is there", { state: "downloading", progress: 1 }, "Downloading, 99%");
+    await says("downloading, how much is not known", { state: "downloading" }, "Saving");
+    let h = await says("downloading, 42 %", { state: "downloading", progress: 0.426 }, "Saving, 42%");
+    check("… but only the change of state is announced", h.status === "Saving", h);
+    await says("never 100 % before it is there", { state: "downloading", progress: 1 }, "Saving, 99%");
     await says("paused", { state: "downloading", progress: 0.5, paused: true }, "Paused, 50%");
     await says("paused, as the browser asks", { state: "downloading", progress: 0.99, paused: true, text: "The browser asks if you want to keep it" }, "Paused. The browser asks if you want to keep it");
-    h = await says("saved", { state: "done" }, "Downloaded. Download again");
-    check("… announced", h.status === "Downloaded. Download again", h);
+    h = await says("saved", { state: "done" }, "Saved. Download again");
+    check("… announced", h.status === "Saved. Download again", h);
     await page.mouse.move(3, 3);
     await wait(2000);
     check("… and stays a moment, wherever the pointer is", (await t.button())?.state === "done");
@@ -486,8 +628,8 @@ const groups = {
     check("the video is still marked as saved", (await button())?.state === "done");
     await press(await t.button());
     check("a click saves it again", await until(async () => (await got()).length === 2, 2000));
-    await says("saved without its sound", { state: "done", silent: true }, "Downloaded. Without sound. Download again");
-    await says("saved, but not as good as the site has it", { state: "done", lesser: 360 }, "Downloaded. Only in 360p. Download again");
+    await says("saved without its sound", { state: "done", silent: true }, "Saved. Without sound. Download again");
+    await says("saved, but not as good as the site has it", { state: "done", lesser: 360 }, "Saved. Only in 360p. Download again");
 
     await wait(1100);
     await press(await t.button());
@@ -614,7 +756,7 @@ const groups = {
     await worker.evaluate(() => void (answer = (m) => (m.type === "save-check" ? { state: "downloading", progress: 0.7 } : { ok: true })));
     check("asks when it hears nothing", await until(async () => (await got("save-check")).length, 14_000));
     await wait(200);
-    check("… and shows the answer", (await heard()).name === "Downloading, 70%", await heard());
+    check("… and shows the answer", (await heard()).name === "Saving, 70%", await heard());
     await worker.evaluate(() => void (answer = () => ({ state: "cancelled" })));
     check("a save nobody knows any more is given up", await state("idle", 14_000));
 
@@ -734,7 +876,7 @@ const groups = {
       const [dx, dy] = bars[id] ?? [0, 0];
       const picture = { x: b.x + dx, y: b.y + dy, width: b.width - 2 * dx, height: b.height - 2 * dy };
       b = await button();
-      const isSmall = picture.width < 230 || picture.height < 110;
+      const isSmall = picture.width < 320 || picture.height < 110;
       const margin = isSmall ? 8 : picture.width > 900 ? 16 : 12;
       const right = b && picture.x + picture.width - b.x - b.width;
       const top = b && b.y - picture.y;
@@ -747,6 +889,71 @@ const groups = {
       check(`"${id}": in the picture's corner${isSmall ? ", as an icon" : ""}`, ok && b.width < 40 === isSmall, { b, picture });
     }
     await t.shot("shapes");
+  },
+
+  async off() {
+    const set = (off) => worker.evaluate((off) => chrome.storage.local.set({ off }), off);
+    try {
+      await open("plain");
+      await over("video");
+      const b = await button();
+      check("on: there it is", b);
+      await set({ everywhere: true, sites: [] });
+      check("switched off everywhere: gone at once from an open page", await gone(500));
+      await over("video", [0.4, 0.4]);
+      check("… and does not come back", !(await button(1500)));
+      await page.evaluate(() => ((window.seen = 0), addEventListener("click", () => seen++, true)));
+      await page.mouse.click(...middle(b));
+      check("… and a click there is the page's", (await page.evaluate(() => seen)) === 1 && !(await got()).length);
+      await set({ everywhere: false, sites: [] });
+      check("on again: back at once", await button(1000));
+      await set({ everywhere: false, sites: ["localhost"] });
+      await over("video", [0.5, 0.4]);
+      check("off on another site: no matter", await button(1000));
+      await set({ everywhere: false, sites: ["127.0.0.1"] });
+      check("off on this site", await gone(500));
+      await open("plain");
+      await over("video");
+      check("… also on a page loaded later", !(await button(1500)));
+      // An embedded player of another site goes with the page it is in.
+      await page.evaluate((src) => document.body.prepend(Object.assign(document.createElement("iframe"), { src, id: "in", width: 700, height: 420 })), `${foreign}/pages/plain.html`);
+      await page.evaluate(() => scrollTo(0, 0));
+      await wait(1500);
+      await over("#in", [0.5, 0.4]);
+      check("… nor in a frame of another site", !(await button(1500)));
+      await set({ everywhere: false, sites: [] });
+      await over("#in", [0.45, 0.4]);
+      check("… until it is on again", await button(2000));
+    } finally {
+      await set({ everywhere: false, sites: [] });
+    }
+  },
+
+  /** Edge's own bar over a video, see BAR in main.js. It is no part of the page: only where it would be can be checked. */
+  async bar() {
+    await open("button-shorts");
+    await page.evaluate(() => document.querySelector(".controls").remove());
+    const v = await over("video", [0.5, 0.6]);
+    const bar = { x: v.x + v.width / 2 - 38, y: v.y + 20, width: 76, height: 40 };
+    const first = await button();
+    check("the button is beside it", first && !touching(first, bar), first, bar);
+    await press(first);
+    await wait(500);
+    await tell({ state: "failed", reason: "refused" });
+    await wait(700);
+    let b = await t.button();
+    check("a message is below it, also with the pointer where the button was", b?.state === "failed" && !touching(b, bar), b, bar);
+    await t.shot("bar");
+    await wait(600);
+    await press(b);
+    await over("video", [0.5, 0.6]);
+    await tell({ state: "cancelled" });
+    await wait(700);
+    b = await t.button();
+    check("… and after it the button is in its corner again", b && near(b.y, first.y), b, first);
+    await page.evaluate(() => (document.querySelector(".short").style.width = "310px"));
+    await wait(700);
+    check("no room beside it: the icon only", (await t.button())?.width < 40, await t.button());
   },
 
   async players() {
@@ -915,7 +1122,7 @@ const groups = {
     const loads = (src) => page.evaluate((src) => new Promise((done) => ((empty.onloadedmetadata = done), (empty.src = src))).then(() => empty.play()), src);
     await loads("/media/a.mp4?first");
     await tell({ state: "downloading", progress: 0.3 });
-    check("… also once it plays", await until(async () => (await heard()).name === "Downloading, 30%", 1500), await heard());
+    check("… also once it plays", await until(async () => (await heard()).name === "Saving, 30%", 1500), await heard());
     await page.evaluate(() => (empty.poster = "/media/b.mp4.jpg"));
     await loads("/media/a.mp4?next");
     check("… and not on what it plays next", await state("idle", 1500));
@@ -942,16 +1149,30 @@ const groups = {
     const inner = await t.ctx.newCDPSession(page.frames().find((f) => f.url().startsWith(foreign)));
     inner.on("Runtime.exceptionThrown", onException);
     await inner.send("Runtime.enable");
-    const isOne = () =>
-      until(async () => {
-        const all = await Promise.all(page.frames().map((f) => f.evaluate(() => [...document.querySelectorAll("[data-video-button]")].filter((h) => h.matches(":popover-open")).length)));
-        return all.reduce((a, b) => a + b, 0) === 1;
-      }, 1500);
+    const count = async () => {
+      const all = await Promise.all(page.frames().map((f) => f.evaluate(() => [...document.querySelectorAll("[data-video-button]")].filter((h) => h.matches(":popover-open")).length)));
+      return all.reduce((a, b) => a + b, 0);
+    };
+    const isOne = () => until(async () => (await count()) === 1, 1500);
     for (const id of ["own", "same", "written", "foreign", "own", "foreign"]) {
       const at = await over(`#${id}`);
       const b = await buttonOn(at);
       check(`one button on the page: on "${id}"`, b && (await isOne()), b, at);
     }
+    // There and back, before the button here is gone. (These movements come without the news that the pointer has
+    // left a frame, as a real mouse brings them. So it is told by the other frame's button, and that needs a moment.)
+    const [there, back] = [middle(await box("#foreign")), middle(await box("#own"))];
+    for (const rest of [200, 400]) {
+      await page.mouse.move(...back);
+      await wait(400);
+      await page.mouse.move(...there);
+      await wait(rest);
+      await page.mouse.move(...back);
+      await page.mouse.move(back[0] + 6, back[1]);
+      check(`one button after a visit of ${rest} ms`, await until(async () => (await count()) === 1 && inside((await t.button()) ?? { x: -9 }, await box("#own")), 3000), await count(), await t.button());
+    }
+    await over("#foreign");
+    await buttonOn(await box("#foreign"));
     await press(await t.button());
     check("a click inside a frame of another site", (await state("preparing", 1500)) && (await got()).length === 1);
     await over("#own");
@@ -962,6 +1183,24 @@ const groups = {
     check("then back to the save that is running", await until(async () => (await t.button())?.state === "preparing", 4000));
     const leaks = await Promise.all(page.frames().map((f) => f.evaluate(() => window.heard ?? [])));
     check("no page hears of it", leaks.flat().length === 0, leaks);
+
+    // A frame that a script makes is an empty page first, and the next one may get its window.
+    await tell({ state: "cancelled" });
+    for (const [how, ms] of [["at once", -1], ["a moment later", 0], ["when it has been there for a while", 400]]) {
+      await away();
+      await page.evaluate((ms) => {
+        document.querySelector("#made")?.remove();
+        const frame = Object.assign(document.createElement("iframe"), { id: "made", allow: "autoplay", style: "position:fixed;left:460px;top:300px;z-index:2" });
+        const go = () => (frame.src = "/pages/button-frame.html?made");
+        if (ms < 0) go();
+        document.body.append(frame);
+        if (ms >= 0) setTimeout(go, ms);
+      }, ms);
+      await wait(1500);
+      const at = await over("#made");
+      const b = await buttonOn(at);
+      check(`a frame made by a script, with its address set ${how}`, b && (await isOne()), b, at);
+    }
   },
 
   async roots() {
@@ -1027,7 +1266,9 @@ const groups = {
     const native = await over("#native");
     check("on a small player with the browser's controls", await buttonOn(native));
     await page.mouse.click(native.x + native.width - 28, native.y + native.height - 52);
-    check("… it makes room for their menu", await gone(1500));
+    const asked = Date.now();
+    check("… it makes room for their menu", await gone(4000));
+    console.log("       after", Date.now() - asked, "ms");
     await page.keyboard.press("Escape");
     await away();
     await wait(400);
@@ -1297,7 +1538,7 @@ const groups = {
     const names = process.argv.slice(3).filter((m) => modes[m]);
     for (const mode of names.length ? names : ["white", "black", "a"]) {
       await page.emulateMedia({ contrast: "no-preference", forcedColors: "none", reducedMotion: "no-preference", colorScheme: "light", ...modes[mode] });
-      for (const [size, width, height] of [["big", 640, 360], ["small", 200, 112]]) {
+      for (const [size, width, height] of [["big", 640, 360], ["small", 200, 112], ["tiny", 128, 76]]) {
         await open("plain");
         const src = `/media/${/white|black/.test(mode) ? mode : "a"}.mp4`;
         await page.evaluate(([src, width, height]) => {

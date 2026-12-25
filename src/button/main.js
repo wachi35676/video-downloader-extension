@@ -1,6 +1,7 @@
 // The button on the video: point at a video, a small button shows at its top
 // right, one click saves it.
 //
+//   door.js    looks out for a video in every frame, and calls for all the rest
 //   find.js    which video the pointer is on, and what lies around it
 //   place.js   where on the video there is room
 //   view.js    the button itself
@@ -8,17 +9,19 @@
 //   words.js   what the button says
 //   record.js  whether a video could be recorded, if nothing else works
 //
-// Runs in every frame of every page, in the extension's own world. One
-// function decides what is shown, and where: look(). It runs a moment after
-// something happened (pointer, wheel, focus, news about a save) and again every
-// quarter second while the button is up. Otherwise nothing runs here.
+// Runs in every frame with a video, in the extension's own world. One function
+// decides what is shown, and where: look(). It runs a moment after something
+// happened (pointer, wheel, focus, news about a save) and again every quarter
+// second while the button is up. Otherwise nothing runs here.
 
+import { follow, isOff, load, siteOf } from "../../extension/off.js";
 import { ANSWER, ASK } from "../shared/channel.js";
 import { anyVideo, cornerOf, focusedIn, homeOf, inTheWay, isAround, isHere, isInSight, isUnderPopover, pictureOf, searchRoots, videoAt, videoIn } from "./find.js";
-import { inspect } from "./inspect.js";
+import { inspect, noteLoad } from "./inspect.js";
 import { findSpot, high, inset, overlap, shifted, wide } from "./place.js";
 import { elementAt, lookAt, whyNot } from "./record.js";
 import { addSave, forget, latestSaves, named, running, saveById, saveOf } from "./saves.js";
+import { alive, CLICKED, HERE, HIDDEN, SHOWN } from "./signals.js";
 import * as view from "./view.js";
 import { face, reasonFor } from "./words.js";
 
@@ -31,20 +34,19 @@ const PACE = 80; // … and at the very least
 const SETTLE = 120; // since the last scrolling: nothing new shows while the page flies past
 const NOTICE = 250; // a click this soon after the button came up under the pointer was not meant for it
 const READ = 400; // … nor one this soon after it began to say something else, for that
-const SAVED = 4000; // "Downloaded" stays this long wherever the pointer is
+const DONE = 1000; // … and this soon after "Saved" it was one more of the same, not "again, please"
+const GROUND = 2000; // where it was clicked is its own this long, also when it has become smaller, or gone
+const SAVED = 4000; // "Saved" stays this long wherever the pointer is
 const FAILED = 12_000; // … and a failure, which has to be read
 const STALE = 60_000; // a failure this old is no news: offer the download again
 
-const now = () => performance.now();
+// Edge draws a bar of its own over a video that is pointed at: a window of the
+// browser, in front of everything here. Measured in Edge 159 on videos from 200 to
+// 640 px: in the middle, 20 to 60 px below the top edge, 76 px wide (40 on a small one).
+const BAR = { width: 76, top: 20, bottom: 60 };
+const NARROW = 320; // px: here the button with its word would reach that bar
 
-/** False once the extension was updated, switched off or removed under the open page. */
-function alive() {
-  try {
-    return !!chrome.runtime?.id;
-  } catch {
-    return false;
-  }
-}
+const now = () => performance.now();
 
 // --- What is known ----------------------------------------------------------------
 
@@ -52,6 +54,7 @@ let pointer = null; // { x, y, at, touch }: where it is in this frame, and when 
 let keyboard = null; // { video, control }: the first of a player's controls that Tab went to
 let typed = -Infinity; // the last key while the button was up for the keyboard
 let elsewhere = null; // the frame of the page in which the button is up, if it is another one
+const isElsewhere = () => !!elsewhere && !elsewhere.closed;
 let scrolled = -Infinity;
 
 let wanted = null; // the video that should have the button …
@@ -60,6 +63,34 @@ let current = null; // the video that has it
 let last = null; // … or had it last …
 let left = -Infinity; // … until then
 let resting = false; // it is only there for Tab, out of sight
+
+// --- Switched off ---------------------------------------------------------------------
+// In the toolbar popup, for the site of the page or for all. A frame goes with the
+// page it is in. Nothing is shown then, and every click is the page's; a save that
+// is on its way goes on.
+
+let off = true; // until the setting is known, a moment after this script has come
+let unfollow = () => {};
+const site = () => siteOf(location.ancestorOrigins?.length ? location.ancestorOrigins[location.ancestorOrigins.length - 1] : location.href);
+
+function heed(setting) {
+  const was = off;
+  off = isOff(setting, site());
+  if (off === was) return;
+  if (!off) return void soon(0);
+  wanted = keyboard = press = clicked = null;
+  if (current) leave();
+}
+
+function followSwitch() {
+  let news = false; // a change that came before the answer
+  try {
+    unfollow = follow((setting) => ((news = true), heed(setting)));
+    load().then((setting) => news || heed(setting), () => news || heed({ everywhere: false, sites: [] }));
+  } catch {
+    off = false; // the extension is gone; look() sees to that
+  }
+}
 
 // --- Deciding ------------------------------------------------------------------------
 
@@ -111,7 +142,7 @@ function choose(t) {
     resting = t - typed > (focused ? 3 * REST : REST) && !isNews(saveOf(video), t);
     return video;
   }
-  if (elsewhere && !elsewhere.closed) return null;
+  if (isElsewhere()) return null;
   for (const save of latestSaves()) {
     const video = isNews(save, t) && save.video.deref();
     if (video && isHere(video) && saveOf(video) === save && isInSight(video)) return video;
@@ -126,7 +157,7 @@ function look() {
     if (!save) return retire();
     leaveBehind(save);
   }
-  if (document.hidden) return;
+  if (off || document.hidden) return;
   const t = (looked = now());
   const video = choose(t);
   if (video !== wanted) {
@@ -169,12 +200,32 @@ function measure(video) {
 // The player got another size, or was taken out of the page.
 const shape = new ResizeObserver(() => current && soon(0));
 
+// On a small player the browser's own ⋮ menu opens right over the button, and
+// nothing tells a script about it, except that the browser knows whether
+// anything is painted over the button. It stays away then, until the pointer
+// has left that video. (In a frame the browser says so of everything, as long
+// as something of the page around it reaches over the frame: only a change counts.)
+let isClear = false;
+const cover = new IntersectionObserver(
+  (entries) => {
+    const was = isClear;
+    isClear = entries.at(-1).isVisible;
+    if (isClear || !was || !current || !view.isShown()) return;
+    menuOf = current;
+    soon(0);
+  },
+  { trackVisibility: true, delay: 100 }
+);
+
 function leave() {
   last = current;
   left = now();
-  parked = pointer && view.hit(pointer.x, pointer.y) ? pointer : null;
+  // Scrolled away under the pointer, which has not moved: that counts, too.
+  const wasUnder = !!pointer && !!under && left - under.at < 1000 && Math.hypot(pointer.x - under.x, pointer.y - under.y) < 3;
+  parked = wasUnder || (pointer && view.hit(pointer.x, pointer.y)) ? pointer : null;
   current = null;
   shape.disconnect();
+  cover.disconnect();
   view.hide();
   tell(false);
 }
@@ -183,12 +234,15 @@ function leave() {
 
 let small = false; // is there only room for the icon?
 let spot = null; // where on the visible part the button is: { right, top }
+let home = null; // … and where it was with a short word: it goes back there after a message
 let spotFor = ""; // … for which size of it
+let sizeThen = ""; // … and how big the button was then
 let checked = 0; // when that spot was last known to be free
 let wasOn = false; // the pointer was on the button
 let surprise = null; // { x, y, until }: the button has just come up under the pointer there
 let parked = null; // the pointer was on the button when that went: from post to post of a feed it waits there for the next
-let menuOf = null; // the video whose menu was opened, see hasMenuAt()
+let under = null; // { x, y, at }: where the pointer was when it was last on the button
+let menuOf = null; // the video whose menu was opened, see `cover`
 let doing = "save"; // what a click on the button does …
 let turned = -Infinity; // … and since when, if that has changed before the person's eyes
 const spots = new Map(); // size -> the spot that was free for it: the next one of that size gets it at once
@@ -216,23 +270,28 @@ function arrange(video, visible) {
   const size = `${Math.round(wide(area))} ${Math.round(high(area))}`;
   const whole = { x: image.right - area.right < 1, y: area.top - image.top < 1 };
   const isNew = moved || size !== spotFor;
-  if (isNew) small = wide(area) < 230 || high(area) < 110;
+  if (isNew) home = null;
+  if (isNew) small = wide(area) < NARROW || high(area) < 110; // … or three times its height
   view.draw(looks, small, !moved);
   const isOn = !moved && !!pointer && view.hit(pointer.x, pointer.y);
   // When the pointer gets there something may have opened in that place: a menu,
   // under the site's own button. After that it does not move under the pointer.
-  if (isNew || (isOn ? !wasOn : t - checked > (t - since < 1000 ? 300 : 1000))) {
+  // (A longer message needs more room.)
+  const isLonger = looks.full && view.sizeNow() !== sizeThen; // … also when the pointer is on it: Edge's bar would hide it
+  if (isNew || isLonger || (isOn ? !wasOn : view.sizeNow() !== sizeThen || t - checked > (t - since < 1000 ? 300 : 1000))) {
     const margin = inset(small ? 8 : wide(area) > 900 ? 16 : 12, cornerOf(video, area), 11);
     const kind = `${size} ${Math.round(margin)}`;
-    spot = findRoom(video, area, margin, isNew ? spots.get(kind) : spot);
+    spot = findRoom(video, area, margin, isNew ? spots.get(kind) : looks.full ? spot : home);
     if (!spot && !small) {
       view.draw(looks, (small = true), false);
       spot = findRoom(video, area, margin);
     }
     spot ??= findRoom(video, area, margin, null, 1) ?? { right: 8, top: 8 };
     spotFor = size;
+    sizeThen = view.sizeNow();
     checked = t;
-    if (whole.x && whole.y) spots.set(kind, spot);
+    if (!looks.full) home = spot;
+    if (whole.x && whole.y && !looks.full) spots.set(kind, spot);
     if (spots.size > 50) spots.delete(spots.keys().next().value);
   }
   wasOn = isOn;
@@ -246,19 +305,29 @@ function arrange(video, visible) {
   if (pointer && !resting) {
     const isUnder = view.hit(pointer.x, pointer.y);
     view.hover(isUnder && !pointer.touch);
+    if (isUnder) under = { x: pointer.x, y: pointer.y, at: t };
     const isParked = !!parked && Math.hypot(pointer.x - parked.x, pointer.y - parked.y) < 3;
     if (isUnder && !wasThere && !isParked) surprise = { x: pointer.x, y: pointer.y, until: t + NOTICE };
   }
   current = video;
-  if (!moved) return;
-  shape.disconnect();
-  shape.observe(video);
-  tell(true);
+  if (moved) {
+    shape.disconnect();
+    shape.observe(video);
+    cover.disconnect();
+    isClear = false;
+    if (video.controls && high(area) < 320) view.watchWith(cover);
+  }
+  if (!isElsewhere()) tell(true);
 }
 
 function findRoom(video, area, margin, known, depth) {
   const box = view.boxNow();
-  return findSpot({ area, size: { width: wide(box), height: high(box) }, margin, known, depth, inTheWay: (at) => inTheWay(at, video, area) });
+  // Only a message is wide enough to get there, see NARROW.
+  const { left, right, top } = pictureOf(video);
+  const middle = (left + right) / 2;
+  const bar = { left: middle - BAR.width / 2, right: middle + BAR.width / 2, top: top + BAR.top, bottom: top + BAR.bottom };
+  const isUnderBar = (at) => wide(box) > 150 && at.left < bar.right && at.right > bar.left && at.top < bar.bottom && at.bottom > bar.top;
+  return findSpot({ area, size: { width: wide(box), height: high(box) }, margin, known, depth, inTheWay: (at) => inTheWay(at, video, area) ?? (isUnderBar(at) ? bar : null) });
 }
 
 /** Shows at once what has changed about the current video's save. */
@@ -270,23 +339,26 @@ function refresh() {
 function facing(save, moved) {
   const looks = face(save);
   const { does = "save" } = looks;
-  if (does !== doing && !moved) turned = now();
+  if (moved) turned = -Infinity; // what the video before said is over
+  else if (does !== doing) turned = now();
   doing = does;
   return looks;
 }
 
 // --- What happens on the page -----------------------------------------------------------------
-// document.open() takes every listener off a page and its window, these too;
-// players and adverts write themselves into an empty frame that way. So they
-// are kept in a list and put back when the page gets another root element.
+// Whatever may have to be kept from the page comes by way of door.js, which has
+// the first place on the window. The others are kept in a list, because
+// document.open() takes them off (see there, too).
 
 const quietly = { capture: true, passive: true };
 const listeners = [];
-function on(types, listener, options = quietly) {
-  for (const type of types.split(" ")) listeners.push([type, listener, options]);
+function on(types, listener) {
+  for (const type of types.split(" ")) listeners.push([type, listener, quietly]);
 }
-const listen = () => listeners.forEach((one) => addEventListener(...one)); // no effect on those that are still there
+let own = []; // … without those that door.js calls
+const listen = () => own.forEach((one) => addEventListener(...one)); // no effect on those that are still there
 const roots = new MutationObserver(listen);
+let closeDoor = () => {};
 
 function onPointer(e) {
   if (!e.isTrusted) return;
@@ -342,23 +414,19 @@ on("fullscreenchange toggle", (e) => {
 
 // Tab to one of a player's controls brings the button, and the next Tab goes to it.
 let tabbed = false;
-on(
-  "keydown keypress keyup",
-  (e) => {
-    const pressed = e.type === "keydown";
-    if (pressed) tabbed = e.key === "Tab" || (tabbed && e.key === "Shift");
-    // On the button these press it, and are not a player's shortcuts. The browser still acts on them …
-    if ((e.key === "Enter" || e.key === " ") && view.isOurs(e.target)) {
-      e.stopImmediatePropagation();
-      if (resting) e.preventDefault(); // … unless nobody could see what they would press
-    }
-    if (pressed && (keyboard || view.isFocused())) {
-      typed = now();
-      soon(0);
-    }
-  },
-  { capture: true, passive: false }
-);
+on("keydown keypress keyup", (e) => {
+  const pressed = e.type === "keydown";
+  if (pressed) tabbed = e.key === "Tab" || (tabbed && e.key === "Shift");
+  // On the button these press it, and are not a player's shortcuts. The browser still acts on them …
+  if ((e.key === "Enter" || e.key === " ") && view.isOurs(e.target)) {
+    e.stopImmediatePropagation();
+    if (resting) e.preventDefault(); // … unless nobody could see what they would press
+  }
+  if (pressed && (keyboard || view.isFocused())) {
+    typed = now();
+    soon(0);
+  }
+});
 on("focusin", (e) => {
   if (view.isOurs(e.target)) return;
   const control = focusedIn(e.target);
@@ -376,11 +444,8 @@ on("focusout", (e) => {
 });
 
 // One button on the page: a frame that shows it tells the others, which take
-// theirs back (a save may still be running there). Only this listener gets to
-// see the message: it is on every window before any script of the page. The
-// mark tells it apart without having to unpack everybody else's messages.
-const SHOWN = "video-button:shown";
-const HIDDEN = "video-button:hidden";
+// theirs back (a save may still be running there). door.js keeps these messages
+// from the page.
 let told = false;
 
 function tell(isShown) {
@@ -394,11 +459,10 @@ function tell(isShown) {
   visit(top);
 }
 on("message", (e) => {
-  if (!e.userActivation || (e.data !== SHOWN && e.data !== HIDDEN)) return;
-  e.stopImmediatePropagation();
   if (e.data === SHOWN) {
     elsewhere = e.source;
     keyboard = null;
+    told = false; // that is the one they know of now
     // The pointer is there now, whether or not this frame was told that it left.
     if (pointer && now() - pointer.at > PACE) pointer = null;
   } else if (e.source === elsewhere) elsewhere = null;
@@ -407,27 +471,32 @@ on("message", (e) => {
 
 // --- Clicks -----------------------------------------------------------------------------------------
 // The page must not see a click on the button: it would pause the video, follow
-// a link, close a dialog. These listeners are on the window before any of the
-// page's own, and they go by position: the element under the pointer is the
-// page's (see view.js).
+// a link, close a dialog. It is known by its position: the element under the
+// pointer is the page's (see view.js).
 
 let press = null; // the pointer went down on the button: { video, main }; everything up to the click is ours
+let clicked = null; // … and where it did so the last time: { x, y, at }
 
-on("pointerdown mousedown pointerup mouseup click dblclick auxclick contextmenu pointercancel", onPress, { capture: true, passive: false });
-on("touchstart touchend", onPress); // waiting for these would hold up scrolling with a finger
+on("pointerdown mousedown pointerup mouseup click dblclick auxclick contextmenu pointercancel touchstart touchend", onPress);
 
 function onPress(e) {
+  if (!e.isTrusted) return; // made up by a script
   // No pointer gets to the button itself: this is a key, or a screen reader that presses it.
   const isAsked = view.isHost(e.target) || (e.type === "click" && e.detail === 0 && view.isOurs(e.target));
   if (e.type === "pointerdown" && !isAsked) {
     tabbed = false;
     if (e.pointerType === "touch") onPointer(e);
     const { clientX: x, clientY: y } = e;
-    const isOn = e.isTrusted && !!current && view.hit(x, y) && isMeant(e);
+    const isOn = !!current && view.hit(x, y) && isMeant(e);
     const video = isOn ? underButton() : null;
     press = isOn && !isUnderPopover(x, y, video ?? current) ? { video, main: e.button === 0 } : null;
-    if (press?.main) view.press(true);
-    if (!press && hasMenuAt(e)) menuOf = e.target;
+    if (press?.main) {
+      view.press(true);
+      clicked = { x, y, at: now() };
+    } else if (!press && clicked && now() - clicked.at < GROUND && Math.hypot(x - clicked.x, y - clicked.y) < 12) {
+      // The second click, by habit, after "Try again" has made way for a shorter word: not for the page either.
+      press = { video: null, main: false };
+    }
   }
   if (!isAsked && !press) {
     if (e.type !== "click" || !current) return;
@@ -437,7 +506,7 @@ function onPress(e) {
   }
   e.stopImmediatePropagation();
   if (e.cancelable) e.preventDefault();
-  if (isAsked) return void (e.type === "click" && e.isTrusted && activate(current));
+  if (isAsked) return void (e.type === "click" && activate(current));
   if (e.type !== "pointerup" && e.type !== "pointercancel") return;
   view.press(false);
   if (e.type === "pointerup" && press.main && view.hit(e.clientX, e.clientY)) activate(press.video);
@@ -449,17 +518,6 @@ function onPress(e) {
 function isMeant(e) {
   if (!surprise || now() > surprise.until) return true;
   return e.pointerType !== "touch" && Math.hypot(e.clientX - surprise.x, e.clientY - surprise.y) > 6;
-}
-
-/**
- * On a small player the browser's own ⋮ menu opens right over the button, and
- * nothing tells a script about it: the button stays away until the pointer has
- * left that video.
- */
-function hasMenuAt({ target, clientX, clientY }) {
-  if (target.localName !== "video" || !target.controls) return false;
-  const box = target.getBoundingClientRect();
-  return high(box) < 320 && box.right - clientX < 56 && box.bottom - clientY < 80;
 }
 
 /** The video under the button at this moment: feeds swap their players while the pointer rests. */
@@ -474,9 +532,9 @@ let activated = { video: null, at: 0 };
 
 function activate(video) {
   if (!video) return;
-  // A click that was on its way while "99%" became "Reload the page …" was not meant for that.
-  if (now() - turned < READ) return;
   const save = shown(video);
+  // A click that was on its way while "99%" became "Reload the page …" was not meant for that.
+  if (now() - turned < (save?.state === "done" ? DONE : READ)) return;
   const { does = "save" } = face(save);
   if (does === "reload") return reload();
   // The second half of a double click does nothing, whatever became of the first.
@@ -664,9 +722,6 @@ async function askSite(video) {
 // the worker puts the new one into the page (extension/fresh.js), which says so;
 // a click that the old one could not get rid of is handed over to it.
 
-const HERE = "vdl:here"; // the new script has arrived
-const CLICKED = "vdl:clicked"; // … the old one tells it, at once: there was a click here ("x y")
-
 let orphan = null; // the save of such a click
 let retired = false;
 
@@ -691,37 +746,47 @@ on(HERE, () => {
 /** Leaves the page as if it had never been there. */
 function retire() {
   retired = true;
-  for (const one of listeners) removeEventListener(...one);
-  for (const observer of [roots, eye, shape]) observer.disconnect();
+  closeDoor();
+  for (const one of own) removeEventListener(...one);
+  for (const observer of [roots, eye, shape, cover]) observer.disconnect();
   if (current) tell(false);
   wanted = current = orphan = null;
   view.remove();
+  try {
+    unfollow();
+  } catch {} // the extension is gone, and its events with it
   clearTimeout(watching);
   clearTimeout(timer);
   due = -Infinity; // nothing is planned any more
 }
 
-function arrive() {
-  chrome.runtime.onMessage.addListener(onMessage);
-  listen();
-  roots.observe(document, { childList: true });
-  let point = null;
-  const hearing = (e) => (point = e.detail.split(" ").map(Number));
-  addEventListener(CLICKED, hearing);
-  dispatchEvent(new CustomEvent(HERE));
-  removeEventListener(CLICKED, hearing);
-  // Only after a click of the person's own, and only when the worker has put this
-  // script into a page that was open already (extension/fresh.js). A page can be
-  // waiting in a frame of its own before any script comes with that, and would
-  // pass off a click on anything as one on the button.
-  if (!point || !globalThis.comesLater || !navigator.userActivation.isActive) return;
+// This is the new one, and that was the click. (Only door.js can say so, not the page.)
+on(CLICKED, (e) => {
+  const point = e.detail.split(" ").map(Number);
   searchRoots(...point);
   activate(videoAt(...point));
-}
+});
 
-// The worker and the popup both put this script into pages that are without it,
-// possibly at the same moment. One button is enough.
-if (!globalThis.hasVideoButton) {
-  globalThis.hasVideoButton = true;
-  arrive();
+/**
+ * Called by door.js once there is a video in this frame.
+ * @param held the types of events that it passes on
+ * @param first the event that told of the video, if it was one
+ * @param pointer the event that said where the pointer is, if it is in this frame
+ * @param close takes the door off the page
+ * @returns the listeners for those types: { [type]: listener }
+ */
+export function enter({ held, first, pointer: moved, close }) {
+  closeDoor = close;
+  if (first?.type === "loadstart") noteLoad(first); // too late for the listener of its own
+  if (moved) {
+    onPointer(moved);
+    pointer.at = moved.timeStamp; // at rest since then
+  }
+  chrome.runtime.onMessage.addListener(onMessage);
+  followSwitch();
+  const isHeld = ([type]) => held.includes(type);
+  own = listeners.filter((one) => !isHeld(one));
+  listen();
+  roots.observe(document, { childList: true });
+  return Object.fromEntries(listeners.filter(isHeld));
 }

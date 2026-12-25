@@ -17,7 +17,7 @@ thing: this video, saved.
 - **It never costs a click that was meant for the page.** It moves aside for
   anything clickable, its own clicks never reach the page, and a click in the moment in
   which it comes up under the pointer is still the page's.
-- **It says what is true.** Never "Downloaded" before the file is there, never a
+- **It says what is true.** Never "Saved" before the file is there, never a
   percentage that is not known, never silence after a click.
 
 ## Colour
@@ -48,13 +48,16 @@ step is one click away.
 
 ## Shape, size, type
 
-|                   | Normal               | Small player (under 230 px wide or 110 px high) | With a message |
+|                   | Normal               | Small player (under 320 px wide or 110 px high) | With a message |
 | ----------------- | -------------------- | ------------------------ | ------------------------ |
 | Shows             | icon and word        | icon only                | icon and two lines, always in full |
-| Size              | 34 px high           | 32 × 32 px               | up to 270 px wide        |
+| Size              | 34 px high; one width for all the words of a download, 107 px in English | 32 × 32 px | up to 270 px wide |
 | Radius            | 11 px                | 10 px                    | 11 px                    |
 | From the corner   | 12 px (16 px on videos over 900 px wide) | 8 px | the same as the button had |
 
+- **Nothing jumps.** From "Download" to "Saved" the button keeps its size, and the icon its place: no other word of
+  a download is longer than the first one, in any language, and the button is never narrower than that. Only a
+  message needs more room; it begins in the same corner.
 - 11 px on 34 px is neither a pill, which would look like a chip of the player's, nor
   the square of an advert. On rounded and round players the button moves inwards until
   the curve no longer cuts into it.
@@ -74,25 +77,30 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
 | --- | --- | --- | --- | --- |
 | ready | arrow into a tray | Download | saves | no |
 | preparing | turning ring | Preparing | nothing | yes |
-| downloading | ring that fills, or turns | 42%, or Downloading | nothing | yes |
+| downloading | ring that fills, or turns | 42%, or Saving | nothing | yes |
 | paused, or the browser asks | pause | Paused, and the question | nothing | yes |
 | recording a live stream | red dot | Stop and save | ends it and saves | yes |
-| saved | check | Downloaded (Without sound, or Only in 360p, when that is so) | saves it again | 4 s |
+| saved | check | Saved (and Without sound, or Only in 360p, when that is so) | saves it again | 4 s |
 | failed | exclamation mark | the reason, and Try again | tries again | 12 s |
 | failed, but it could be recorded | exclamation mark | the reason, and Reload the page and record it, about 3 min; if so, on a third line in amber: What you typed on this page will be lost | does that | 12 s |
 | waiting for the page to play it | red dot | Waiting for the video, and Press play to record it, or Recording starts after the advert | nothing | yes |
 | being recorded | ring that fills | Recording 42%, Keep this page open, or click to stop | gives it up | yes |
 | clicked when the extension had just gone | round arrow | The extension was stopped, Reload the page, then try again | reloads the page | 12 s |
 
-- 100 % is only ever said by "Downloaded".
+- 100 % is only ever said by "Saved".
+- "Saving" and "Saved", as in the toolbar popup. "Downloading" and "Downloaded" would say the same, and make the button wider
+  than its first word.
 - A state belongs to the video that was clicked, not to the `<video>` element: feeds put
   other posts into the same one. When in doubt the button is an ordinary one again.
-- The posts of a feed are often of one length, so a length alone proves nothing. "Downloaded" on a post that
+- The posts of a feed are often of one length, so a length alone proves nothing. "Saved" on a post that
   nobody saved is the worst thing the button could say: people believe it and scroll on.
 - A click that ends something says so first ("or click to stop"), and one that loads the page again says that,
   how long it takes, and what is lost by it. These words are never cut down to an icon.
 - When the button begins to say something else, a click in the next 400 ms does nothing: it was on its way
-  before anybody could have read that.
+  before anybody could have read that. After "Saved" that lasts a second: one more click by habit does
+  not save the video twice.
+- The place where the button was clicked stays its own for 2 s, also when a message has become a short word
+  again and the button no longer reaches there. The second click by habit never pauses the video or follows a link.
 - A failure older than a minute is no news. The button offers the download again.
 - When the extension is updated, switched off or removed, its button leaves every open page at once. A click
   in that moment is handed over to the new one; when none comes within 3 s, the button says so.
@@ -111,9 +119,15 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
   click on the page and when the pointer gets to it: a menu may have opened there. Then it does not move under the pointer.
 - A click within 250 ms after it came up under a pointer that did not move goes to the page. (Two quick taps are a
   "like" on many sites.)
-- The browser's own ⋮ menu on a small player opens over that corner, and no script hears of it: after a click
-  there the button stays away until the pointer has left the video.
+- The browser's own ⋮ menu on a small player opens over that corner, and no script hears of it. But the browser
+  says when something is painted over the button: then it stays away until the pointer has left the video.
+- Edge draws a bar of its own (picture in picture, Enhance) over a video that is pointed at. It is a window of the browser, in front
+  of everything on the page. Measured in Edge 159: in the middle, 20 to 60 px below the top edge, 76 px wide, 40 px on a video of 300 px
+  or less. The button lies beside it on any video from 320 px, and is only the icon below that. A message does not fit beside
+  it on videos under about 640 px, and goes below it.
 - One button on the whole page, frames included.
+- Not where the person has switched it off in the toolbar popup, for one site or for all: gone at once from every open page, and every
+  click there is the page's. An embedded player goes with the page it is in. A save that is on its way goes on.
 
 ## Motion
 
@@ -150,4 +164,17 @@ With reduced motion nothing moves or scales; the ring breathes instead of turnin
 - `pointer-events: none`. Clicks are taken by their position, before the page gets them. So hover
   previews go on under the button, the player keeps its focus, and full screen works. The price: the cursor
   over the button is the page's.
-- No fonts, no images, no framework: 32 KB in every frame, and nothing runs until the pointer moves.
+- No fonts, no images, no framework.
+- In every frame of every page there is only a door (`src/button/door.js`, 2 KB): it has the first place on the window,
+  so that a click on the button can be kept from the page, and looks out for a video. All the rest comes in with the
+  first one that loads.
+
+## The toolbar popup
+
+For the moments when the button is not enough. The same ink, paper and sky, corners of 11 px for cards and 8 px for controls, the
+same typeface; paper with ink buttons in light, ink with sky buttons in dark. In this order: the videos of the page, what is on its way,
+what went wrong, the switches.
+
+- **Two switches**, for this site and for all. They say where the button shows, so on means shown. (`extension/off.js`)
+- **Copy details** only after a failed save (on its own site for a week, on another one for an hour, the latest) or when no video was
+  found. What is copied can be read there first. Nothing is ever sent. (`extension/report.js`)

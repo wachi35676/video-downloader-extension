@@ -11,6 +11,7 @@ the page's own world (MAIN)          src/page/sites/<site>.js   what is this <vi
    ^ vdl:ask   | vdl:answer          (events, see src/shared/channel.js)
    |           v
 the extension's world, every frame   src/button/                draws the button, finds the video, takes the click
+                                                                (all but door.js only once there is a video)
    |  "save"   ^ "save-state"
    v           |
 service worker                       extension/save.js          options in order until one gives a file

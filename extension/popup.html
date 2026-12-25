@@ -4,29 +4,38 @@
 <meta charset="utf-8">
 <title>Video Downloader</title>
 <style>
+  /* The colours and corners of the button on the video (DESIGN.md): ink, paper, sky. */
   :root {
-    --bg: #ffffff;
-    --surface: #f5f6f8;
-    --border: #e2e4e9;
-    --text: #1d2026;
-    --muted: #697080;
-    --accent: #2f6fde;
-    --accent-text: #ffffff;
-    --danger: #d32f2f;
-    --highlight: #fff3c4;
+    --bg: oklch(0.985 0.003 262);
+    --surface: oklch(1 0 0);
+    --pointed: oklch(0.955 0.014 255);
+    --border: oklch(0.89 0.01 262);
+    --control: oklch(0.62 0.02 262);
+    --text: oklch(0.21 0.028 262);
+    --muted: oklch(0.5 0.025 262);
+    --accent: oklch(0.21 0.028 262);
+    --accent-pointed: oklch(0.31 0.045 262);
+    --accent-text: oklch(0.985 0.003 262);
+    --sky: oklch(0.52 0.13 252);
+    --danger: oklch(0.52 0.19 27);
+    --danger-text: oklch(1 0 0);
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #1c1e22;
-      --surface: #26292e;
-      --border: #363a41;
-      --text: #e8eaee;
-      --muted: #9aa1ad;
-      --accent: #5b8ff0;
-      --accent-text: #0e1420;
-      --danger: #ef6b6b;
-      --highlight: #3a3420;
+      --bg: oklch(0.21 0.028 262);
+      --surface: oklch(0.255 0.032 262);
+      --pointed: oklch(0.31 0.045 262);
+      --border: oklch(0.36 0.035 262);
+      --control: oklch(0.6 0.03 262);
+      --text: oklch(0.985 0.003 262);
+      --muted: oklch(0.76 0.02 262);
+      --accent: oklch(0.81 0.105 248);
+      --accent-pointed: oklch(0.87 0.075 248);
+      --accent-text: oklch(0.21 0.028 262);
+      --sky: oklch(0.81 0.105 248);
+      --danger: oklch(0.71 0.18 25);
+      --danger-text: oklch(0.21 0.028 262);
     }
   }
   * { box-sizing: border-box; }
@@ -36,7 +45,8 @@
     max-height: 580px;
     background: var(--bg);
     color: var(--text);
-    font: 13px/1.4 system-ui, -apple-system, "Hiragino Sans", sans-serif;
+    font: 13px/18px "Segoe UI Variable Text", "Segoe UI", system-ui, "Hiragino Sans", sans-serif;
+    font-variant-numeric: tabular-nums;
   }
   /* The same space on every side of the popup, and between sections. */
   section { padding: 12px; }
@@ -54,22 +64,22 @@
     gap: 10px;
     padding: 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 11px;
     background: var(--surface);
   }
   .item + .item { margin-top: 8px; }
-  .item:hover { background: var(--highlight); }
+  .item:hover { background: var(--pointed); }
   .thumb {
     width: 96px;
     height: 54px;
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--border) center / cover no-repeat;
     display: grid;
     place-items: center;
     color: var(--muted);
     font-size: 11px;
   }
-  .thumb video { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; }
+  .thumb video { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
   .body { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .title {
     width: 100%;
@@ -90,14 +100,14 @@
     border: 1px solid var(--border);
     background: var(--bg);
   }
-  .tag.playing { color: var(--accent); border-color: var(--accent); }
+  .tag.playing { color: var(--sky); border-color: var(--sky); }
   .tag.warn { color: var(--danger); border-color: var(--danger); }
   /* The status note ("added", etc.) gets its own line so it never squeezes the buttons. */
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   button {
-    padding: 4px 10px;
+    padding: 5px 12px;
     border: 0;
-    border-radius: 5px;
+    border-radius: 8px;
     background: var(--accent);
     color: var(--accent-text);
     font: inherit;
@@ -105,15 +115,18 @@
     white-space: nowrap;
     cursor: pointer;
   }
+  button:hover:enabled { background: var(--accent-pointed); }
+  :focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
   button:disabled { opacity: 0.45; cursor: default; }
-  button.secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
-  button.stop { background: var(--danger); color: #fff; }
+  button.secondary { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+  button.secondary:hover:enabled { background: var(--pointed); }
+  button.stop, button.stop:hover:enabled { background: var(--danger); color: var(--danger-text); }
   .note { color: var(--muted); font-size: 11px; }
   .actions .note { flex-basis: 100%; }
   select.quality {
-    padding: 3px 4px;
+    padding: 4px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: 8px;
     background: var(--surface);
     color: var(--text);
     font: inherit;
@@ -123,9 +136,53 @@
   .job + .job { margin-top: 10px; }
   .job .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
-  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
+  .bar > div { height: 100%; width: 0; background: var(--sky); transition: width 0.3s; }
   .bar.live > div { width: 100%; background: var(--danger); opacity: 0.7; }
   .bar.waiting > div { width: 0; }
+  #report p { margin: 0 0 8px; }
+  #report .note { flex-basis: auto; font-size: 12px; }
+  #report details { margin-top: 8px; }
+  summary { width: fit-content; border-radius: 4px; color: var(--muted); font-size: 12px; cursor: pointer; }
+  summary:hover { color: var(--text); }
+  #report pre {
+    max-height: 160px;
+    margin: 6px 0 0;
+    padding: 8px 10px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    font: 11px/16px Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; cursor: pointer; }
+  .switch span { min-width: 0; overflow-wrap: anywhere; }
+  .switch:has(:disabled) { color: var(--muted); cursor: default; }
+  .switch input {
+    appearance: none;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    padding: 3px;
+    border: 1px solid var(--control);
+    border-radius: 10px;
+    background: transparent;
+    cursor: inherit;
+  }
+  .switch input::before { content: ""; display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--control); transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .switch input:checked { border-color: var(--accent); background: var(--accent); }
+  .switch input:checked::before { background: var(--accent-text); transform: translateX(16px); }
+  .switch input:disabled { opacity: 0.45; }
+  :dir(rtl) .switch input:checked::before, .switch input:checked:dir(rtl)::before { transform: translateX(-16px); }
+  @media (prefers-reduced-motion: reduce) { .switch input::before, .bar > div { transition: none; } }
+  @media (forced-colors: active) {
+    .switch input::before { background: CanvasText; }
+    .switch input:checked { background: Highlight; forced-color-adjust: none; }
+    .switch input:checked::before { background: HighlightText; }
+  }
 </style>
 </head>
 <body>
@@ -136,6 +193,16 @@
   <section id="jobs-section" hidden>
     <h2 data-i18n="downloadsHeading"></h2>
     <div id="jobs"></div>
+  </section>
+  <section id="report" hidden>
+    <p><span id="report-what"></span> <span class="note" data-i18n="reportHint"></span></p>
+    <div class="actions"><button id="copy" class="secondary" data-i18n="btnCopyDetails"></button><span id="copied" class="note" role="status"></span></div>
+    <details><summary data-i18n="reportShow"></summary><pre id="report-text" tabindex="0"></pre></details>
+  </section>
+  <section>
+    <h2 data-i18n="switchHeading"></h2>
+    <label class="switch" id="site-switch" hidden><span id="site-name"></span><input type="checkbox" role="switch" id="on-site"></label>
+    <label class="switch"><span data-i18n="switchEverywhere"></span><input type="checkbox" role="switch" id="on-everywhere"></label>
   </section>
   <script src="popup.js" type="module"></script>
 </body>

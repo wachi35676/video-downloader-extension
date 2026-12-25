@@ -79,7 +79,7 @@ test("percentages: never 100 before it is saved, none that is not known", () => 
   assert.equal(face(save("downloading", { progress: 0.999 })).label, "99%");
   assert.equal(face(save("downloading", { progress: 1 })).label, "99%");
   assert.equal(face(save("downloading", { progress: 0 })).label, "0%");
-  assert.equal(face(save("downloading")).label, "Downloading");
+  assert.equal(face(save("downloading")).label, "Saving");
   assert.equal(face(save("downloading")).progress, null);
 });
 

@@ -4,7 +4,7 @@
 // the next post into the same element, or draw the same post again in a new
 // one. So each save keeps a mark of the content, and an element shows a save's
 // state only while it plays that content. When in doubt it is another video:
-// "Downloaded" on something that was not is worse than no mark at all.
+// "Saved" on something that was not is worse than no mark at all.
 
 /** What tells the content of a <video> apart from another's. */
 export function markOf(video) {

@@ -1303,3 +1303,20 @@ test("the browser was restarted: the button hears that nothing is running", asyn
   await edge.run(1_000);
   assert.deepEqual(await answer, { state: "cancelled" });
 });
+
+// --- For "Copy details" in the popup ----------------------------------------------------------
+
+test("a failure is kept with what was tried, and without any address of a file", async () => {
+  const { edge } = await save({ [A]: status(403), [B]: status(404) }, { source: source(file(`${A}?sig=secret`), file(B)) });
+  const [one, ...more] = edge.local.failures;
+  assert.equal(more.length, 0);
+  assert.deepEqual(one.given, ["file cdn.example", "file cdn.example"]);
+  assert.deepEqual(one.tried.slice(0, 2).map(({ option }) => option), ["file cdn.example", "file cdn.example"]);
+  assert.ok(one.tried.every(({ reason }) => reason));
+  assert.ok(one.page.startsWith("https://www.site.example/") && one.build === "build 1" && one.reason);
+  assert.doesNotMatch(JSON.stringify(one), /secret|a\.mp4|A clip/);
+});
+
+test("what went well, and what the person cancelled, leaves nothing", async () => {
+  assert.equal((await save({ [A]: video() }, { source: source(file(A)) })).edge.local.failures, undefined);
+});

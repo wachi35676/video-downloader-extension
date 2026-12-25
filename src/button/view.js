@@ -13,6 +13,7 @@
 //   security policies and Trusted Types have nothing against.
 
 import { holds } from "./place.js";
+import { usual } from "./words.js";
 
 const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 export const FADE = 140; // ms
@@ -69,6 +70,8 @@ const css = (direction) => `
 @keyframes turn { to { transform: rotate(1turn); } }
 
 .text { display: grid; }
+.room { height: 0; overflow: hidden; visibility: hidden; }
+.room span { display: block; }
 .action, .note { color: oklch(0.81 0.105 248); font-size: 12px; line-height: 16px; }
 .note { color: oklch(0.84 0.13 75); margin-top: 2px; }
 .action:empty, .note:empty { display: none; }
@@ -151,13 +154,17 @@ function build() {
   label = make("span", { class: "label" });
   action = make("span", { class: "action" });
   note = make("span", { class: "note" });
-  pill = make("button", { class: "pill", type: "button" }, icons, make("span", { class: "text" }, label, action, note));
+  // The words of a download take turns in there. There is room for the longest of them from the start,
+  // so the button never changes its size under the pointer.
+  const room = make("span", { class: "room", "aria-hidden": "true" }, ...usual().map((word) => make("span", {}, word)));
+  pill = make("button", { class: "pill", type: "button" }, icons, make("span", { class: "text" }, label, action, note, room));
   quiet = make("div", { class: "quiet", role: "status" });
   stage = make("div", { class: "stage" }, pill, quiet);
   shadow.append(stage);
 }
 
 const isUp = () => !!source && !closing;
+export const isShown = () => visible;
 /** Does the event name the button itself? With no pointer, that is a key or a screen reader. */
 export const isHost = (target) => !!host && target === host;
 export const isFocused = () => !!host?.isConnected && host.getRootNode().activeElement === host;
@@ -170,6 +177,9 @@ export function isOurs(target) {
   return !!around && isFocused();
 }
 export const boxNow = () => host.getBoundingClientRect();
+export const sizeNow = () => `${host.offsetWidth} ${host.offsetHeight}`;
+/** Lets an observer of main.js watch the button. */
+export const watchWith = (observer) => observer.observe(host);
 
 /** Where the person sees it. When its video is taken out of the page it is gone in the same moment; then: where it was. */
 export const boxSeen = () => (source?.isConnected ? (seenAt = boxNow()) : (seenAt ?? boxNow()));

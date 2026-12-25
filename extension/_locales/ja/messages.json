@@ -255,11 +255,11 @@
   "buttonPreparing": {
     "message": "準備中"
   },
-  "buttonDownloading": {
-    "message": "ダウンロード中"
+  "buttonSaving": {
+    "message": "保存中"
   },
-  "buttonDownloaded": {
-    "message": "ダウンロード完了"
+  "buttonSaved": {
+    "message": "保存しました"
   },
   "buttonDownloadAgain": {
     "message": "もう一度ダウンロード"
@@ -463,5 +463,47 @@
         "example": "360"
       }
     }
+  },
+  "switchHeading": {
+    "message": "動画の上のボタン"
+  },
+  "switchSite": {
+    "message": "$site$ で表示する",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "switchEverywhere": {
+    "message": "すべてのサイトで表示する"
+  },
+  "reportFailed": {
+    "message": "$site$ の動画を保存できませんでした。",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "reportNothing": {
+    "message": "このページに動画があるのに見つかりませんか？"
+  },
+  "reportHint": {
+    "message": "詳細をコピーして問題を報告できます。自動で送信されることはありません。"
+  },
+  "btnCopyDetails": {
+    "message": "詳細をコピー"
+  },
+  "noteCopied": {
+    "message": "コピーしました"
+  },
+  "noteNotCopied": {
+    "message": "コピーできませんでした。下のテキストを選択してください。"
+  },
+  "reportShow": {
+    "message": "コピーされる内容を見る"
   }
 }

@@ -277,12 +277,12 @@
     "message": "Preparing",
     "description": "On-video button, right after the click"
   },
-  "buttonDownloading": {
-    "message": "Downloading",
+  "buttonSaving": {
+    "message": "Saving",
     "description": "On-video button, while the video is being saved and no percentage is known"
   },
-  "buttonDownloaded": {
-    "message": "Downloaded",
+  "buttonSaved": {
+    "message": "Saved",
     "description": "On-video button, the video is saved"
   },
   "buttonDownloadAgain": {
@@ -521,5 +521,57 @@
         "example": "360"
       }
     }
+  },
+  "switchHeading": {
+    "message": "Button on videos",
+    "description": "Popup: heading of the two switches"
+  },
+  "switchSite": {
+    "message": "Show it on $site$",
+    "description": "Popup: switch. $1: the site's name, like example.com",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "switchEverywhere": {
+    "message": "Show it on all sites",
+    "description": "Popup: switch; off means no button anywhere"
+  },
+  "reportFailed": {
+    "message": "A video on $site$ couldn't be saved.",
+    "description": "Popup: after a failed save. $1: the site's name",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "reportNothing": {
+    "message": "Is there a video on this page after all?",
+    "description": "Popup: no video was found"
+  },
+  "reportHint": {
+    "message": "Copy the details to report the problem. Nothing is sent on its own.",
+    "description": "Popup: next to the button that copies the details"
+  },
+  "btnCopyDetails": {
+    "message": "Copy details",
+    "description": "Popup: button"
+  },
+  "noteCopied": {
+    "message": "Copied",
+    "description": "Popup: the details are on the clipboard"
+  },
+  "noteNotCopied": {
+    "message": "Couldn't copy. Select the text below instead.",
+    "description": "Popup: the clipboard refused"
+  },
+  "reportShow": {
+    "message": "See what is copied",
+    "description": "Popup: opens the text of the details"
   }
 }

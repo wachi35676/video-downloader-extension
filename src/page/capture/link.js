@@ -17,6 +17,9 @@ function hello(e) {
 }
 
 function link(inner) {
+  // The button has something to say here ("Press play to record it"), and that
+  // may be before the player loads anything: this calls it in (src/button/door.js).
+  void globalThis.videoButton;
   const outer = chrome.runtime.connect({ name: "capture" });
   const waiting = []; // messages of the recorder, in order
   let onTheWay = 0;

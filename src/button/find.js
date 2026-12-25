@@ -6,21 +6,10 @@
 // Everything here only reads the page, and only when main.js asks.
 
 import { around, high, holds, overlap, picture, wide, within } from "./place.js";
+import { insides, stackAt } from "./roots.js";
 
 const all = document.getElementsByTagName("video"); // the browser keeps this up to date
 const roots = new Set(); // shadow roots with a video in them that the pointer has come across
-
-// Components keep their insides in a shadow root, closed ones too. Only these
-// can have one; what the browser builds its own controls from is not our business.
-const COMPONENT = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
-function insides(el) {
-  if (!COMPONENT.test(el.localName)) return null;
-  try {
-    return chrome.dom.openOrClosedShadowRoot(el);
-  } catch {
-    return el.shadowRoot; // not an HTML element, or the extension was updated under the page
-  }
-}
 
 const parentOf = (el) => el.assignedSlot ?? el.parentElement ?? el.getRootNode().host ?? null;
 
@@ -35,24 +24,6 @@ function comesBefore(el, video) {
   let node = video;
   while (node && node.getRootNode() !== el.getRootNode()) node = node.getRootNode().host;
   return !node || !!(el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
-}
-
-/**
- * Everything under a point that takes part in clicks, front first, insides
- * before their hosts. `met` is told about the shadow roots on the way.
- */
-function stackAt(x, y, met = null, scope = document) {
-  const stack = [];
-  for (const el of scope.elementsFromPoint(x, y)) {
-    if (el.getRootNode() !== scope) continue; // of the document around it, which has its own turn
-    const root = insides(el);
-    if (root) {
-      met?.(root);
-      stack.push(...stackAt(x, y, met, root));
-    }
-    stack.push(el);
-  }
-  return stack;
 }
 
 const remember = (root) => {
