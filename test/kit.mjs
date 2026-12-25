@@ -23,15 +23,14 @@ const LOCKS = path.join(os.tmpdir(), "vdl-browser-slots");
 /** The limit for the whole PC; the file "limit" in LOCKS changes it while everyone works. */
 const slots = () => {
   try {
-    return Number(fs.readFileSync(path.join(LOCKS, "limit"), "utf8")) || SLOTS;
+    const limit = parseInt(fs.readFileSync(path.join(LOCKS, "limit"), "utf8"), 10);
+    return Number.isNaN(limit) ? SLOTS : limit; // No new browser at 0: the PC is short of memory.
   } catch {
     return SLOTS;
   }
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Whoever uses this PC comes first: the browsers and ffmpeg inherit this.
-os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
 
 // Edge signs a new profile in with the Windows account by itself
 // (msImplicitSignin). Tests must not carry anyone's account. A second
