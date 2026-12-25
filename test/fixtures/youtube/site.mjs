@@ -11,6 +11,7 @@
 // have to go through the player script (base.js).
 
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import https from "node:https";
 import path from "node:path";
@@ -45,7 +46,7 @@ function make() {
   let hue = 0;
   for (const v of VIDEOS.values()) {
     hue += 47;
-    if (fs.existsSync(file("play", v))) continue;
+    if (fs.existsSync(file("shown", v))) continue;
     const seconds = v === LONG ? 20 : v.seconds;
     // Smaller than YouTube's 1080p, which would take minutes to make, but noisy
     // enough to weigh the same.
@@ -58,9 +59,17 @@ function make() {
     const again = v === LONG ? ["-stream_loop", String(v.seconds / seconds - 1)] : [];
     ff(...again, "-i", "part-v.mp4", "-c", "copy", ...pieces, file("video", v));
     ff(...again, "-i", "part-a.mp4", "-c", "copy", ...pieces, file("audio", v));
-    ff("-i", file("video", v), "-i", file("audio", v), "-vf", "scale=iw/2:ih/2", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "150k", "-c:a", "copy", "-movflags", "+faststart", file("play", v));
+    ff("-i", file("video", v), "-i", file("audio", v), "-vf", "scale=iw/2:ih/2", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "150k", "-c:a", "copy", "-g", "60", "-movflags", "frag_keyframe+empty_moov+default_base_moof", file("shown", v));
   }
   if (!fs.existsSync(path.join(MEDIA, "key.pem"))) execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "30", "-subj", "/CN=stand-in"], { cwd: MEDIA, stdio: "ignore", env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
+}
+
+/** What the page's player shows, as it gets it: the first 20 seconds (`part` 1), or the rest. */
+function shown(v, part) {
+  const data = fs.readFileSync(file("shown", v));
+  let cut = data.length; // after ten fragments of 2 seconds
+  for (let at = 0, n = 0; at < data.length; at += data.readUInt32BE(at)) if (data.toString("latin1", at + 4, at + 8) === "moof" && ++n > 10) cut = Math.min(cut, at);
+  return part === 1 ? data.subarray(0, cut) : data.subarray(cut);
 }
 
 // --- What the real site knows ------------------------------------------------------
@@ -120,12 +129,14 @@ export async function serve({ delay = 30, mbps = 300 } = {}) {
   let free = 0; // when the line is free again
 
   async function send(res, data) {
+    const gone = new AbortController();
+    res.once("close", () => gone.abort());
     for (let at = 0; at < data.length && !res.destroyed; ) {
       const part = data.subarray(at, at + 65536);
       const now = performance.now();
       free = Math.max(free, now) + (part.length * 8) / (site.mbps * 1000);
       if (free - now > 4) await new Promise((r) => setTimeout(r, free - now));
-      if (!res.write(part)) await new Promise((r) => (res.once("drain", r), res.once("close", r)));
+      if (!res.write(part)) await once(res, "drain", { signal: gone.signal }).catch(() => {});
       at += part.length;
     }
     res.end();
@@ -164,7 +175,7 @@ export async function serve({ delay = 30, mbps = 300 } = {}) {
       return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply(entry.body, "https://rr1---sn-stand-in.googlevideo.com")));
     }
     if (url.pathname.startsWith("/s/player/")) return res.writeHead(200, { "content-type": "text/javascript" }).end(fs.readFileSync(path.join(here, "base.js")));
-    if (url.pathname.startsWith("/play/")) return res.writeHead(200, { "content-type": "video/mp4", ...open }).end(fs.readFileSync(file("play", VIDEOS.get(url.pathname.slice(6)))));
+    if (url.pathname.startsWith("/play/")) return res.writeHead(200, { "content-type": "video/mp4", ...open }).end(shown(VIDEOS.get(url.pathname.slice(6)), Number(url.searchParams.get("part"))));
     const options = Object.fromEntries(url.searchParams);
     const [, kind, id] = url.pathname.split("/");
     if (/(^|\.)youtube(-nocookie)?\.com$/.test(host)) {

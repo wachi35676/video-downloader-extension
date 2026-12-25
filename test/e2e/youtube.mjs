@@ -10,7 +10,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { probe, start } from "../kit.mjs";
-import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, VISITOR, WATCH } from "../fixtures/youtube/site.mjs";
+import { nameOf } from "../../src/page/youtube-player.js";
+import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
 
 const site = await serve();
 const t = await start("youtube-e2e", { args: site.browser, fresh: true });
@@ -28,8 +29,8 @@ const said = () => t.worker.evaluate(() => said.splice(0));
 const url = (path) => `https://www.youtube.com/${path}`;
 const own = (from) => site.log.slice(from).filter((e) => e.path === "/youtubei/v1/player" || e.path.startsWith("/s/player/") || (e.host.endsWith("googlevideo.com") && e.method === "GET"));
 
-/** Saves what is on screen and checks that it is `video`, whole, H.264 with AAC, without cookies. */
-async function saves(video, { options, title, playerRequests = 1 } = {}) {
+/** Saves what is on screen and checks that it is `video`, whole, under its name, H.264 with AAC, without cookies. */
+async function saves(video, { options, playerRequests = 1 } = {}) {
   const from = site.log.length;
   await said();
   const r = await t.save(undefined, options);
@@ -38,7 +39,8 @@ async function saves(video, { options, title, playerRequests = 1 } = {}) {
   assert.ok(Math.abs(r.file.seconds - video.seconds) < 0.15, `wanted ${video.seconds} s (${video.id}), got ${r.file.seconds} s`);
   assert.match(r.file.video, /^h264 /);
   assert.equal(r.file.audio, "aac");
-  if (title) assert.equal(r.file.name, title);
+  // A second file of that name is "… (1)".
+  assert.equal(r.file.name.replace(/ \(\d+\)(?=\.mp4$)/, ""), `${nameOf({ ...video, short: video.tall })}.mp4`);
   const asked = own(from);
   assert.deepEqual(asked.filter((e) => e.cookies), [], "no cookies in the extension's requests");
   assert.deepEqual(asked.filter((e) => e.status >= 400), [], "nothing refused");
@@ -111,7 +113,7 @@ try {
     const took = [];
     for (const [i, v] of SHORTS.entries()) {
       if (i) await key("ArrowDown"), await t.wait(1200);
-      took.push((await saves(v, { title: `Stand-in Channel - ${v.title}.mp4` })).took);
+      took.push((await saves(v)).took);
     }
     return `${took.length} of ${SHORTS.length}, ${seconds(took)}`;
   });
@@ -137,21 +139,21 @@ try {
 
   await check("watch page", async () => {
     await t.open(url(`watch?v=${WATCH.id}`), 2500);
-    const { took } = await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    const { took } = await saves(WATCH);
     return `${took} s`;
   });
 
   await check("advert in front: the video, not the advert, as soon as that is over", async () => {
     await t.open(url(`watch?v=${WATCH.id}&advert=12000`), 1500);
     assert.equal(await shown(), ADVERT.id, "the stand-in shows the advert");
-    const { took } = await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    const { took } = await saves(WATCH);
     return `${took} s`;
   });
 
   await check("small player", async () => {
     await t.open(url(`watch?v=${WATCH.id}&small`), 2500);
     assert.equal(await t.page.evaluate(() => location.pathname), "/feed/trending");
-    await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    await saves(WATCH);
   });
 
   await check("hover preview", async () => {
@@ -162,7 +164,7 @@ try {
   for (const host of ["youtube.com", "youtube-nocookie.com"])
     await check(`embed on another site: ${host}`, async () => {
       await t.open(`https://other-site.test/?host=${host}&id=${WATCH.id}`, 3000);
-      await saves(WATCH, { title: `${WATCH.title}.mp4` });
+      await saves(WATCH);
     });
 
   await check("dubbed: the original language", async () => {
@@ -208,7 +210,8 @@ try {
 
   await check("only the stand-in token, and a file small enough for it", async () => {
     await t.open(url(`shorts/${TINY.id}?never`), 1500);
-    await saves(TINY, { title: `Stand-in Channel - ${TINY.title}.mp4` });
+    const { file } = await saves(TINY);
+    assert.match(file.name, /^Stand-in Channel - #tags #only/);
   });
 
   for (const [name, address] of [

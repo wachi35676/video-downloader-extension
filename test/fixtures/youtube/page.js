@@ -20,7 +20,7 @@ const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 // play, and never for a video that is over within the first 20.
 const FIRST = 20;
 const RESERVE = 15;
-const loaded = new Map(); // video id -> seconds of it that the player has
+const loaded = new Map(); // video id -> how many seconds of it were asked for
 
 function send(v) {
   const token = Date.now() - started >= realAt ? "real" : "cold";
@@ -40,13 +40,20 @@ function makePlayer(id) {
   const video = el.querySelector("video");
   let shown = null; // what the player says it is playing
   let wanted = null; // the video the page asked for
-  // The picture comes in one piece here, whatever the player would have of it.
-  Object.defineProperty(video, "buffered", { get: () => ({ length: loaded.has(shown?.id) ? 1 : 0, start: () => 0, end: () => loaded.get(shown.id) }) });
+  let media = null; // { source, buffer } behind the <video>
+  async function feed(v, part) {
+    const { source, buffer } = media;
+    const data = await (await fetch(`https://www.youtube.com/play/${v.id}?part=${part}`)).arrayBuffer();
+    if (media?.source !== source) return;
+    if (data.byteLength) buffer.appendBuffer(data), await new Promise((r) => buffer.addEventListener("updateend", r, { once: true }));
+    if (loaded.get(v.id) >= v.seconds && source.readyState === "open") source.endOfStream();
+  }
   video.addEventListener("timeupdate", () => {
     const has = loaded.get(shown?.id);
     if (!has || has >= shown.seconds || has - video.currentTime >= RESERVE) return;
     loaded.set(shown.id, shown.seconds);
     send(shown);
+    feed(shown, 2);
   });
   Object.assign(el, {
     getVideoData: () => ({ video_id: shown?.id, title: shown?.title, author: shown?.author, isLive: false }),
@@ -59,11 +66,19 @@ function makePlayer(id) {
       shown = front ?? v;
       load(shown);
       el.classList.toggle("ad-showing", !!front);
-      const data = await (await fetch(`https://www.youtube.com/play/${shown.id}`)).blob();
-      if (wanted !== v || shown !== (front ?? v)) return;
-      video.src = URL.createObjectURL(data);
-      if ("paused" in options) return void (video.autoplay = false);
-      video.play().catch(() => {});
+      const now = shown;
+      const source = new MediaSource();
+      media = { source };
+      video.src = URL.createObjectURL(source);
+      await new Promise((r) => source.addEventListener("sourceopen", r, { once: true }));
+      if (media.source !== source) return;
+      media.buffer = source.addSourceBuffer('video/mp4; codecs="avc1.42c01e, mp4a.40.2"');
+      source.duration = now.seconds;
+      if ("paused" in options) video.autoplay = false;
+      else video.play().catch(() => {});
+      // Seen before: the player kept what it had of it.
+      await feed(now, 1);
+      if (loaded.get(now.id) > FIRST && media.source === source) await feed(now, 2);
     },
   });
   video.style.objectFit = "contain";
