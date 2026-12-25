@@ -6,9 +6,11 @@
 // only when the last one fails does the button say so.
 //
 // Everything in the message comes from a page and is not trusted: only
-// http(s) addresses are used, and the file always gets a media extension.
+// http(s) addresses are used (seen.js also gives blob: addresses it has
+// checked), and the file always gets a media extension.
 
-import { enqueue, isStreamUrl } from "./background.js";
+import { enqueue } from "./background.js";
+import { readInPage, seen } from "./seen.js";
 
 const KINDS = ["file", "stream", "media", "youtube"];
 const isWeb = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
@@ -17,21 +19,6 @@ function valid(option) {
   if (!option || !KINDS.includes(option.kind)) return false;
   if (option.kind === "media") return Array.isArray(option.candidates) && option.candidates.length > 0 && option.candidates.every(isWeb);
   return isWeb(option.url);
-}
-
-// What the tab was seen loading for this frame (background.js records it).
-async function seen(video, tabId, frameId) {
-  const { streams = {}, media = {} } = await chrome.storage.session.get(["streams", "media"]);
-  const options = [];
-  const add = (url) => isWeb(url) && options.push({ kind: isStreamUrl(url) ? "stream" : "file", url });
-  add(video.src);
-  if (video.src.startsWith("blob:")) {
-    const manifests = (streams[tabId] ?? []).filter((s) => s.frameId === frameId).sort((a, b) => a.first - b.first);
-    for (const m of manifests) options.push({ kind: "stream", url: m.url });
-    const candidates = (media[tabId] ?? []).filter((m) => m.frameId === frameId).slice(0, 8).map((m) => m.url);
-    if (candidates.length) options.push({ kind: "media", url: candidates[0], candidates, duration: video.duration });
-  }
-  return options;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -49,19 +36,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 async function start({ id, video, source, siteError }, sender) {
   if (siteError) console.warn(siteError);
-  const options = [...(source?.options ?? []).filter(valid), ...(await seen(video, sender.tab.id, sender.frameId))];
-  const title = source?.title || video.title || video.pageTitle || "video";
+  const found = await seen(video, sender.tab.id, sender.frameId, sender.documentId);
+  const options = [...(source?.options ?? []).filter(valid), ...found.options];
+  const title = source?.title || found.title || video.title || video.pageTitle || "video";
   const save = { id, tabId: sender.tab.id, frameId: sender.frameId, title, documentUrl: video.frameUrl, pageUrl: sender.tab.url, options };
-  if (!(await next({ save }))) throw new Error("nothing to download");
+  if (!(await next({ save }))) throw new Error(chrome.i18n.getMessage(found.why));
 }
 
 /** Starts the save's next option. False when there is none left. */
 export async function next({ save }) {
-  const [option, ...rest] = save.options;
+  let [option, ...rest] = save.options;
   if (!option) return false;
+  if (option.kind === "page") {
+    // Only the page can load this one; it hands over what it read.
+    try {
+      const read = await readInPage(save, option.url, (progress) => report({ save }, "downloading", { progress }));
+      option = { ...option, ...read, kind: "file" };
+    } catch (e) {
+      console.warn(e);
+      return next({ save: { ...save, options: rest } });
+    }
+  }
   const job = {
     kind: option.kind === "file" ? "direct" : option.kind,
     url: option.url,
+    ext: option.ext,
+    texts: option.texts,
     candidates: option.candidates,
     duration: option.duration,
     documentUrl: option.referrer ?? save.documentUrl,
