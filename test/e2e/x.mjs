@@ -40,7 +40,7 @@ export const PLACES = {
   space: { url: "https://x.com/SpaceX" },
 };
 
-const pictureOf = (url) => /pbs\.twimg\.com\/([^.?]+)/.exec(url ?? "")?.[1];
+const pictureOf = (url) => /^https:\/\/[^/]+\/([^.?]+)/.exec(url ?? "")?.[1];
 
 /** Remembers every video in the replies the browser gets: { post, name, id, picture, seconds, files }. */
 export function listen(page) {

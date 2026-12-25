@@ -37,14 +37,15 @@ function whole(store, record, depth = DEPTH) {
 
 /** What the store has about one video and one post, for library.add(). */
 export function fromStore(store, key, post) {
-  const variants = [];
-  const found = [{ variants }];
+  // Only what stands in a video's own list counts. A record with a fitting `url`
+  // can also be a link that somebody has written.
+  const isAbout = (ids) => ids?.some((id) => keyOf(store.get(id)?.url) === key);
+  const found = [];
   for (const id of store.getRecordIDs()) {
     const record = store.get(id);
     if (!record) continue;
-    if (typeof record.url === "string" && keyOf(record.url) === key) variants.push(record);
-    else if (record.key === "unified_card") found.push(whole(store, record));
-    else if (post && record.rest_id === post && (record.details || record.legacy)) found.push(whole(store, record));
+    const isPost = post && record.rest_id === post && (record.details || record.legacy);
+    if (isPost || record.key === "unified_card" || isAbout(record.variants?.__refs)) found.push(whole(store, record));
   }
   return found;
 }

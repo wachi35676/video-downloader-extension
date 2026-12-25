@@ -52,6 +52,7 @@ test("nor when the extension came later, and X's own store is read", () => {
     a: { key: "description", value: { __ref: "b" } },
     b: { string_value: text, type: "STRING" },
     ...Object.fromEntries(real.map((variant, n) => [`c${n}`, variant])),
+    d: { duration_millis: 30_000, variants: { __refs: real.map((_, n) => `c${n}`) } }, // X's own list
   };
   const library = createLibrary();
   library.add(fromStore({ getRecordIDs: () => Object.keys(records), get: (id) => records[id] }, ID, "1"));
