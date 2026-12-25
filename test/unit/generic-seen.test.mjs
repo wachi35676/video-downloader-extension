@@ -164,6 +164,21 @@ describe("a stream", () => {
     assert.ok(!asked.includes(disguised));
   });
 
+  test("signed, but its variants are named without the signature (Loom)", async () => {
+    const [m, v] = ["https://cdn.example/77/master.m3u8", "https://cdn.example/77/720.m3u8"];
+    const key = "?Policy=eyJ&Signature=abc&Key-Pair-Id=K1";
+    const net = { [m + key]: master([1280, 720]), [v + key]: playlist(60) };
+    const load = (url) => ({ url: url + key, type: "application/vnd.apple.mpegurl", first: NOW + 100, time: NOW + 100 });
+    // The player's own request for the variant tells the length, or the master's signature does.
+    for (const streams of [[load(m), load(v)], [load(m)]]) {
+      const other = { url: "https://cdn.example/88/index.m3u8", first: NOW + 50, time: NOW + 50 };
+      browser({ net: { ...net, [other.url]: playlist(30) }, streams: [other, ...streams] });
+      const answer = await ask(video());
+      assert.deepEqual([...new Set(urls(answer))], [`stream ${m + key}`]);
+      assert.equal(answer.options[0].duration, 60);
+    }
+  });
+
   test("inside JSON: placed where the player found its first piece", async () => {
     const api = "https://api.example/video/77";
     browser({ net: { [api]: { text: JSON.stringify({ data: [{ hls: playlist(60, "part-") }] }), type: "application/json" } } });

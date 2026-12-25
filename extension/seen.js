@@ -13,7 +13,7 @@
 
 import { isWeb, mayAsk } from "./address.js";
 import { askPlayers, findInside, joinParts, keepPart, measure, openBlob, readPart, readTexts, run } from "./in-page.js";
-import { bare, formatOf, isManifest, isStreamType, isStreamUrl, parseManifest, sameStream } from "./manifests.js";
+import { bare, formatOf, isManifest, isStreamType, isStreamUrl, names, parseManifest, sameStream } from "./manifests.js";
 import { fetchedFiles, match, sameLength, wholeFilms } from "./match.js";
 
 export { isStreamType, isStreamUrl, sameStream } from "./manifests.js";
@@ -135,7 +135,7 @@ export async function unclaimed(tabId, { frameId, documentId, url, cache }, clai
   const { streams = {} } = await chrome.storage.session.get("streams");
   const manifests = [];
   for (const r of streams[tabId] ?? []) if (r.frameId === frameId && r.documentId === documentId && !r.old) note(manifests, r, false);
-  const isClaimed = (m) => claimed.some((s) => [s, ...s.children].some(({ url }) => sameStream(url, m.url)));
+  const isClaimed = (m) => claimed.some((s) => sameStream(s.url, m.url) || names(s, m.url));
   // Parts of a claimed stream, whose addresses have changed since.
   const partOf = (m) => claimed.some((s) => s.master && !m.master && s.live === m.live && (s.live || sameLength(s.duration, m.duration, 0.1)));
   const parsed = await readAll({ tabId, frameId, url, cache }, manifests.filter((m) => !isClaimed(m)).slice(-MAX_READ));
@@ -170,11 +170,24 @@ async function readAll(frame, entries, requests = []) {
   // The variants the player took, else the first.
   const taken = (master) => {
     const films = master.children.filter((c) => c.video);
-    const used = films.filter((c) => requests.some((r) => sameStream(r.url, c.url)) || entries.some((e) => sameStream(e.url, c.url)));
+    const used = films.filter((c) => [...requests, ...entries].some((r) => names({ children: [c] }, r.url)));
     return (used.length ? used.slice(0, 3) : films.slice(0, 1)).map((c) => c.url);
   };
   const masters = streams.filter((s) => s.master);
+  // Players of signed streams add the signature to the variants, which the
+  // master names without. First as the player asked for them, then as written,
+  // then with the master's own.
+  for (const url of masters.flatMap(taken)) {
+    const asked = entries.find((e) => cache.has(e.url) && bare(e.url) === url);
+    if (asked && !cache.has(url)) cache.set(url, cache.get(asked.url));
+  }
   await read(masters.flatMap(taken));
+  const signed = masters.flatMap((m) => {
+    const { origin, search } = new URL(m.url);
+    return search ? taken(m).filter((url) => !cache.has(url) && !url.includes("?") && originOf(url) === origin).map((url) => [url, url + search]) : [];
+  });
+  await read(signed.map(([, url]) => url));
+  for (const [url, full] of signed) if (cache.has(full)) cache.set(url, cache.get(full));
   for (const m of masters) {
     const variants = taken(m).map(parse).filter((v) => !v.unknown);
     if (!variants.length) continue;
@@ -344,8 +357,8 @@ async function streamsFor(video, frame, hints, record, heldText) {
   if (one?.first && found.streams.every((s) => s.type === "HLS" && !s.master && !s.unknown && !s.live)) {
     const before = repliesOf(video, one.first - 5000, one.first + 100).slice(0, 4);
     const inside = before.length ? unpacked(await run(frame, findInside, [before.map((r) => r.url)])) : [];
-    const names = (m) => m.master && m.children.some((c) => found.streams.some((s) => sameStream(c.url, s.url)));
-    found.streams.unshift(...(await read(inside)).filter(names).slice(0, 1));
+    const isMaster = (m) => m.master && found.streams.some((s) => names(m, s.url));
+    found.streams.unshift(...(await read(inside)).filter(isMaster).slice(0, 1));
   }
 
   const clear = found.streams.filter((s) => !s.drm);
@@ -375,7 +388,7 @@ async function streamsFor(video, frame, hints, record, heldText) {
 async function betterStreams(video, frame, hints, now, read) {
   const named = hints.filter((h) => NEAR.includes(h.by) && isWeb(h.url) && (isStreamUrl(h.url) || isStreamType(h.type)) && !sameStream(h.url, now.url));
   if (!named.length || now.unknown || now.live) return [];
-  const mine = (s) => !s.unknown && !s.live && !s.drm && !s.text && !now.children.some((c) => sameStream(c.url, s.url)) && sameLength(s.duration, now.duration);
+  const mine = (s) => !s.unknown && !s.live && !s.drm && !s.text && !names(now, s.url) && sameLength(s.duration, now.duration);
   const others = (await read(named.slice(0, 6).map(({ url }) => ({ url })))).filter(mine);
   // A playlist of one size does not say which: the browser plays it, so ask that.
   const silent = others.filter((s) => !s.levels.length);

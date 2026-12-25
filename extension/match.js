@@ -7,7 +7,7 @@
 // contradict each other decide nothing: then the answer is "can't tell".
 // Saving a neighbour's video is worse than saving none.
 
-import { bare, sameStream } from "./manifests.js";
+import { bare, names, sameStream } from "./manifests.js";
 
 const SLACK = 400; // ms between clocks
 const LEAD = 2000; // ms before a player loads in which the page may already ask for its manifest
@@ -82,7 +82,7 @@ const FORMAT = /^(master|index|main|playlist|manifest|stream|video|prog_index|ch
 // server's copy, the parts of a master nobody could read.
 function sameFilm(a, b, unread) {
   if (sameStream(a.url, b.url)) return true;
-  if (a.children.some((c) => sameStream(c.url, b.url)) || b.children.some((c) => sameStream(c.url, a.url))) return true;
+  if (names(a, b.url) || names(b, a.url)) return true;
   if (a.unknown || b.unknown || a.live !== b.live) return false;
   if (!a.live && !(a.duration && b.duration && Math.abs(a.duration - b.duration) < 0.5)) return false;
   if (a.children.some((c) => b.children.some((d) => bare(c.url) === bare(d.url)))) return true;
@@ -134,9 +134,8 @@ function beats(a, b) {
  * master any other live playlist is one of its parts too.
  */
 export function wholeFilms(streams) {
-  const children = streams.flatMap((s) => s.children);
   const liveMaster = streams.some((s) => s.master && s.live);
-  return streams.filter((s) => s.master || !(s.text || children.some((c) => sameStream(c.url, s.url)) || (liveMaster && s.live && s.type === "HLS" && !s.named)));
+  return streams.filter((s) => s.master || !(s.text || streams.some((m) => names(m, s.url)) || (liveMaster && s.live && s.type === "HLS" && !s.named)));
 }
 
 /**

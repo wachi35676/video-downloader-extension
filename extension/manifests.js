@@ -27,6 +27,12 @@ export function sameStream(a, b) {
   return true;
 }
 
+/**
+ * Does `master` name the playlist at `url`? Players of signed streams (Loom)
+ * add the signature to what the master only has bare.
+ */
+export const names = (master, url) => master.children.some((c) => sameStream(c.url, url) || c.url === bare(url));
+
 const resolve = (uri, base) => {
   try {
     return new URL(uri, base).href;
