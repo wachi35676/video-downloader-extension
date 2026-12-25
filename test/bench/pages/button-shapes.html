@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Shapes and sizes</title>
+<style>
+  body { margin: 0; font: 13px system-ui; background: #f4f4f4; }
+  main { display: flex; flex-wrap: wrap; gap: 28px; padding: 28px; }
+  video { display: block; background: #000; }
+  .cut { overflow: hidden; }
+</style>
+<main>
+  <video id="wide" src="/media/a.mp4" autoplay muted loop style="width:640px;height:240px"></video><!-- bars left and right -->
+  <video id="tall" src="/media/a.mp4" autoplay muted loop style="width:300px;height:420px"></video><!-- bars above and below -->
+  <video id="cover" src="/media/a.mp4" autoplay muted loop style="width:300px;height:420px;object-fit:cover"></video>
+  <video id="attop" src="/media/a.mp4" autoplay muted loop style="width:300px;height:420px;object-position:50% 0"></video>
+  <video id="none" src="/media/b.mp4" autoplay muted loop style="width:1000px;height:520px;object-fit:none"></video>
+  <video id="round16" src="/media/a.mp4" autoplay muted loop style="width:480px;height:270px;border-radius:16px"></video>
+  <div id="round40" class="cut" style="border-radius:40px;width:480px;height:270px"><video src="/media/a.mp4" autoplay muted loop style="width:480px;height:270px"></video></div>
+  <video id="circle" src="/media/a.mp4" autoplay muted loop style="width:300px;height:300px;object-fit:cover;border-radius:50%"></video>
+  <div id="cropped" class="cut" style="width:360px;height:270px;border-radius:24px"><video src="/media/a.mp4" autoplay muted loop style="width:640px;height:360px;margin:-45px 0 0 -140px"></video></div>
+  <div id="turned" style="width:270px;height:480px"><video src="/media/a.mp4" autoplay muted loop style="width:480px;height:270px;transform-origin:0 0;transform:translateX(270px) rotate(90deg)"></video></div>
+  <div id="scaled" style="width:480px;height:270px"><video src="/media/a.mp4" autoplay muted loop style="width:960px;height:540px;transform-origin:0 0;transform:scale(.5)"></video></div>
+  <div id="zoomed" style="zoom:.6"><video src="/media/a.mp4" autoplay muted loop style="width:800px;height:450px"></video></div>
+  <video id="small" src="/media/a.mp4" autoplay muted loop style="width:200px;height:112px"></video>
+  <video id="smallest" src="/media/a.mp4" autoplay muted loop style="width:128px;height:72px"></video>
+  <video id="strip" src="/media/a.mp4" autoplay muted loop style="width:1200px;height:140px;object-fit:cover"></video>
+  <video id="narrow" src="/media/tall.mp4" autoplay muted loop style="width:170px;height:302px"></video>
+</main>
