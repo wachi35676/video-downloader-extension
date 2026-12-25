@@ -112,8 +112,10 @@ For the test kit the button's element has `data-video-button` and `data-state`
   without a Referer: it saves one refused request. What is sent is always the
   address of the page the player is in, as the browser itself would do.
 - `silent: true`, on the source or on one option, when the original has no sound
-  track, so that a file without sound is known to be right. Otherwise such a file
-  is only kept when no other option of the site has the sound.
+  track, so that a file without sound is known to be right. On an option it may
+  also mean: this file is everything the site has, so if it has no sound, there is
+  none. The button never says "no sound" about such a file. Without the mark, a
+  file without sound is only kept when no other option of the site has the sound.
 - `duration` lets the worker reject a file of another length (off by more than 2 s
   and 2 %). Leave it out rather than guess.
 - Addresses are `http(s)`. A page of the internet cannot name one in the person's
