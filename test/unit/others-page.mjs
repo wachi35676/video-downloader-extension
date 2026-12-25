@@ -128,6 +128,7 @@ export function ask(video) {
     window.addEventListener(ANSWER, ({ detail }) => resolve(JSON.parse(detail)), { once: true });
     const event = new CustomEvent(ASK, { detail: '{"n":1}', cancelable: true });
     event.composedPath = () => [video];
+    Object.defineProperty(event, "target", { value: video }); // The window itself is only asked whether there is a script.
     window.dispatchEvent(event);
     if (!event.defaultPrevented) reject(new Error("nobody answers"));
   });
