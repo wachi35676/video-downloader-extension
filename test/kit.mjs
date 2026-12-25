@@ -23,7 +23,8 @@ const LOCKS = path.join(os.tmpdir(), "vdl-browser-slots");
 /** The limit for the whole PC; the file "limit" in LOCKS changes it while everyone works. */
 const slots = () => {
   try {
-    return Number(fs.readFileSync(path.join(LOCKS, "limit"), "utf8")) || SLOTS;
+    const limit = parseInt(fs.readFileSync(path.join(LOCKS, "limit"), "utf8"), 10);
+    return Number.isNaN(limit) ? SLOTS : limit; // No new browser at 0: the PC is short of memory.
   } catch {
     return SLOTS;
   }
