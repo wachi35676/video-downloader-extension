@@ -30,12 +30,13 @@
 //   searched    … and what was found is in the options
 //   failures    { reason, text } of the options tried
 //   now         the attempt that is running (attempt.js)
-//   trash       downloads of ours to be taken back
+//   ids         downloads it has had
+//   trash       … that are to be taken back
 //   show        what the button shows (tell.js)
 //   ended       when it did
 
 import { isWeb, mayAsk } from "./address.js";
-import { anotherLength, attempt, nameFor } from "./attempt.js";
+import { addressOf, anotherLength, attempt, claim, nameFor } from "./attempt.js";
 import { checkDownloads, drop, dropBroken, giveUp, isOurs, noteNaming, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { checkJobs, close, keepJobs, revokeJob, stopJob, sweep } from "./jobs.js";
@@ -370,12 +371,10 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   let save;
   (async () => {
     await loaded;
-    await settled(); // every id is known then
-    const address = ({ now }) => now.file?.url ?? now.option.url;
+    await settled(item.url); // its id is known then
     save =
       running().find(({ now }) => now?.downloadId === item.id) ??
-      running().find((s) => s.now?.asked && s.now.downloadId == null && address(s) === item.url); // the worker was stopped in between
-    if (save) save.now.downloadId = item.id;
+      running().find((s) => s.now?.asked && addressOf(s.now) === item.url && claim(s, item.id)); // the worker was stopped in between
     const filename = save && nameFor(save.now, item);
     if (filename) return { filename, conflictAction: "uniquify" };
     // Not what was looked at, or given up meanwhile.

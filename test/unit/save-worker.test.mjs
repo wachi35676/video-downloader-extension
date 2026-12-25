@@ -348,6 +348,16 @@ test("twenty quick clicks on a page that has loaded a lot, with a stop of the wo
   }
 });
 
+test("a server that does not answer holds up nobody else", async () => {
+  const edge = new Browser({ [A]: ({ by }) => (by === "download" ? silence : video()), [B]: video(1e6), [C]: status(404) });
+  const button = edge.button();
+  button.click({ source: { id: "1", title: "Stuck", options: [file(A), file(C)] } });
+  await edge.run(1_000);
+  const id = button.click({ source: { id: "2", title: "Quick", options: [file(B)] } });
+  await edge.run(1_500);
+  assert.equal(button.about(id).state, "done");
+});
+
 test("streams of different sites run side by side, each with its own Referer", async () => {
   const other = "https://cdn.example/other.m3u8";
   const edge = new Browser({ [M3U8]: guarded(SITE, video(5e6, { speed: 1e6 })), [other]: guarded("https://two.example/", video(5e6, { speed: 1e6 })) });
@@ -758,7 +768,9 @@ test("a live stream from the popup is recorded until it is stopped there", async
 
 // --- The worker is stopped ---------------------------------------------------------------------------------------------
 
+const ODD = "https://CDN.example/Übung 1|2.mp4#t=5"; // the browser writes this address in its own way
 const JOURNEYS = {
+  "an address the browser writes differently": [{ "https://cdn.example/%C3%9Cbung%201|2.mp4": video(3e6, { speed: 1e6 }) }, { source: source(file(ODD)) }],
   "a plain file": [{ [A]: video(3e6, { speed: 1e6 }) }, { source: source(file(A)) }],
   "a guarded file": [{ [A]: guarded(SITE, video(3e6, { speed: 1e6 })) }, { source: source(file(A)) }],
   "a stream": [{ [M3U8]: video(3e6, { speed: 1e6 }) }, { source: source({ kind: "stream", url: M3U8 }) }],
@@ -800,13 +812,15 @@ for (const [name, [servers, message]] of Object.entries(JOURNEYS)) {
 }
 
 // Each save writes the others down with it, in the middle of whatever they do.
-test("three clicks at once, stopped at every call", async () => {
-  const servers = { [A]: video(3e6, { speed: 1e6 }), [B]: guarded(SITE, video(3e6, { speed: 1e6 })), [M3U8]: video(3e6, { speed: 1e6 }) };
-  const messages = [
-    { source: { id: "1", title: "One", options: [file(A)] } },
-    { video: { src: M3U8, title: "Two" } },
-    { video: { src: B, title: "Three" } },
-  ];
+const TOGETHER = {
+  "three different videos": [
+    { [A]: video(3e6, { speed: 1e6 }), [B]: guarded(SITE, video(3e6, { speed: 1e6 })), [M3U8]: video(3e6, { speed: 1e6 }) },
+    [{ source: { id: "1", title: "One", options: [file(A)] } }, { video: { src: M3U8, title: "Two" } }, { video: { src: B, title: "Three" } }],
+  ],
+  "two videos behind one address": [{ [A]: video(3e6, { speed: 1e6 }) }, ["One", "Two"].map((title) => ({ source: { id: title, title, options: [file(A)] } }))],
+};
+for (const [name, [servers, messages]] of Object.entries(TOGETHER)) test(`several clicks at once, stopped at every call: ${name}`, async () => {
+  const names = messages.map(({ source, video }) => `${source?.title ?? video.title}.mp4`).toSorted();
   const run = async (stopAt) => {
     const edge = new Browser(servers);
     const button = edge.button();
@@ -821,7 +835,7 @@ test("three clicks at once, stopped at every call", async () => {
     for (const when of ["before", "after"]) {
       let where;
       const { edge, ends } = await run((n, call) => (n === at ? ((where = `${when} call ${n}, ${call}`), when) : undefined));
-      assert.deepEqual([ends, edge.files.toSorted(), edge.remains, edge.problems], [["done", "done", "done"], ["One.mp4", "Three.mp4", "Two.mp4"], [], []], `stopped ${where}`);
+      assert.deepEqual([ends, edge.files.toSorted(), edge.remains, edge.problems], [messages.map(() => "done"), names, [], []], `stopped ${where}`);
     }
   }
 });
@@ -858,6 +872,39 @@ test("stopped while Edge waits for the file's name: asked for again, with its na
     await edge.run(60_000);
     saved({ edge, button });
     assert.deepEqual(edge.problems, []);
+  }
+});
+
+test("stopped while a slow server has not answered the download yet: one file", async () => {
+  for (const delay of [3_000, 9_000, 20_000]) {
+    for (const ms of [250, 1_000, 2_500]) {
+      const edge = new Browser({ [A]: ({ by }) => video(3e6, { speed: 1e6, delay: by === "download" ? delay : 100 }) });
+      const button = edge.button();
+      button.click({ source: source(file(A)) });
+      await edge.run(ms);
+      edge.kill();
+      await edge.run(120_000);
+      try {
+        saved({ edge, button });
+        assert.deepEqual(edge.problems, []);
+      } catch (e) {
+        e.message = `answer after ${delay} ms, stopped after ${ms} ms: ${e.message}`;
+        throw e;
+      }
+    }
+  }
+});
+
+test("two downloads of one address, and a stop before either has its id", async () => {
+  const servers = { [A]: ({ by }) => video(3e6, { speed: 1e6, delay: by === "download" ? 1_500 : 100 }) };
+  for (const ms of [250, 500, 1_000]) {
+    const edge = new Browser(servers);
+    const button = edge.button();
+    const ids = ["One", "Two"].map((title) => button.click({ source: { id: title, title, options: [file(A)] } }));
+    await edge.run(ms);
+    edge.kill();
+    await edge.run(120_000);
+    assert.deepEqual([ids.map((id) => button.about(id).state), edge.files.toSorted(), edge.remains, edge.problems], [["done", "done"], ["One.mp4", "Two.mp4"], [], []], `stopped after ${ms} ms`);
   }
 });
 
