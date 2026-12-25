@@ -20,6 +20,14 @@ import { chromium } from "playwright";
 export const ROOT = path.resolve(import.meta.dirname, "..");
 const SLOTS = Number(process.env.VDL_SLOTS ?? 6);
 const LOCKS = path.join(os.tmpdir(), "vdl-browser-slots");
+/** The limit for the whole PC; the file "limit" in LOCKS changes it while everyone works. */
+const slots = () => {
+  try {
+    return Number(fs.readFileSync(path.join(LOCKS, "limit"), "utf8")) || SLOTS;
+  } catch {
+    return SLOTS;
+  }
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Whoever uses this PC comes first: the browsers and ffmpeg inherit this.
@@ -45,7 +53,7 @@ const alive = (pid) => {
 async function takeSlot() {
   fs.mkdirSync(LOCKS, { recursive: true });
   for (let said = false; ; await wait(1000)) {
-    for (let i = 0; i < SLOTS; i++) {
+    for (let i = 0; i < slots(); i++) {
       const file = path.join(LOCKS, `slot-${i}`);
       try {
         fs.writeFileSync(file, String(process.pid), { flag: "wx" });
@@ -193,7 +201,11 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
       return video;
     },
 
-    /** The button now, in page coordinates: { x, y, width, height, state } or null. */
+    /**
+     * The button now, in page coordinates: { x, y, width, height, state, covered }
+     * or null. `covered`: something else would get the click. drawn() tells
+     * whether one is still painted anywhere, also when it should be hidden.
+     */
     async button() {
       for (const frame of page.frames()) {
         const b = await frame
@@ -201,7 +213,10 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
             const host = document.querySelector("[data-video-button]");
             if (!host?.matches(":popover-open")) return null;
             const r = host.getBoundingClientRect();
-            return { x: r.x, y: r.y, width: r.width, height: r.height, state: host.dataset.state };
+            // Only what a person could press counts: really drawn, and on top there.
+            if (!host.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !r.width) return null;
+            const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return { x: r.x, y: r.y, width: r.width, height: r.height, state: host.dataset.state, covered: top !== host && !host.contains(top) };
           })
           .catch(() => null);
         if (!b) continue;
@@ -212,6 +227,17 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
       return null;
     },
 
+    /** Is any button painted, whatever it thinks itself? For "does it go away?". */
+    async drawn() {
+      for (const frame of page.frames()) {
+        const yes = await frame
+          .evaluate(() => [...document.querySelectorAll("[data-video-button]")].some((h) => h.getBoundingClientRect().width > 0 && h.checkVisibility({ opacityProperty: true, visibilityProperty: true })))
+          .catch(() => false);
+        if (yes) return true;
+      }
+      return false;
+    },
+
     files: () => fs.readdirSync(downloads).filter((f) => !/\.(crdownload|tmp|part)$/i.test(f)),
 
     /** Point at a video, click its button, wait for the file. */
@@ -219,6 +245,7 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
       const v = await t.point(video);
       const b = await t.button();
       if (!b) return { error: "no button", video: { ...v, frame: undefined } };
+      if (b.covered) return { error: "button covered", button: b };
       const before = new Set(t.files());
       const from = Date.now();
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
