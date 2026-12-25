@@ -1,0 +1,1890 @@
+{
+ "single": {
+  "id": "6718335390845095173",
+  "desc": "Scramble up ur name & I’ll try to guess it😍❤️ #foryoupage #petsoftiktok #aesthetic",
+  "createTime": "1564234358",
+  "author": {
+   "id": "1",
+   "uniqueId": "scout2015",
+   "nickname": "scout2015"
+  },
+  "textExtra": [
+   {
+    "start": 47,
+    "end": 58,
+    "hashtagName": "foryoupage",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 59,
+    "end": 72,
+    "hashtagName": "petsoftiktok",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 73,
+    "end": 83,
+    "hashtagName": "aesthetic",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "6718335390845095173",
+   "width": 576,
+   "height": 1024,
+   "duration": 10,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/a9d18e19b850455597ce9421ea84a228/?a=1988&bti=x&bt=2188&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "downloadAddr": "",
+   "bitrate": 2240963,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "normal",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": "2953029",
+   "videoID": "v090448d0000bku54rjdjlsecfr6vk60",
+   "PlayAddrStruct": {
+    "DataSize": "2953029",
+    "Width": 576,
+    "Height": 1024,
+    "Uri": "v090448d0000bku54rjdjlsecfr6vk60",
+    "UrlList": [
+     "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/a9d18e19b850455597ce9421ea84a228/?a=1988&bti=x&bt=2188&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/a9d18e19b850455597ce9421ea84a228/?a=1988&bti=x&bt=2188&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=6a93ef99b2c04b498b0024abe2c32749&is_play_url=1&item_id=6718335390845095173&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090448d0000bku54rjdjlsecfr6vk60"
+    ],
+    "UrlKey": "v090448d0000bku54rjdjlsecfr6vk60_h264_540p_2240963",
+    "FileHash": "29ff6838e7818dc808b9c093d7f659d7",
+    "FileCs": ""
+   },
+   "volumeInfo": {},
+   "bitrateInfo": [
+    {
+     "Bitrate": 2240963,
+     "QualityType": 20,
+     "BitrateFPS": 30,
+     "GearName": "normal_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": "2953029",
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v090448d0000bku54rjdjlsecfr6vk60_h264_540p_2240963",
+      "FileHash": "29ff6838e7818dc808b9c093d7f659d7",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/a9d18e19b850455597ce9421ea84a228/?a=1988&bti=x&bt=2188&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/a9d18e19b850455597ce9421ea84a228/?a=1988&bti=x&bt=2188&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=6a93ef99b2c04b498b0024abe2c32749&is_play_url=1&item_id=6718335390845095173&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090448d0000bku54rjdjlsecfr6vk60"
+      ]
+     }
+    },
+    {
+     "Bitrate": 1376802,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": "1814281",
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v090448d0000bku54rjdjlsecfr6vk60_h264_540p_1376802",
+      "FileHash": "528cd65277b9aacaee56308f49893c2a",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/dfeb817321c449c9891675ba4552c6b8/?a=1988&bti=x&bt=1344&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/dfeb817321c449c9891675ba4552c6b8/?a=1988&bti=x&bt=1344&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=ef21d97e39f44fb5ba5476fddbad944b&is_play_url=1&item_id=6718335390845095173&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090448d0000bku54rjdjlsecfr6vk60"
+      ]
+     }
+    },
+    {
+     "Bitrate": 1175403,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": "1542130",
+      "Width": 720,
+      "Height": 1280,
+      "UrlKey": "v090448d0000bku54rjdjlsecfr6vk60_bytevc1_720p_1175403",
+      "FileHash": "99bb14d88af1087ce357f46ac31aa7ee",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/oAJ1YCo8ZI3gI84QdUoAmfFbjJ5RAuEPJQjl9f/?a=1988&bti=x&bt=1147&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/oAJ1YCo8ZI3gI84QdUoAmfFbjJ5RAuEPJQjl9f/?a=1988&bti=x&bt=1147&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=0becc46711c542e6959c0aa591549957&is_play_url=1&item_id=6718335390845095173&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090448d0000bku54rjdjlsecfr6vk60"
+      ]
+     }
+    },
+    {
+     "Bitrate": 992286,
+     "QualityType": 25,
+     "BitrateFPS": 30,
+     "GearName": "lowest_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": "1307586",
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v090448d0000bku54rjdjlsecfr6vk60_h264_540p_992286",
+      "FileHash": "8d645c34f02da9e859ac431c9d5258c1",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/b061a7d5c4c74a028371cf5d4174dbc5/?a=1988&bti=x&bt=969&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/b061a7d5c4c74a028371cf5d4174dbc5/?a=1988&bti=x&bt=969&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=1b68bc339aaa4b0da9820e3a30b0ff26&is_play_url=1&item_id=6718335390845095173&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090448d0000bku54rjdjlsecfr6vk60"
+      ]
+     }
+    },
+    {
+     "Bitrate": 916841,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": "1202896",
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v090448d0000bku54rjdjlsecfr6vk60_bytevc1_540p_916841",
+      "FileHash": "b30cf955519b567180761f228736634d",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/o8CbF4J0A5fRk15oIYfjujSmwuZEPdgJQgAJQ9/?a=1988&bti=x&bt=895&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/o8CbF4J0A5fRk15oIYfjujSmwuZEPdgJQgAJQ9/?a=1988&bti=x&bt=895&ft=x&mime_type=video_mp4&rc=x&expire=1798358264&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=6e0fe12f72e8490b91a3c438223f6c84&is_play_url=1&item_id=6718335390845095173&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090448d0000bku54rjdjlsecfr6vk60"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": true,
+  "music": {
+   "title": "original sound",
+   "duration": 10
+  }
+ },
+ "onlyPlayAddrIs1080p": {
+  "id": "7701712207603813650",
+  "desc": "باغاں وچوں میں تے توڑے تیرے لئی گلاب وے میں تے بس کہندا رہندا، آپ جناب وے",
+  "createTime": 1793194616,
+  "author": {
+   "id": "1",
+   "uniqueId": "pml.n.official1",
+   "nickname": "pml.n.official1"
+  },
+  "textExtra": [],
+  "video": {
+   "id": "7701712207603813650",
+   "width": 1920,
+   "height": 1080,
+   "duration": 103,
+   "ratio": "1080p",
+   "playAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037/oQbDUvARQvMAhQBWfcFofreQedGGWJB1gKrm8i/?a=1988&bti=x&bt=1852&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "downloadAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037/oQbDUvARQvMAhQBWfcFofreQedGGWJB1gKrm8i/?a=1988&bti=x&bt=1852&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "bitrate": 1897191,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "normal",
+   "codecType": "h264",
+   "definition": "1080p",
+   "size": 24600403,
+   "videoID": "v14025g50000dbgvk5vog65ngqhfh9ig",
+   "PlayAddrStruct": {
+    "DataSize": 24600403,
+    "FileCs": "c:0-86859-8176",
+    "FileHash": "aa2a7f45c68737111e87dcf0364367c0",
+    "Height": 1080,
+    "Uri": "v14025g50000dbgvk5vog65ngqhfh9ig",
+    "UrlKey": "v14025g50000dbgvk5vog65ngqhfh9ig_h264_1080p_1897191",
+    "UrlList": [
+     "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037/oQbDUvARQvMAhQBWfcFofreQedGGWJB1gKrm8i/?a=1988&bti=x&bt=1852&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037/oQbDUvARQvMAhQBWfcFofreQedGGWJB1gKrm8i/?a=1988&bti=x&bt=1852&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=67f34b6472d2415cafa0c12b364e13a9&is_play_url=1&item_id=7701712207603813650&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14025g50000dbgvk5vog65ngqhfh9ig"
+    ],
+    "Width": 1920
+   },
+   "volumeInfo": {
+    "Loudness": -11.7,
+    "Peak": 0.91201
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 1481753,
+     "QualityType": 2,
+     "BitrateFPS": 50,
+     "GearName": "adapt_lowest_1080_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 19204835,
+      "Width": 1920,
+      "Height": 1080,
+      "UrlKey": "v14025g50000dbgvk5vog65ngqhfh9ig_bytevc1_1080p_1481753",
+      "FileHash": "1ef15dd01634df18204d8f8d8bf0223c",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pv-0037/oM8TEADEroUfxoHKeAAfrAAwRADVXvDLuXzDFC/media-video-hvc1/?a=1988&bti=x&bt=1447&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pv-0037/oM8TEADEroUfxoHKeAAfrAAwRADVXvDLuXzDFC/media-video-hvc1/?a=1988&bti=x&bt=1447&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=050d542c39ee40b6aa57fc78e99cf421&is_play_url=1&item_id=7701712207603813650&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14025g50000dbgvk5vog65ngqhfh9ig"
+      ]
+     }
+    },
+    {
+     "Bitrate": 697177,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 9040130,
+      "Width": 1024,
+      "Height": 576,
+      "UrlKey": "v14025g50000dbgvk5vog65ngqhfh9ig_h264_540p_697177",
+      "FileHash": "ff94094629f275f60ffc40b7ed363ecd",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037/oUfXDSXADgCEPxADvXDToVISwQRof9rkfFKEnU/?a=1988&bti=x&bt=680&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037/oUfXDSXADgCEPxADvXDToVISwQRof9rkfFKEnU/?a=1988&bti=x&bt=680&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=be6c85ab8b2c45fa81b7a713bc93b867&is_play_url=1&item_id=7701712207603813650&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14025g50000dbgvk5vog65ngqhfh9ig"
+      ]
+     }
+    },
+    {
+     "Bitrate": 643038,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 8109525,
+      "Width": 1280,
+      "Height": 720,
+      "UrlKey": "v14025g50000dbgvk5vog65ngqhfh9ig_bytevc1_720p_643038",
+      "FileHash": "f168e9969f7a0f91aee232592a8bcf4d",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pv-0037/ow0cBf3LBilqggAphA1wiAqiIUKPAA4lDAqALx/media-video-hvc1/?a=1988&bti=x&bt=627&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pv-0037/ow0cBf3LBilqggAphA1wiAqiIUKPAA4lDAqALx/media-video-hvc1/?a=1988&bti=x&bt=627&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=7df05f78d72e4db3a2df74a1a1fcc804&is_play_url=1&item_id=7701712207603813650&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14025g50000dbgvk5vog65ngqhfh9ig"
+      ]
+     }
+    },
+    {
+     "Bitrate": 537103,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 6941724,
+      "Width": 1024,
+      "Height": 576,
+      "UrlKey": "v14025g50000dbgvk5vog65ngqhfh9ig_bytevc1_540p_537103",
+      "FileHash": "a2db7ef02f73a112e0fea5ab273c6e12",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pv-0037/oUgB1cA3ULLPBAlhX00A74AAiDqMipAIqwfiKA/media-video-hvc1/?a=1988&bti=x&bt=524&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pv-0037/oUgB1cA3ULLPBAlhX00A74AAiDqMipAIqwfiKA/media-video-hvc1/?a=1988&bti=x&bt=524&ft=x&mime_type=video_mp4&rc=x&expire=1798358361&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=8fd2d12afbca4b1cb751ffcfdca5cb03&is_play_url=1&item_id=7701712207603813650&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14025g50000dbgvk5vog65ngqhfh9ig"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 103
+  }
+ },
+ "feed": {
+  "id": "7719831645431582004",
+  "desc": "#somehashtags only the music",
+  "createTime": 1797413381,
+  "author": {
+   "id": "1",
+   "uniqueId": "feed_user_1",
+   "nickname": "feed_user_1"
+  },
+  "textExtra": [
+   {
+    "start": 0,
+    "end": 13,
+    "hashtagName": "somehashtags",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7719831645431582004",
+   "width": 576,
+   "height": 1024,
+   "duration": 13,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/osf136IcCQBkDisiHWizLINhA4CzEwAwSoQu8A/?a=1988&bti=x&bt=1364&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "downloadAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/o4eWiqjyIfGRPJSIkeLMvgIEDgRMRACDLjA4zA/?a=1988&bti=x&bt=2032&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "bitrate": 1397348,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "lower",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 2317327,
+   "videoID": "v1c044g50000dch5j5vog65gucofl8s0",
+   "PlayAddrStruct": {
+    "DataSize": 2317327,
+    "FileCs": "c:0-12223-c936",
+    "FileHash": "de4849ed0f402369d883021d075299f5",
+    "Height": 1024,
+    "Uri": "v1c044g50000dch5j5vog65gucofl8s0",
+    "UrlKey": "v1c044g50000dch5j5vog65gucofl8s0_h264_540p_1397348",
+    "UrlList": [
+     "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/osf136IcCQBkDisiHWizLINhA4CzEwAwSoQu8A/?a=1988&bti=x&bt=1364&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/osf136IcCQBkDisiHWizLINhA4CzEwAwSoQu8A/?a=1988&bti=x&bt=1364&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=b3f7c1eec39c44f7ababcca31e0df146&is_play_url=1&item_id=7719831645431582004&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v1c044g50000dch5j5vog65gucofl8s0"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -16.2,
+    "Peak": 0.56234
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 1397348,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 2317327,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v1c044g50000dch5j5vog65gucofl8s0_h264_540p_1397348",
+      "FileHash": "de4849ed0f402369d883021d075299f5",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/osf136IcCQBkDisiHWizLINhA4CzEwAwSoQu8A/?a=1988&bti=x&bt=1364&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/osf136IcCQBkDisiHWizLINhA4CzEwAwSoQu8A/?a=1988&bti=x&bt=1364&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=b3f7c1eec39c44f7ababcca31e0df146&is_play_url=1&item_id=7719831645431582004&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v1c044g50000dch5j5vog65gucofl8s0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 983160,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1630449,
+      "Width": 720,
+      "Height": 1280,
+      "UrlKey": "v1c044g50000dch5j5vog65gucofl8s0_bytevc1_720p_983160",
+      "FileHash": "891306bbaf50f32c72a12f6a1096ed58",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/owIgvALDAwjEoQZ14Suiiz6kIAzfVB4iMwBoC8/?a=1988&bti=x&bt=960&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/owIgvALDAwjEoQZ14Suiiz6kIAzfVB4iMwBoC8/?a=1988&bti=x&bt=960&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=610f2a214ecd460d869cb885f886f132&is_play_url=1&item_id=7719831645431582004&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v1c044g50000dch5j5vog65gucofl8s0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 796207,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1320411,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v1c044g50000dch5j5vog65gucofl8s0_bytevc1_540p_796207",
+      "FileHash": "b35f4ed12d2ee03ce391dac8f9db1b96",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oEBzQiwQzEokLiLCou1fkD6Yk6B4AIw8i1ISAA/?a=1988&bti=x&bt=777&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oEBzQiwQzEokLiLCou1fkD6Yk6B4AIw8i1ISAA/?a=1988&bti=x&bt=777&ft=x&mime_type=video_mp4&rc=x&expire=1798358396&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=34225a419b6841569aab4cb5555bea24&is_play_url=1&item_id=7719831645431582004&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v1c044g50000dch5j5vog65gucofl8s0"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 69
+  }
+ },
+ "h264Last": {
+  "id": "7721824644050849076",
+  "desc": "No words 😭",
+  "createTime": 1797877413,
+  "author": {
+   "id": "1",
+   "uniqueId": "explore_user_1",
+   "nickname": "explore_user_1"
+  },
+  "textExtra": [],
+  "video": {
+   "id": "7721824644050849076",
+   "width": 576,
+   "height": 1024,
+   "duration": 17,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/o0BLIgarQ0p4lBQlBBmbBUAaiYav3tYPtiyEE/?a=1988&bti=x&bt=715&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "downloadAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/ogpQSI3yAAtkDbSCjLegtWGDeFUCWII0a3etgS/?a=1988&bti=x&bt=1395&eid=x&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "bitrate": 732909,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "lower",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 1578871,
+   "videoID": "v29044g50000dckmrdnog65kje1tk15g",
+   "PlayAddrStruct": {
+    "DataSize": 1578871,
+    "FileCs": "c:0-15855-be6b",
+    "FileHash": "1fe3354c1e2c489fcf6e3c0b74703235",
+    "Height": 1024,
+    "Uri": "v29044g50000dckmrdnog65kje1tk15g",
+    "UrlKey": "v29044g50000dckmrdnog65kje1tk15g_h264_540p_732909",
+    "UrlList": [
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/o0BLIgarQ0p4lBQlBBmbBUAaiYav3tYPtiyEE/?a=1988&bti=x&bt=715&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/o0BLIgarQ0p4lBQlBBmbBUAaiYav3tYPtiyEE/?a=1988&bti=x&bt=715&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=636788bf5b7949dc906321b75abb250a&is_play_url=1&item_id=7721824644050849076&line=0&pt=x&signaturev3=x&video_id=v29044g50000dckmrdnog65kje1tk15g"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -16.7,
+    "Peak": 0.54954
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 952385,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 2051676,
+      "Width": 720,
+      "Height": 1280,
+      "UrlKey": "v29044g50000dckmrdnog65kje1tk15g_bytevc1_720p_952385",
+      "FileHash": "151bc4d19cb1e86d65e801271d16ee52",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/o0QiaxLt94BIyB0miQcgBapkMtEYPFEvBAlOa/?a=1988&bti=x&bt=930&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/o0QiaxLt94BIyB0miQcgBapkMtEYPFEvBAlOa/?a=1988&bti=x&bt=930&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=611835f2670249fabaf7a826850e8115&is_play_url=1&item_id=7721824644050849076&line=0&pt=x&signaturev3=x&video_id=v29044g50000dckmrdnog65kje1tk15g"
+      ]
+     }
+    },
+    {
+     "Bitrate": 733929,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1581067,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v29044g50000dckmrdnog65kje1tk15g_bytevc1_540p_733929",
+      "FileHash": "3093b06cc3cbb020d5e821a521b92ec2",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/oEWBSiSbtDCQtALjSD0IgJegDUIeACeB1t4GIW/?a=1988&bti=x&bt=716&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/oEWBSiSbtDCQtALjSD0IgJegDUIeACeB1t4GIW/?a=1988&bti=x&bt=716&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=3a49ce3a65684d04a49ca8c9bba5cb3a&is_play_url=1&item_id=7721824644050849076&line=0&pt=x&signaturev3=x&video_id=v29044g50000dckmrdnog65kje1tk15g"
+      ]
+     }
+    },
+    {
+     "Bitrate": 732909,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1578871,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v29044g50000dckmrdnog65kje1tk15g_h264_540p_732909",
+      "FileHash": "1fe3354c1e2c489fcf6e3c0b74703235",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/o0BLIgarQ0p4lBQlBBmbBUAaiYav3tYPtiyEE/?a=1988&bti=x&bt=715&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c503/video/tos/alisg/tos-alisg-pve-0037c001/o0BLIgarQ0p4lBQlBBmbBUAaiYav3tYPtiyEE/?a=1988&bti=x&bt=715&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=636788bf5b7949dc906321b75abb250a&is_play_url=1&item_id=7721824644050849076&line=0&pt=x&signaturev3=x&video_id=v29044g50000dckmrdnog65kje1tk15g"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 20
+  }
+ },
+ "noCaption": {
+  "id": "7720188645407345928",
+  "desc": "",
+  "createTime": 1797496503,
+  "author": {
+   "id": "1",
+   "uniqueId": "explore_user_2",
+   "nickname": "explore_user_2"
+  },
+  "textExtra": [],
+  "video": {
+   "id": "7720188645407345928",
+   "width": 576,
+   "height": 1040,
+   "duration": 10,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/oQAtAnnk1iMJACcMI1iB8svrEiM3weYGg0jmkI/?a=1988&bti=x&bt=618&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "downloadAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/okwiYPkJIA8C0OkAnkiBvgrIemAiQacwBZG1EG/?a=1988&bti=x&bt=825&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "bitrate": 633471,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "lower",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 796195,
+   "videoID": "v29044g50000dchpt6nog65s01j297lg",
+   "PlayAddrStruct": {
+    "DataSize": 796195,
+    "FileCs": "c:0-8083-56f0",
+    "FileHash": "9737fc6add3e4ca458aa2285e4575c66",
+    "Height": 1040,
+    "Uri": "v29044g50000dchpt6nog65s01j297lg",
+    "UrlKey": "v29044g50000dchpt6nog65s01j297lg_h264_540p_633471",
+    "UrlList": [
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/oQAtAnnk1iMJACcMI1iB8svrEiM3weYGg0jmkI/?a=1988&bti=x&bt=618&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/oQAtAnnk1iMJACcMI1iB8svrEiM3weYGg0jmkI/?a=1988&bti=x&bt=618&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=0f1ca4d2b52c483da7deccb6bf9319fe&is_play_url=1&item_id=7720188645407345928&line=0&pt=x&signaturev3=x&video_id=v29044g50000dchpt6nog65s01j297lg"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -16.6,
+    "Peak": 0.36308
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 633471,
+     "QualityType": 24,
+     "BitrateFPS": 25,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 796195,
+      "Width": 576,
+      "Height": 1040,
+      "UrlKey": "v29044g50000dchpt6nog65s01j297lg_h264_540p_633471",
+      "FileHash": "9737fc6add3e4ca458aa2285e4575c66",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/oQAtAnnk1iMJACcMI1iB8svrEiM3weYGg0jmkI/?a=1988&bti=x&bt=618&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/oQAtAnnk1iMJACcMI1iB8svrEiM3weYGg0jmkI/?a=1988&bti=x&bt=618&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=0f1ca4d2b52c483da7deccb6bf9319fe&is_play_url=1&item_id=7720188645407345928&line=0&pt=x&signaturev3=x&video_id=v29044g50000dchpt6nog65s01j297lg"
+      ]
+     }
+    },
+    {
+     "Bitrate": 628913,
+     "QualityType": 28,
+     "BitrateFPS": 25,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 790466,
+      "Width": 576,
+      "Height": 1040,
+      "UrlKey": "v29044g50000dchpt6nog65s01j297lg_bytevc1_540p_628913",
+      "FileHash": "2194e945acf93b811d553dd1192ab3fc",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/oYMvUYHWrRBliPxHB4FEg6DaEIARft4IQAfJp5/?a=1988&bti=x&bt=614&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fc/video/tos/alisg/tos-alisg-pve-0037c001/oYMvUYHWrRBliPxHB4FEg6DaEIARft4IQAfJp5/?a=1988&bti=x&bt=614&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=7da8e48b2f68467ca45ffe36d6c3f163&is_play_url=1&item_id=7720188645407345928&line=0&pt=x&signaturev3=x&video_id=v29044g50000dchpt6nog65s01j297lg"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 10
+  }
+ },
+ "photo": {
+  "id": "7718463723207216390",
+  "desc": "Banner For TikTok How to Add a TikTok Banner 1.Open your profile -→ tap Edit profile 2. Look for \"Change background\" 3. Tap Upload photo - choose an image from your gallery 4.Adjust tap Done/Save Can't find the menu? The feature is being rolled out gradually update TikTok to the latest version #tutorial #tiktokbanner #banners #animebanner #fyp ",
+  "createTime": 1797094886,
+  "author": {
+   "id": "1",
+   "uniqueId": "photo_user",
+   "nickname": "photo_user"
+  },
+  "textExtra": [
+   {
+    "start": 295,
+    "end": 304,
+    "hashtagName": "tutorial",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 305,
+    "end": 318,
+    "hashtagName": "tiktokbanner",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 319,
+    "end": 327,
+    "hashtagName": "banners",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 328,
+    "end": 340,
+    "hashtagName": "animebanner",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 341,
+    "end": 345,
+    "hashtagName": "fyp",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7718463723207216390",
+   "width": 0,
+   "height": 0,
+   "duration": 0,
+   "ratio": "",
+   "volumeInfo": {}
+  },
+  "imagePost": {
+   "images": [
+    {
+     "imageWidth": 576,
+     "imageHeight": 576
+    },
+    {
+     "imageWidth": 576,
+     "imageHeight": 576
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 41
+  }
+ },
+ "urdu": {
+  "id": "7718704764191608084",
+  "desc": "ہسنا منا ہے#fyp #foryou #funny #accountunfrreez🙏😭😭 #tiktokdonotunderviewthisvideo  @🤣funny boy🤣  @Some Body there  @another name. ",
+  "createTime": 1797151012,
+  "author": {
+   "id": "1",
+   "uniqueId": "explore_user_3",
+   "nickname": "explore_user_3"
+  },
+  "textExtra": [
+   {
+    "start": 11,
+    "end": 15,
+    "hashtagName": "fyp",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 16,
+    "end": 23,
+    "hashtagName": "foryou",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 24,
+    "end": 30,
+    "hashtagName": "funny",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 31,
+    "end": 53,
+    "hashtagName": "accountunfrreez🙏😭😭",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 54,
+    "end": 84,
+    "hashtagName": "tiktokdonotunderviewthisvideo",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 86,
+    "end": 100,
+    "hashtagName": "🤣funny boy🤣",
+    "type": 5,
+    "subType": 6
+   },
+   {
+    "start": 102,
+    "end": 118,
+    "hashtagName": "some body there",
+    "type": 5,
+    "subType": 6
+   },
+   {
+    "start": 120,
+    "end": 134,
+    "hashtagName": "another name.",
+    "type": 5,
+    "subType": 6
+   }
+  ],
+  "video": {
+   "id": "7718704764191608084",
+   "width": 576,
+   "height": 1024,
+   "duration": 9,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/oQgDFlGLL1crPs8fejIwACYIYpogQ48eAWLIII/?a=1988&bti=x&bt=858&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "downloadAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-ve-37c815-sg/oYf8yl1cHBBFUvYQgIM00DAROsigNr4EDEReEw/?a=1988&bti=x&bt=1198&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "bitrate": 879542,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "lower",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 996852,
+   "videoID": "v1c044g50000dcf5hdfog65qb0h8c760",
+   "PlayAddrStruct": {
+    "DataSize": 996852,
+    "FileCs": "c:0-9111-4ff6",
+    "FileHash": "0594715b8a6f289c4e51b655257e2684",
+    "Height": 1024,
+    "Uri": "v1c044g50000dcf5hdfog65qb0h8c760",
+    "UrlKey": "v1c044g50000dcf5hdfog65qb0h8c760_h264_540p_879542",
+    "UrlList": [
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/oQgDFlGLL1crPs8fejIwACYIYpogQ48eAWLIII/?a=1988&bti=x&bt=858&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/oQgDFlGLL1crPs8fejIwACYIYpogQ48eAWLIII/?a=1988&bti=x&bt=858&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=82f053a123714c7f9759f09d3236fdda&is_play_url=1&item_id=7718704764191608084&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dcf5hdfog65qb0h8c760"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -16.2,
+    "Peak": 0.49545
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 879542,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 996852,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v1c044g50000dcf5hdfog65qb0h8c760_h264_540p_879542",
+      "FileHash": "0594715b8a6f289c4e51b655257e2684",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/oQgDFlGLL1crPs8fejIwACYIYpogQ48eAWLIII/?a=1988&bti=x&bt=858&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/oQgDFlGLL1crPs8fejIwACYIYpogQ48eAWLIII/?a=1988&bti=x&bt=858&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=82f053a123714c7f9759f09d3236fdda&is_play_url=1&item_id=7718704764191608084&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dcf5hdfog65qb0h8c760"
+      ]
+     }
+    },
+    {
+     "Bitrate": 631447,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 715667,
+      "Width": 720,
+      "Height": 1280,
+      "UrlKey": "v1c044g50000dcf5hdfog65qb0h8c760_bytevc1_720p_631447",
+      "FileHash": "bae7e84bf1da82d7617fab2040eee628",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/ogYBi9DTF1O1Hz8ZyRZYABMEs0UQIcVfgrlEeE/?a=1988&bti=x&bt=616&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/ogYBi9DTF1O1Hz8ZyRZYABMEs0UQIcVfgrlEeE/?a=1988&bti=x&bt=616&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=ccd2bc619e3b4fb3a0b66ca08879213f&is_play_url=1&item_id=7718704764191608084&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dcf5hdfog65qb0h8c760"
+      ]
+     }
+    },
+    {
+     "Bitrate": 545808,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 618606,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v1c044g50000dcf5hdfog65qb0h8c760_bytevc1_540p_545808",
+      "FileHash": "c6b7163c0a182683e8f4dc9030bd054e",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/oUsrweiU4AN0SR1mgQFYHycD1fEOMqlEBEBw8I/?a=1988&bti=x&bt=533&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fb/video/tos/alisg/tos-alisg-pve-0037c001/oUsrweiU4AN0SR1mgQFYHycD1fEOMqlEBEBw8I/?a=1988&bti=x&bt=533&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=c1d847861c25436fbefaf1f5a86ffafd&is_play_url=1&item_id=7718704764191608084&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dcf5hdfog65qb0h8c760"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 28
+  }
+ },
+ "twoH264": {
+  "id": "7718794366264823062",
+  "desc": "l #fyp #trending #viral_video #fyp (is k sath ik symbol#onmilionaudition trending abdulazreem",
+  "createTime": 1797171866,
+  "author": {
+   "id": "1",
+   "uniqueId": "feed_user_2",
+   "nickname": "feed_user_2"
+  },
+  "textExtra": [
+   {
+    "start": 2,
+    "end": 6,
+    "hashtagName": "fyp",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 7,
+    "end": 16,
+    "hashtagName": "trending",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 17,
+    "end": 29,
+    "hashtagName": "viral_video",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 30,
+    "end": 34,
+    "hashtagName": "fyp",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 55,
+    "end": 72,
+    "hashtagName": "onmilionaudition",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7718794366264823062",
+   "width": 576,
+   "height": 576,
+   "duration": 21,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oMF8qqONDIYqMesoAcFgkwRHLBfrrEFQEagXEH/?a=1988&bti=x&bt=781&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "downloadAddr": "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/owEXgfLXDFwrFK8EHeEqqpQ1HBkINMcgsKRooA/?a=1988&bti=x&bt=797&eid=x&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "bitrate": 800245,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "normal",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 2141458,
+   "videoID": "v24044gl0000dcfak1vog65m3avos5j0",
+   "PlayAddrStruct": {
+    "DataSize": 2141458,
+    "FileCs": "c:0-19144-6a38",
+    "FileHash": "f79b2815663315a95e4a577844894af3",
+    "Height": 576,
+    "Uri": "v24044gl0000dcfak1vog65m3avos5j0",
+    "UrlKey": "v24044gl0000dcfak1vog65m3avos5j0_h264_540p_800245",
+    "UrlList": [
+     "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oMF8qqONDIYqMesoAcFgkwRHLBfrrEFQEagXEH/?a=1988&bti=x&bt=781&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oMF8qqONDIYqMesoAcFgkwRHLBfrrEFQEagXEH/?a=1988&bti=x&bt=781&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=c77569a3acbd4e08a456dd4901e1314e&is_play_url=1&item_id=7718794366264823062&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dcfak1vog65m3avos5j0"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -9.3,
+    "Peak": 1
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 800245,
+     "QualityType": 20,
+     "BitrateFPS": 30,
+     "GearName": "normal_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 2141458,
+      "Width": 576,
+      "Height": 576,
+      "UrlKey": "v24044gl0000dcfak1vog65m3avos5j0_h264_540p_800245",
+      "FileHash": "f79b2815663315a95e4a577844894af3",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oMF8qqONDIYqMesoAcFgkwRHLBfrrEFQEagXEH/?a=1988&bti=x&bt=781&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oMF8qqONDIYqMesoAcFgkwRHLBfrrEFQEagXEH/?a=1988&bti=x&bt=781&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=c77569a3acbd4e08a456dd4901e1314e&is_play_url=1&item_id=7718794366264823062&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dcfak1vog65m3avos5j0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 711788,
+     "QualityType": 21,
+     "BitrateFPS": 30,
+     "GearName": "comet_adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1904745,
+      "Width": 576,
+      "Height": 576,
+      "UrlKey": "v24044gl0000dcfak1vog65m3avos5j0_bytevc1_540p_711788",
+      "FileHash": "982f37e51a68e1127c9c6ee69b8161e4",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/o8LNoDoQMDFqFMHfEgsBXkrjmhRcHAlIEI8Bge/?a=1988&bti=x&bt=695&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/o8LNoDoQMDFqFMHfEgsBXkrjmhRcHAlIEI8Bge/?a=1988&bti=x&bt=695&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=16289c4565d34dd4a09a81fdf27a3839&is_play_url=1&item_id=7718794366264823062&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dcfak1vog65m3avos5j0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 621372,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1662792,
+      "Width": 720,
+      "Height": 720,
+      "UrlKey": "v24044gl0000dcfak1vog65m3avos5j0_bytevc1_720p_621372",
+      "FileHash": "e1b7d07d44ffbcbeae2fd84bc18ff626",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068-no/oYoHDfsHEE4kEauFNQrgFBXgIZRqAlOmcFABew/?a=1988&bti=x&bt=606&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068-no/oYoHDfsHEE4kEauFNQrgFBXgIZRqAlOmcFABew/?a=1988&bti=x&bt=606&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=058e6fdbc34e446f9a0a6e1a12fa24b3&is_play_url=1&item_id=7718794366264823062&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dcfak1vog65m3avos5j0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 354838,
+     "QualityType": 25,
+     "BitrateFPS": 30,
+     "GearName": "lowest_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 949548,
+      "Width": 576,
+      "Height": 576,
+      "UrlKey": "v24044gl0000dcfak1vog65m3avos5j0_h264_540p_354838",
+      "FileHash": "2b0221de646a13446694a4206654e580",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068-no/oAaWMkQ4eAlY5jiKAgLYPqIGPevW4qVILIDgeQ/?a=1988&bti=x&bt=346&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068-no/oAaWMkQ4eAlY5jiKAgLYPqIGPevW4qVILIDgeQ/?a=1988&bti=x&bt=346&ft=x&mime_type=video_mp4&rc=x&expire=1798358426&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=08ab229824ef43e3855afbc61e89cf91&is_play_url=1&item_id=7718794366264823062&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dcfak1vog65m3avos5j0"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 21
+  }
+ },
+ "h264At720p": {
+  "id": "7703252711499631903",
+  "desc": "#HollywoodEdits #MovieClips #EpicScenes #CinematicMoments #ActionEdits #ViralClips #HDScenes #FilmEdits #ReelEdits #TrendingMovies ",
+  "createTime": 1793553296,
+  "author": {
+   "id": "1",
+   "uniqueId": "explore_user_4",
+   "nickname": "explore_user_4"
+  },
+  "textExtra": [
+   {
+    "start": 0,
+    "end": 15,
+    "hashtagName": "hollywoodedits",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 16,
+    "end": 27,
+    "hashtagName": "movieclips",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 28,
+    "end": 39,
+    "hashtagName": "epicscenes",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 40,
+    "end": 57,
+    "hashtagName": "cinematicmoments",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 58,
+    "end": 70,
+    "hashtagName": "actionedits",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 71,
+    "end": 82,
+    "hashtagName": "viralclips",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 83,
+    "end": 92,
+    "hashtagName": "hdscenes",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 93,
+    "end": 103,
+    "hashtagName": "filmedits",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 104,
+    "end": 114,
+    "hashtagName": "reeledits",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 115,
+    "end": 130,
+    "hashtagName": "trendingmovies",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7703252711499631903",
+   "width": 960,
+   "height": 720,
+   "duration": 308,
+   "ratio": "720p",
+   "playAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/ocXEHHDtFewP5dn0KRRKABXEy3rQIVgfAq3bcE/?a=1988&bti=x&bt=801&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "downloadAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/oANHQVKyPDAFdb3Fu3F3ERqgfEXAwBw5IrfmnE/?a=1988&bti=x&bt=740&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "bitrate": 821200,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "normal",
+   "codecType": "h264",
+   "definition": "720p",
+   "size": 31626478,
+   "videoID": "v15044gf0000dbjn3jvog65rsjemno2g",
+   "PlayAddrStruct": {
+    "DataSize": 31626478,
+    "FileCs": "c:0-252739-05f3",
+    "FileHash": "e5e96c977b6f73b52998582a9d684b13",
+    "Height": 720,
+    "Uri": "v15044gf0000dbjn3jvog65rsjemno2g",
+    "UrlKey": "v15044gf0000dbjn3jvog65rsjemno2g_h264_720p_821200",
+    "UrlList": [
+     "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/ocXEHHDtFewP5dn0KRRKABXEy3rQIVgfAq3bcE/?a=1988&bti=x&bt=801&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/ocXEHHDtFewP5dn0KRRKABXEy3rQIVgfAq3bcE/?a=1988&bti=x&bt=801&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=66b7cc51ca7843b3838145d3eee4526a&is_play_url=1&item_id=7703252711499631903&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v15044gf0000dbjn3jvog65rsjemno2g"
+    ],
+    "Width": 960
+   },
+   "volumeInfo": {
+    "Loudness": -18.3,
+    "Peak": 0.33884
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 1457266,
+     "QualityType": 2,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lowest_1080_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 40408474,
+      "Width": 1440,
+      "Height": 1080,
+      "UrlKey": "v15044gf0000dbjn3jvog65rsjemno2g_bytevc1_1080p_1457266",
+      "FileHash": "c779db2af6fec6b2922abc2fa146a34c",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/useast8/tos-useast8-v-0068-tx2/oIcAFAi7nJBAILA4j5Ari9oif7qAD1gCY1InN6/media-video-hvc1/?a=1988&bti=x&bt=1423&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/useast8/tos-useast8-v-0068-tx2/oIcAFAi7nJBAILA4j5Ari9oif7qAD1gCY1InN6/media-video-hvc1/?a=1988&bti=x&bt=1423&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=36a39b583fe244d38cd69d77fd2fe2b1&is_play_url=1&item_id=7703252711499631903&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v15044gf0000dbjn3jvog65rsjemno2g"
+      ]
+     }
+    },
+    {
+     "Bitrate": 821200,
+     "QualityType": 10,
+     "BitrateFPS": 30,
+     "GearName": "normal_720_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 31626478,
+      "Width": 960,
+      "Height": 720,
+      "UrlKey": "v15044gf0000dbjn3jvog65rsjemno2g_h264_720p_821200",
+      "FileHash": "e5e96c977b6f73b52998582a9d684b13",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/ocXEHHDtFewP5dn0KRRKABXEy3rQIVgfAq3bcE/?a=1988&bti=x&bt=801&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/ocXEHHDtFewP5dn0KRRKABXEy3rQIVgfAq3bcE/?a=1988&bti=x&bt=801&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=66b7cc51ca7843b3838145d3eee4526a&is_play_url=1&item_id=7703252711499631903&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v15044gf0000dbjn3jvog65rsjemno2g"
+      ]
+     }
+    },
+    {
+     "Bitrate": 530933,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 16996500,
+      "Width": 960,
+      "Height": 720,
+      "UrlKey": "v15044gf0000dbjn3jvog65rsjemno2g_bytevc1_720p_530933",
+      "FileHash": "454e94aa2b3937b19292ec54a8167e4e",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/useast8/tos-useast8-v-0068-tx2/oQ7AArnfDoV1iiA7Ij0FIX4BAi0CqvAN51cdgA/media-video-hvc1/?a=1988&bti=x&bt=518&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/useast8/tos-useast8-v-0068-tx2/oQ7AArnfDoV1iiA7Ij0FIX4BAi0CqvAN51cdgA/media-video-hvc1/?a=1988&bti=x&bt=518&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=09d09cb9b47d48069206e92f3db8c8c3&is_play_url=1&item_id=7703252711499631903&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v15044gf0000dbjn3jvog65rsjemno2g"
+      ]
+     }
+    },
+    {
+     "Bitrate": 429634,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 12761446,
+      "Width": 768,
+      "Height": 576,
+      "UrlKey": "v15044gf0000dbjn3jvog65rsjemno2g_bytevc1_540p_429634",
+      "FileHash": "b79ef36caeb1031ae5cb2cbf3e508cb1",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/useast8/tos-useast8-v-0068-tx2/oMVX5KeRwRyrEvbEEq3AbHD3FPfAABRAHAqQAS/media-video-hvc1/?a=1988&bti=x&bt=419&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/useast8/tos-useast8-v-0068-tx2/oMVX5KeRwRyrEvbEEq3AbHD3FPfAABRAHAqQAS/media-video-hvc1/?a=1988&bti=x&bt=419&ft=x&mime_type=video_mp4&rc=x&expire=1798358566&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=6ea3d301a15345a7811b1abcdaf352bb&is_play_url=1&item_id=7703252711499631903&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v15044gf0000dbjn3jvog65rsjemno2g"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 393
+  }
+ },
+ "joinedEmoji": {
+  "id": "7708058306710949142",
+  "desc": "FEEL THIS SONG ❤️‍🩹🎧 FULL SONG SLOWED AND REVERB. #fyp #100k #views ...",
+  "createTime": 1794672183,
+  "author": {
+   "id": "1",
+   "uniqueId": "feed_user_3",
+   "nickname": "feed_user_3"
+  },
+  "textExtra": [
+   {
+    "start": 52,
+    "end": 56,
+    "hashtagName": "fyp",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 57,
+    "end": 62,
+    "hashtagName": "100k",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 63,
+    "end": 69,
+    "hashtagName": "views",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7708058306710949142",
+   "width": 1024,
+   "height": 576,
+   "duration": 308,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oIDyjdDhezIfTWvu4JojIdHEQKeFIIV6LEAApN/?a=1988&bti=x&bt=595&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "downloadAddr": "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/okAIfXVMQDfpL3MNi8vEBIEAQZCdR8xPRfmAjc/?a=1988&bti=x&bt=1040&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "bitrate": 609999,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "lower",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 23556214,
+   "videoID": "v24044gl0000dbs89hvog65u4otrkd50",
+   "PlayAddrStruct": {
+    "DataSize": 23556214,
+    "FileCs": "c:0-252767-cd38",
+    "FileHash": "4f0248ac61385fc2256650f34fa242f9",
+    "Height": 576,
+    "Uri": "v24044gl0000dbs89hvog65u4otrkd50",
+    "UrlKey": "v24044gl0000dbs89hvog65u4otrkd50_h264_540p_609999",
+    "UrlList": [
+     "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oIDyjdDhezIfTWvu4JojIdHEQKeFIIV6LEAApN/?a=1988&bti=x&bt=595&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oIDyjdDhezIfTWvu4JojIdHEQKeFIIV6LEAApN/?a=1988&bti=x&bt=595&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=5f13a43b0a1b404bb9b4ce242a6aab27&is_play_url=1&item_id=7708058306710949142&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dbs89hvog65u4otrkd50"
+    ],
+    "Width": 1024
+   },
+   "volumeInfo": {
+    "Loudness": -13.4,
+    "Peak": 0.66069
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 609999,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 23556214,
+      "Width": 1024,
+      "Height": 576,
+      "UrlKey": "v24044gl0000dbs89hvog65u4otrkd50_h264_540p_609999",
+      "FileHash": "4f0248ac61385fc2256650f34fa242f9",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oIDyjdDhezIfTWvu4JojIdHEQKeFIIV6LEAApN/?a=1988&bti=x&bt=595&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-ve-0068c001-no/oIDyjdDhezIfTWvu4JojIdHEQKeFIIV6LEAApN/?a=1988&bti=x&bt=595&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=5f13a43b0a1b404bb9b4ce242a6aab27&is_play_url=1&item_id=7708058306710949142&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dbs89hvog65u4otrkd50"
+      ]
+     }
+    },
+    {
+     "Bitrate": 523559,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 18533097,
+      "Width": 1280,
+      "Height": 720,
+      "UrlKey": "v24044gl0000dbs89hvog65u4otrkd50_bytevc1_720p_523559",
+      "FileHash": "c32ec760629a3226f03e30809b032409",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/oUIA5V6IKDIADAjjeugADFELTHDBNeAiJfKHmI/media-video-hvc1/?a=1988&bti=x&bt=511&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/oUIA5V6IKDIADAjjeugADFELTHDBNeAiJfKHmI/media-video-hvc1/?a=1988&bti=x&bt=511&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=7378ff8c4ee54cee833a9ccd0bc6ea5f&is_play_url=1&item_id=7708058306710949142&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dbs89hvog65u4otrkd50"
+      ]
+     }
+    },
+    {
+     "Bitrate": 392495,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 14173318,
+      "Width": 1024,
+      "Height": 576,
+      "UrlKey": "v24044gl0000dbs89hvog65u4otrkd50_bytevc1_540p_392495",
+      "FileHash": "b371ee45045fad21325c07b62370432e",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/os6KeFDjIDVDeuITkAAjAIv6IfNHJ2LEB8gAIA/media-video-hvc1/?a=1988&bti=x&bt=383&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/os6KeFDjIDVDeuITkAAjAIv6IfNHJ2LEB8gAIA/media-video-hvc1/?a=1988&bti=x&bt=383&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=410b77d9b34f40938c4661f96fb7bdaf&is_play_url=1&item_id=7708058306710949142&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dbs89hvog65u4otrkd50"
+      ]
+     }
+    },
+    {
+     "Bitrate": 324102,
+     "QualityType": 23,
+     "BitrateFPS": 30,
+     "GearName": "comet_adapt_lower_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 11885491,
+      "Width": 1024,
+      "Height": 576,
+      "UrlKey": "v24044gl0000dbs89hvog65u4otrkd50_bytevc1_540p_324102",
+      "FileHash": "8764746c74f5690a5ed0c26682ca78df",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/oUgDVeAeCuHIIDKJGVTLN6AAEDIs5NAIjAfFjI/media-video-hvc1/?a=1988&bti=x&bt=316&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/oUgDVeAeCuHIIDKJGVTLN6AAEDIs5NAIjAfFjI/media-video-hvc1/?a=1988&bti=x&bt=316&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=bb539f1ec06e4af08e14f658def20cda&is_play_url=1&item_id=7708058306710949142&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dbs89hvog65u4otrkd50"
+      ]
+     }
+    },
+    {
+     "Bitrate": 228243,
+     "QualityType": 27,
+     "BitrateFPS": 30,
+     "GearName": "comet_adapt_lowest_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "dash",
+     "PlayAddr": {
+      "DataSize": 8357599,
+      "Width": 1024,
+      "Height": 576,
+      "UrlKey": "v24044gl0000dbs89hvog65u4otrkd50_bytevc1_540p_228243",
+      "FileHash": "f05c22872ae770084a0f2318d709a6f4",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/oMTRXeaHLDRedI0yDUFHATAEjA8IAbHfIADVAI/media-video-hvc1/?a=1988&bti=x&bt=222&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/no1a/tos-no1a-v-0037-no/oMTRXeaHLDRedI0yDUFHATAEjA8IAbHfIADVAI/media-video-hvc1/?a=1988&bti=x&bt=222&ft=x&mime_type=video_mp4&rc=x&expire=1798358712&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=a9a9286880374a2aa08d8a930cd83d20&is_play_url=1&item_id=7708058306710949142&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v24044gl0000dbs89hvog65u4otrkd50"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 308
+  }
+ },
+ "onlyHashtags": {
+  "id": "7720088444726201620",
+  "desc": "#mypagename #foryoupage #fyp ",
+  "createTime": 1797473174,
+  "author": {
+   "id": "1",
+   "uniqueId": "explore_user_5",
+   "nickname": "explore_user_5"
+  },
+  "textExtra": [
+   {
+    "start": 0,
+    "end": 11,
+    "hashtagName": "mypagename",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 12,
+    "end": 23,
+    "hashtagName": "foryoupage",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 24,
+    "end": 28,
+    "hashtagName": "fyp",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7720088444726201620",
+   "width": 576,
+   "height": 1024,
+   "duration": 12,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/osIEg8II2F5QBqrxuF0lE3E0jDe5f1ABRHBNQU/?a=1988&bti=x&bt=333&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "downloadAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/o8TIfADIxdIBrFRFr2BlNQUEgI7jBupEBRe0EI/?a=1988&bti=x&bt=649&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "bitrate": 341944,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "lower",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 512916,
+   "videoID": "v14044g50000dchk6pfog65urbgkg1og",
+   "PlayAddrStruct": {
+    "DataSize": 512916,
+    "FileCs": "c:0-11531-d6fd",
+    "FileHash": "5d3046ac11a113427c0c273a9f1fb868",
+    "Height": 1024,
+    "Uri": "v14044g50000dchk6pfog65urbgkg1og",
+    "UrlKey": "v14044g50000dchk6pfog65urbgkg1og_h264_540p_341944",
+    "UrlList": [
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/osIEg8II2F5QBqrxuF0lE3E0jDe5f1ABRHBNQU/?a=1988&bti=x&bt=333&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/osIEg8II2F5QBqrxuF0lE3E0jDe5f1ABRHBNQU/?a=1988&bti=x&bt=333&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=76b4ca4af6f340eabd496c26a4464aef&is_play_url=1&item_id=7720088444726201620&line=0&pt=x&signaturev3=x&video_id=v14044g50000dchk6pfog65urbgkg1og"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -10.3,
+    "Peak": 1
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 760163,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1140245,
+      "Width": 720,
+      "Height": 1280,
+      "UrlKey": "v14044g50000dchk6pfog65urbgkg1og_bytevc1_720p_760163",
+      "FileHash": "e7d9d2fb89949eba571e6db6d60266a4",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/oM2rk4NFBAFeQRxWgIFxIRUDlfuBIT0EBEBkjE/?a=1988&bti=x&bt=742&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/oM2rk4NFBAFeQRxWgIFxIRUDlfuBIT0EBEBkjE/?a=1988&bti=x&bt=742&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=0edb651783c1470193c91247d5d1272c&is_play_url=1&item_id=7720088444726201620&line=0&pt=x&signaturev3=x&video_id=v14044g50000dchk6pfog65urbgkg1og"
+      ]
+     }
+    },
+    {
+     "Bitrate": 547693,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 821540,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v14044g50000dchk6pfog65urbgkg1og_bytevc1_540p_547693",
+      "FileHash": "8b4750a941cbd39c15fc65abc81e58c2",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/oArIQeBRES0xBI2EIlij0BAhMRFTQUfuWgFDNE/?a=1988&bti=x&bt=534&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/oArIQeBRES0xBI2EIlij0BAhMRFTQUfuWgFDNE/?a=1988&bti=x&bt=534&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=c743f0d5c8414ab6ab19992ab3bf90ee&is_play_url=1&item_id=7720088444726201620&line=0&pt=x&signaturev3=x&video_id=v14044g50000dchk6pfog65urbgkg1og"
+      ]
+     }
+    },
+    {
+     "Bitrate": 341944,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 512916,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v14044g50000dchk6pfog65urbgkg1og_h264_540p_341944",
+      "FileHash": "5d3046ac11a113427c0c273a9f1fb868",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/osIEg8II2F5QBqrxuF0lE3E0jDe5f1ABRHBNQU/?a=1988&bti=x&bt=333&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c4fd/video/tos/alisg/tos-alisg-pve-0037c001/osIEg8II2F5QBqrxuF0lE3E0jDe5f1ABRHBNQU/?a=1988&bti=x&bt=333&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=76b4ca4af6f340eabd496c26a4464aef&is_play_url=1&item_id=7720088444726201620&line=0&pt=x&signaturev3=x&video_id=v14044g50000dchk6pfog65urbgkg1og"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 15
+  }
+ },
+ "mentionInFancyLetters": {
+  "id": "7720510642226089234",
+  "desc": "kis kis birthday January ma Hy ...?💗🤪 .... #foryou #fyp #virelvideo @𓆰⟵̽𝗦𝗢𝗠𝗘◉𝗡𝗔𝗠𝗘⎯͢⎯⃝🏴‍☠️ ",
+  "createTime": 1797571488,
+  "author": {
+   "id": "1",
+   "uniqueId": "explore_user_6",
+   "nickname": "explore_user_6"
+  },
+  "textExtra": [
+   {
+    "start": 45,
+    "end": 52,
+    "hashtagName": "foryou",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 53,
+    "end": 57,
+    "hashtagName": "fyp",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 58,
+    "end": 69,
+    "hashtagName": "virelvideo",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 70,
+    "end": 101,
+    "hashtagName": "",
+    "type": 0,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7720510642226089234",
+   "width": 576,
+   "height": 1024,
+   "duration": 6,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oQEDrJCw3UxMEBsMtRNBRf9AE0U6kLLIMgfFRw/?a=1988&bti=x&bt=172&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "downloadAddr": "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/ocWsomJYjCXQYALjgDeIY4VIvSIpAoeBfbhGIY/?a=1988&bti=x&bt=344&eid=x&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "bitrate": 176400,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "lower",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 143325,
+   "videoID": "v14044g50000dcic6sfog65o31h9ubm0",
+   "PlayAddrStruct": {
+    "DataSize": 143325,
+    "FileCs": "c:0-6915-e49a",
+    "FileHash": "996890341ead48f74953f992f48bb00e",
+    "Height": 1024,
+    "Uri": "v14044g50000dcic6sfog65o31h9ubm0",
+    "UrlKey": "v14044g50000dcic6sfog65o31h9ubm0_h264_540p_176400",
+    "UrlList": [
+     "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oQEDrJCw3UxMEBsMtRNBRf9AE0U6kLLIMgfFRw/?a=1988&bti=x&bt=172&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oQEDrJCw3UxMEBsMtRNBRf9AE0U6kLLIMgfFRw/?a=1988&bti=x&bt=172&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=4a78754d5d76428ea5aacc0b45ccf998&is_play_url=1&item_id=7720510642226089234&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14044g50000dcic6sfog65o31h9ubm0"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -14.1,
+    "Peak": 0.39355
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 233896,
+     "QualityType": 2,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lowest_1080_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 190041,
+      "Width": 1080,
+      "Height": 1920,
+      "UrlKey": "v14044g50000dcic6sfog65o31h9ubm0_bytevc1_1080p_233896",
+      "FileHash": "ec0bc77228e5400baea0cdbb19a5f014",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oAlUzMaMDEkRskwNAfFCUARxLBfYr5BIEqgMEJ/?a=1988&bti=x&bt=228&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oAlUzMaMDEkRskwNAfFCUARxLBfYr5BIEqgMEJ/?a=1988&bti=x&bt=228&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=cf4213e0343d4153bddfd9270b307e6a&is_play_url=1&item_id=7720510642226089234&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14044g50000dcic6sfog65o31h9ubm0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 176400,
+     "QualityType": 24,
+     "BitrateFPS": 30,
+     "GearName": "lower_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 143325,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v14044g50000dcic6sfog65o31h9ubm0_h264_540p_176400",
+      "FileHash": "996890341ead48f74953f992f48bb00e",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oQEDrJCw3UxMEBsMtRNBRf9AE0U6kLLIMgfFRw/?a=1988&bti=x&bt=172&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oQEDrJCw3UxMEBsMtRNBRf9AE0U6kLLIMgfFRw/?a=1988&bti=x&bt=172&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=4a78754d5d76428ea5aacc0b45ccf998&is_play_url=1&item_id=7720510642226089234&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14044g50000dcic6sfog65o31h9ubm0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 148306,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 120499,
+      "Width": 720,
+      "Height": 1280,
+      "UrlKey": "v14044g50000dcic6sfog65o31h9ubm0_bytevc1_720p_148306",
+      "FileHash": "4bdce4bb3abe409b4d6a22dfb65f80a3",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/o00EsfMkfgYRDI1EBUwEAxBU1BJFIOUMrLNMrM/?a=1988&bti=x&bt=144&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/o00EsfMkfgYRDI1EBUwEAxBU1BJFIOUMrLNMrM/?a=1988&bti=x&bt=144&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=fa212324ac5b4e52a114a651408b11a5&is_play_url=1&item_id=7720510642226089234&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14044g50000dcic6sfog65o31h9ubm0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 124481,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 101141,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v14044g50000dcic6sfog65o31h9ubm0_bytevc1_540p_124481",
+      "FileHash": "f1a0f5681c89fffa6ab878e751771cf2",
+      "UrlList": [
+       "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oYUBN0DBFiLxJ1kjxRlsABfEMwUIEUBfgrMMkE/?a=1988&bti=x&bt=121&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-pve-0037c001/oYUBN0DBFiLxJ1kjxRlsABfEMwUIEUBfgrMMkE/?a=1988&bti=x&bt=121&ft=x&mime_type=video_mp4&rc=x&expire=1798358517&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=97093869779a42b991f48ad563887ff1&is_play_url=1&item_id=7720510642226089234&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v14044g50000dcic6sfog65o31h9ubm0"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 15
+  }
+ },
+ "paragraphs": {
+  "id": "7721544554641493266",
+  "desc": "Jinki awaaz sun kar hum bade hue, aaj unhi ke iconic gaane se unka welcome karne ka mauqa mila. Pehli mulaqat aur Udit Narayan ji se apni singing ki tareef sunna… truly a beautiful and unforgettable moment! ❤️🎶 Hashtags #UditNarayan #UditNarayanJi #AayeHoMeriZindagiMein #RajaHindustani #BollywoodLegends     ",
+  "createTime": 1797812215,
+  "author": {
+   "id": "1",
+   "uniqueId": "explore_user_7",
+   "nickname": "explore_user_7"
+  },
+  "textExtra": [
+   {
+    "start": 221,
+    "end": 233,
+    "hashtagName": "uditnarayan",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 234,
+    "end": 248,
+    "hashtagName": "uditnarayanji",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 249,
+    "end": 271,
+    "hashtagName": "aayehomerizindagimein",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 272,
+    "end": 287,
+    "hashtagName": "rajahindustani",
+    "type": 1,
+    "subType": 0
+   },
+   {
+    "start": 288,
+    "end": 305,
+    "hashtagName": "bollywoodlegends",
+    "type": 1,
+    "subType": 0
+   }
+  ],
+  "video": {
+   "id": "7721544554641493266",
+   "width": 576,
+   "height": 1024,
+   "duration": 19,
+   "ratio": "540p",
+   "playAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ogB4AcbKKi8C8EGQIriBxBfwEiU7gfG0BcokQR/?a=1988&bti=x&bt=1078&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "downloadAddr": "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ocB0BGfBcIxWRQrE8c6wYKbGoBBA7ifniQCkEg/?a=1988&bti=x&bt=1107&eid=x&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+   "bitrate": 1104352,
+   "encodedType": "normal",
+   "format": "mp4",
+   "videoQuality": "normal",
+   "codecType": "h264",
+   "definition": "540p",
+   "size": 2669910,
+   "videoID": "v1c044g50000dck6vifog65hud0p0ro0",
+   "PlayAddrStruct": {
+    "DataSize": 2669910,
+    "FileCs": "c:0-17495-d3da",
+    "FileHash": "fecea19ce784be7f80ff732a38d7fc5d",
+    "Height": 1024,
+    "Uri": "v1c044g50000dck6vifog65hud0p0ro0",
+    "UrlKey": "v1c044g50000dck6vifog65hud0p0ro0_h264_540p_1104352",
+    "UrlList": [
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ogB4AcbKKi8C8EGQIriBxBfwEiU7gfG0BcokQR/?a=1988&bti=x&bt=1078&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ogB4AcbKKi8C8EGQIriBxBfwEiU7gfG0BcokQR/?a=1988&bti=x&bt=1078&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+     "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=b43d900efcfa477dbf63324e6ed621d9&is_play_url=1&item_id=7721544554641493266&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dck6vifog65hud0p0ro0"
+    ],
+    "Width": 576
+   },
+   "volumeInfo": {
+    "Loudness": -19.8,
+    "Peak": 0.56885
+   },
+   "bitrateInfo": [
+    {
+     "Bitrate": 1104352,
+     "QualityType": 20,
+     "BitrateFPS": 30,
+     "GearName": "normal_540_0",
+     "CodecType": "h264",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 2669910,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v1c044g50000dck6vifog65hud0p0ro0_h264_540p_1104352",
+      "FileHash": "fecea19ce784be7f80ff732a38d7fc5d",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ogB4AcbKKi8C8EGQIriBxBfwEiU7gfG0BcokQR/?a=1988&bti=x&bt=1078&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ogB4AcbKKi8C8EGQIriBxBfwEiU7gfG0BcokQR/?a=1988&bti=x&bt=1078&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=b43d900efcfa477dbf63324e6ed621d9&is_play_url=1&item_id=7721544554641493266&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dck6vifog65hud0p0ro0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 1016342,
+     "QualityType": 2,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lowest_1080_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 2457388,
+      "Width": 1080,
+      "Height": 1920,
+      "UrlKey": "v1c044g50000dck6vifog65hud0p0ro0_bytevc1_1080p_1016342",
+      "FileHash": "a06d3204ffa8896c3ef1b4f972b7603e",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/o4g3oJgfjWEo54DVCMDQgfFNrjEUAAjQ5e4EII/?a=1988&bti=x&bt=992&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/o4g3oJgfjWEo54DVCMDQgfFNrjEUAAjQ5e4EII/?a=1988&bti=x&bt=992&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=134421afec3444139f2ef252bfdc0108&is_play_url=1&item_id=7721544554641493266&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dck6vifog65hud0p0ro0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 626431,
+     "QualityType": 14,
+     "BitrateFPS": 30,
+     "GearName": "adapt_lower_720_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1514634,
+      "Width": 720,
+      "Height": 1280,
+      "UrlKey": "v1c044g50000dck6vifog65hud0p0ro0_bytevc1_720p_626431",
+      "FileHash": "a3ff431fd6e2ca1cfaf1a38759b67d7c",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ogZhTvAoeAgCVeyfAGGsQvFAwIGwLRxBzbFRfH/?a=1988&bti=x&bt=611&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/ogZhTvAoeAgCVeyfAGGsQvFAwIGwLRxBzbFRfH/?a=1988&bti=x&bt=611&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=a6cfc9872fea4ae9aecc3afd51091e66&is_play_url=1&item_id=7721544554641493266&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dck6vifog65hud0p0ro0"
+      ]
+     }
+    },
+    {
+     "Bitrate": 509580,
+     "QualityType": 28,
+     "BitrateFPS": 30,
+     "GearName": "adapt_540_1",
+     "CodecType": "h265_hvc1",
+     "Format": "mp4",
+     "PlayAddr": {
+      "DataSize": 1232102,
+      "Width": 576,
+      "Height": 1024,
+      "UrlKey": "v1c044g50000dck6vifog65hud0p0ro0_bytevc1_540p_509580",
+      "FileHash": "12ac66025ba959bfaf3ab3580092ed92",
+      "UrlList": [
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/o8ifJBXrKARQBbkQix0GMRcBcYofECGLE8wgIB/?a=1988&bti=x&bt=497&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://v16-webapp.tiktok.com/00000000000000000000000000000000/6b30c505/video/tos/alisg/tos-alisg-pve-0037c001/o8ifJBXrKARQBbkQix0GMRcBcYofECGLE8wgIB/?a=1988&bti=x&bt=497&ft=x&mime_type=video_mp4&rc=x&vvpl=1&l=x&btag=x",
+       "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=830c5885ecdb4e2bb4a541e1ffd11cbc&is_play_url=1&item_id=7721544554641493266&line=0&pt=x&signaturev3=x&video_id=v1c044g50000dck6vifog65hud0p0ro0"
+      ]
+     }
+    }
+   ]
+  },
+  "isAd": false,
+  "music": {
+   "title": "original sound",
+   "duration": 19
+  }
+ }
+}
