@@ -148,6 +148,12 @@ test("file names", () => {
   assert.ok(nameOf({ owner: "N".repeat(200), text: "word ".repeat(100) }).length <= 100);
 });
 
+test("a reel shared from Instagram has a username for a name", () => {
+  const reel = { data: { creation_story: { message: null, short_form_video_context: { playback_video: { id: "7", playable_url: address("ig") }, video_owner: { __typename: "InstagramUserV2", username: "nasa" } } }, id: "7" } };
+  assert.equal(sourceOf(fromJson(reel, "7"), NOW).title, "nasa");
+  assert.equal(nameOf({ id: "7", ...fromJson(reel, "7") }), "nasa - 7");
+});
+
 test("a made-up title is not used", () => {
   const video = (more) => fromJson({ id: "7", owner: { name: "InfoPico" }, ...more }, "7");
   assert.equal(video({ savable_title: { text: "InfoPico's video" } }).title, undefined);
@@ -249,6 +255,10 @@ test("the player's own props: a post, a story, a video message, a live stream", 
   const post = player({ videoFBID: "77", isLiveStreaming: false, graphQLVideoDRMInfo: null }, dash, dash, { hdSrc: address("hd"), sdSrc: address("sd"), mediaStream: null });
   assert.equal(post.id, "77");
   assert.deepEqual(plan(sourceOf(post, NOW)), ["hd", "v+a", "sd"]);
+
+  // the component that picks a player has the same things one level down
+  const wrapped = fromPlayer({ coreVideoPlayerProps: { coreVideoPlayerMetaData: { videoFBID: "77" } }, implementations: [{ data: { hdSrc: address("hd") } }] });
+  assert.deepEqual([wrapped.id, wrapped.hd], ["77", address("hd")]);
 
   const message = player({}, { hdSrc: null, sdSrc: address("message") });
   assert.deepEqual(plan(sourceOf(message, NOW)), ["message"]);

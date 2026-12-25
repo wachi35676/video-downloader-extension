@@ -88,7 +88,9 @@ const firstText = (record, store, ...paths) => {
     if (text) return text;
   }
 };
-const authorOf = (story, store) => firstText(story, store, "short_form_video_context.video_owner.name", "actors.name");
+// Reels shared from Instagram belong to an InstagramUserV2, which has a username.
+const ownerOf = (record, store) => firstText(record, store, "owner.name", "owner.owner_as_page.name", "video_owner.name", "owner.username", "video_owner.username");
+const authorOf = (story, store) => ownerOf(read(story, "short_form_video_context", store), store) ?? firstText(story, store, "actors.name");
 const textOf = (story, store) => firstText(story, store, "message", "comet_sections.message.story.message");
 const factsOfStory = (story, store) => ({ owner: authorOf(story, store), text: textOf(story, store) });
 
@@ -96,7 +98,7 @@ const factsOfStory = (story, store) => ({ owner: authorOf(story, store), text: t
 export function factsOf(record, store = plainJson) {
   const facts = addresses(record, store);
   const story = read(record, "creation_story", store);
-  const owner = firstText(record, store, "owner.name", "owner.owner_as_page.name", "video_owner.name") ?? authorOf(story, store);
+  const owner = ownerOf(record, store) ?? authorOf(story, store);
   // Without a title of its own, a video's savable_title is its text, or made up: "NASA's video".
   const saved = textAt(record, "savable_title", store);
   return merge(facts, {
@@ -161,7 +163,7 @@ export function fromTexts(texts, id) {
 
 /** What the player around a <video> was given: `props` of the site's CoreVideoPlayer. */
 export function fromPlayer(props) {
-  const about = props.coreVideoPlayerMetaData ?? {};
+  const about = props.coreVideoPlayerMetaData ?? props.coreVideoPlayerProps?.coreVideoPlayerMetaData ?? {};
   const facts = {
     id: about.videoFBID ?? props.videoFBID ?? undefined,
     live: about.isLiveStreaming || undefined,
