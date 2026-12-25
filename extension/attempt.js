@@ -18,14 +18,14 @@
 //   n        number of its requests' tag and header rule (rules.js)
 //   via      "browser", "offscreen" or "page"
 //   size, ext             of a file that was looked at
-//   job                   the offscreen document's
+//   job                   the offscreen document's; given: it has been told
 //   file                  what it, or the page, made: { url, ext, size, silent, lesser }
 //   asked, name, downloadId   the browser's download
 //   named    … and it was told the name (save.js)
 //   wrong    … is something else than what was looked at
 
 import { fetchFor, isWeb, mayAsk } from "./address.js";
-import { download, drop, findDownload, isNameless, listed, watch } from "./downloads.js";
+import { download, drop, findDownload, isMisnamed, listed, watch } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { doJob, Lost } from "./jobs.js";
 import { look, LookError } from "./look.js";
@@ -57,7 +57,7 @@ export async function attempt(save, tools) {
   if (now.option.kind === "file" && !now.via) await choose(save, tools);
   now.via ??= "offscreen";
   if (now.via === "page") await readFile(save, tools);
-  if (now.via === "offscreen") await fetchFile(save, tools);
+  if (now.via === "offscreen") return makeFile(save, tools);
   try {
     return await saveFile(save, tools);
   } catch (e) {
@@ -69,8 +69,7 @@ export async function attempt(save, tools) {
     Object.assign(now, { via: "offscreen", asked: null, downloadId: null, named: false, wrong: false });
     await keep(); // before it is taken back: that looks as if the person had cancelled it
     await drop(downloadId);
-    await fetchFile(save, tools);
-    return saveFile(save, tools);
+    return makeFile(save, tools);
   }
 }
 
@@ -135,18 +134,36 @@ export const anotherLength = (found, wanted) => found > 0 && wanted > 0 && Math.
 
 // --- The offscreen document -----------------------------------------------------------
 
-async function fetchFile(save, { hear, signal, again }) {
+// A recording takes as long as the film, and mostly waits: it needs no place.
+const isRecording = ({ now }) => now?.option.kind === "capture";
+
+async function makeFile(save, tools) {
+  if (!save.losses || isRecording(save)) {
+    await fetchFile(save, tools);
+    return saveFile(save, tools);
+  }
+  // It was there when the document was lost. Now it gets every place, until its
+  // file has been copied: if it was to blame, it takes nothing down with it this
+  // time, and if it was not, nothing else does.
+  const leave = await take("offscreen", save, tools.signal, PLACES.offscreen);
+  try {
+    if (!save.now.file && running().some((other) => other !== save && isRecording(other))) throw new Failure("other", "not beside a recording");
+    await fetchFile(save, tools, true);
+    return await saveFile(save, tools);
+  } finally {
+    leave();
+  }
+}
+
+async function fetchFile(save, { hear, signal, again }, placed = isRecording(save)) {
   const { now } = save;
   if (now.file) return;
   const { n, option } = now;
-  // A recording takes as long as the film, and mostly waits: it needs no place.
-  // What was there when the document was lost gets all of them: if it was to
-  // blame, it takes nothing down with it this time.
-  const leave = option.kind === "capture" ? () => {} : await take("offscreen", save, signal, save.losses ? PLACES.offscreen : 1);
+  const leave = placed ? () => {} : await take("offscreen", save, signal);
   try {
-    if (save.losses && running().some((other) => other !== save && other.now?.option.kind === "capture")) throw new Lost();
-    const known = again && !!now.job;
+    const before = { again: again && !!now.job, was: !!now.given };
     now.job = `${save.key}.${n}`;
+    signal.throwIfAborted(); // or its rule would stay
     await setHeaders(save);
     await keep();
     signal.throwIfAborted();
@@ -162,7 +179,11 @@ async function fetchFile(save, { hear, signal, again }) {
       ...pick(save, "tabId", "frameId"),
       page: askerOf(save) ?? "",
     };
-    now.file = await doJob(job, (m) => (heard(m, hear), m.type === "stream-live" && leave()), { again: known });
+    const given = () => {
+      now.given = true;
+      keep();
+    };
+    now.file = await doJob(job, (m) => (heard(m, hear), m.type === "stream-live" && leave()), { ...before, given });
     await keep();
   } catch (e) {
     if (e instanceof Lost) throw new Failure("lost");
@@ -225,15 +246,24 @@ export function claim(save, id) {
   return save.now.downloadId === id;
 }
 
+// (When the browser asks for its name, save.js may find it first.)
+const findAsked = (save) => findDownload(addressOf(save.now), save.now.asked, (ids) => save.now.downloadId != null || ids.some((id) => claim(save, id)));
+
+/** Given up before the browser had begun what it was asked for: it begins all the same, and is taken back then. */
+export async function dropLate(save) {
+  if (!save.now?.asked || save.now.downloadId != null) return;
+  await findAsked(save);
+  await drop(save.now.downloadId);
+}
+
 async function saveFile(save, { hear, signal, again }) {
   const { now } = save;
   const url = addressOf(now);
   const leave = now.via === "browser" ? await take("browser", save, signal) : () => {};
   try {
-    // Asked for, and then the worker was stopped. (When the browser asks for the
-    // name, save.js may find it first.)
-    if (now.asked && now.downloadId == null) await findDownload(url, now.asked, (id) => now.downloadId != null || claim(save, id));
-    if (again && now.downloadId != null && !now.named && (await isNameless(now.downloadId))) {
+    // Asked for, and then the worker was stopped.
+    if (now.asked && now.downloadId == null) await findAsked(save);
+    if (again && now.downloadId != null && !now.named && (await isMisnamed(now.downloadId, now.name))) {
       const { downloadId } = now;
       save.trash.push(downloadId);
       now.downloadId = null;
@@ -253,6 +283,11 @@ async function saveFile(save, { hear, signal, again }) {
     const item = await watch(now.downloadId, tell, save.options.length ? PATIENCE.more : PATIENCE.last);
     check(save, item);
     return item;
+  } catch (e) {
+    // It was ready, and only had to be copied: then whoever held it is gone, a
+    // crashed offscreen document or a closed page.
+    if (now.file && ["other", "network", "gone", "refused", "notVideo"].includes(e.reason)) throw new Failure("lost", e.message);
+    throw e;
   } finally {
     leave();
   }
