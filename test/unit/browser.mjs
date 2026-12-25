@@ -103,15 +103,19 @@ export class Browser {
   notifications = [];
   document = null; // the offscreen document: { jobs: Map(key -> { last, blob, timer }) }
   blobs = new Map();
+  disk = new Set(); // names of the offscreen document's files
   tabs = new Map(); // documentId -> button
   requests = []; // { url, referer, by }
   problems = []; // what must never happen
   worker = null;
   starts = 0;
   calls = 0;
+  answersLate = 0; // ms until the worker hears the id of its download
   /** (n, name) => "before" | "after" | undefined: stops the worker at its n-th call. */
   stopAt = null;
   diskFull = false;
+  refuses = null; // names it does not take, beside the ones Edge does not
+  inPage = {}; // what functions run inside a page answer, by name (extension/in-page.js)
   badge = "";
 
   /** @param servers address -> answer, or a function of the request */
@@ -169,7 +173,7 @@ export class Browser {
           return controller.signal;
         },
       },
-      navigator: Object.defineProperty({}, "onLine", { get: () => browser.online }),
+      navigator: Object.defineProperty({ storage: { getDirectory: async () => ({ keys: async function* () { yield* [...browser.disk]; }, removeEntry: async (name) => void browser.disk.delete(name) }) } }, "onLine", { get: () => browser.online }),
       console: { log() {}, debug() {}, warn() {}, error: (...parts) => browser.problems.push(parts.map((p) => p?.stack ?? String(p)).join(" ")) },
       ...{ URL, URLSearchParams, TextEncoder, TextDecoder, Response, Headers, DOMException, performance, crypto, btoa, atob, structuredClone },
     };
@@ -189,6 +193,17 @@ export class Browser {
   #emit(name, ...args) {
     if (!this.worker) this.start();
     return (this.worker.listeners[name] ?? []).map((listener) => listener(...args));
+  }
+
+  /** Everything ends, and starts again: only the download list and the files are still there. */
+  restart() {
+    this.kill();
+    this.closeDocument();
+    this.storage = {};
+    this.rules.clear();
+    this.tabs.clear();
+    for (const item of this.downloads.values()) if (item.state === "in_progress") Object.assign(item, { state: "interrupted", error: "USER_SHUTDOWN" });
+    this.#emit("startup");
   }
 
   // --- chrome.* as the worker sees it ---
@@ -214,8 +229,9 @@ export class Browser {
                 result = Promise.reject(e);
               }
               if (when === "after") browser.kill();
+              const late = name === "download" ? browser.answersLate : 0;
               result.then(
-                (value) => browser.clock.set(() => life.alive && resolve(value), 1),
+                (value) => browser.clock.set(() => life.alive && resolve(value), 1 + late),
                 (error) => browser.clock.set(() => life.alive && reject(error), 1)
               );
             }),
@@ -237,7 +253,11 @@ export class Browser {
       storage: {
         session: calls("storage", {
           get: (keys) => copy(Object.fromEntries([keys].flat().filter((k) => k in browser.storage).map((k) => [k, browser.storage[k]]))),
-          set: (values) => void Object.assign(browser.storage, copy(values)),
+          set(values) {
+            const all = { ...browser.storage, ...copy(values) };
+            if (JSON.stringify(all).length > 10 * 1024 * 1024) throw new Error("Session storage quota bytes exceeded. Values were not stored.");
+            browser.storage = all;
+          },
         }),
       },
       tabs: {
@@ -246,15 +266,15 @@ export class Browser {
         onRemoved: event("tabs.removed"),
         ...calls("tabs", {
           get: async () => ({}),
-          sendMessage(tabId, message, { documentId } = {}) {
-            const button = browser.tabs.get(documentId);
+          sendMessage(tabId, message, { documentId, frameId } = {}) {
+            const button = browser.tabs.get(documentId) ?? [...browser.tabs.values()].find(({ sender }) => sender.tab.id === tabId && sender.frameId === frameId);
             if (!button) throw new Error("Could not establish connection. Receiving end does not exist.");
             return button.hear(copy(message));
           },
         }),
       },
       webRequest: { onHeadersReceived: event("wr1"), onBeforeRequest: event("wr2") },
-      scripting: calls("scripting", { executeScript: () => [] }),
+      scripting: calls("scripting", { executeScript: async ({ func, args = [] }) => [{ result: copy(await browser.inPage[func.name]?.(...copy(args))) ?? null }] }),
       i18n: { getMessage: (key, values) => (key ? [key, ...[values ?? []].flat()].join("|") : "") },
       action: calls("action", { setBadgeText: ({ text }) => void (browser.badge = text), setBadgeBackgroundColor() {}, setTitle() {} }),
       notifications: { onClicked: event("notification"), create: (id, options) => void browser.notifications.push({ id, message: options.message }), clear() {}, getAll: async () => ({}) },
@@ -342,14 +362,14 @@ export class Browser {
 
   // --- Downloads ---
 
-  #search({ id, url }) {
-    const items = [...this.downloads.values()].filter((d) => (id === undefined || d.id === id) && (url === undefined || d.url === url));
+  #search({ id, url, state }) {
+    const items = [...this.downloads.values()].filter((d) => (id === undefined || d.id === id) && (url === undefined || d.url === url) && (state === undefined || d.state === state));
     return items.reverse().map((d) => ({ id: d.id, url: d.url, state: d.state, error: d.error, paused: d.paused, canResume: d.canResume, bytesReceived: Math.floor(d.bytes), totalBytes: d.total, fileSize: d.total, filename: d.name ? `C:\\Downloads\\${d.name}` : "", danger: d.danger, mime: d.mime, startTime: new Date(d.startedAt).toISOString(), exists: !!d.file, byExtensionId: ID }));
   }
 
   #download({ url, filename }) {
     return new Promise((resolve, reject) => {
-      if (filename !== undefined && (INVALID_NAME.test(filename) || !filename)) return reject(new Error("Invalid filename"));
+      if (filename !== undefined && (INVALID_NAME.test(filename) || !filename || this.refuses?.test(filename))) return reject(new Error("Invalid filename"));
       const blob = this.blobs.get(url);
       if (url.startsWith("blob:") && !blob) return reject(new Error("Invalid URL"));
       const answer = blob ? { status: 200, type: "video/mp4", size: blob.size, speed: 100_000_000 } : this.#ask(url, "download");
@@ -375,6 +395,7 @@ export class Browser {
     const go = (suggestion) => {
       if (item.name) return void this.problems.push("suggested twice");
       if (item.state !== "in_progress") return;
+      if (item.asks) return void (item.asks = () => ((item.asks = null), go(suggestion))); // where to save it?
       const wanted = suggestion?.filename ?? fallback;
       if (INVALID_NAME.test(wanted)) this.problems.push(`suggested ${wanted}`);
       const taken = new Set([...this.downloads.values()].filter((d) => d !== item && d.name && (d.file || d.state === "in_progress")).map((d) => d.name));
@@ -390,7 +411,7 @@ export class Browser {
     const suggest = (suggestion) => worker.alive && go(suggestion);
     for (const listener of worker.listeners["downloads.determining"] ?? []) waits = listener({ ...this.#search({ id: item.id })[0], filename: fallback }, suggest) === true || waits;
     if (!waits) go();
-    else this.clock.set(() => !item.name && go(), 15_000);
+    else this.clock.set(() => !item.name && !item.asks && go(), 15_000);
   }
 
   // Bytes arrive four times a second.
@@ -403,7 +424,7 @@ export class Browser {
       if (this.diskFull) return this.#stopDownload(item.id, "FILE_NO_SPACE");
       const limit = Math.min(item.total, answer.stop ?? Infinity, answer.cut ?? Infinity);
       item.bytes = Math.min(limit, item.bytes + answer.speed / 4);
-      if (item.bytes >= item.total && item.danger === "safe") {
+      if (item.bytes >= item.total && ["safe", "accepted"].includes(item.danger)) {
         Object.assign(item, { state: "complete", file: true });
         return this.#changed(item, { state: { current: "complete" } });
       }
@@ -435,6 +456,10 @@ export class Browser {
   erase(id = this.current.id) {
     this.downloads.delete(id);
     this.clock.set(() => this.#emit("downloads.erased", id), 1);
+  }
+  /** Answers "Where do you want to save this?". */
+  choose(item = this.current) {
+    item.asks();
   }
   pause(paused = true, item = this.current) {
     item.paused = paused;
@@ -530,9 +555,12 @@ export class Browser {
       get last() {
         return this.messages.at(-1);
       },
+      /** The last word about one click. */
+      about(id) {
+        return this.messages.findLast((m) => m.id === id);
+      },
       hear(m) {
-        this.messages.push(m);
-        this.heardAt = browser.clock.now;
+        this.messages.push({ ...m, at: browser.clock.now });
         const word = m.live ? "live" : m.paused ? "paused" : m.state;
         if (this.states.at(-1) !== word) this.states.push(word);
         return this.visible;
@@ -549,17 +577,21 @@ export class Browser {
       /** Sends the click, up to three times, and asks when it hears nothing for long. */
       click({ id = `click-${documentId}-${++this.clicks}`, video = {}, ...rest } = {}) {
         const message = { type: "save", id, video: { src: "blob:https://www.site.example/1", duration: 10, title: "", pageTitle: "A page", ...video }, ...rest };
-        this.messages.push({ state: "preparing" });
-        this.heardAt = browser.clock.now;
+        this.messages.push({ state: "preparing", id, at: browser.clock.now });
         const send = (tries) =>
           this.ask(message).then(
             (answer) => (this.answer = answer),
-            () => (tries ? browser.clock.set(() => send(tries - 1), 1000) : this.hear({ state: "failed", reason: "no answer" }))
+            () => (tries ? browser.clock.set(() => send(tries - 1), 1000) : this.hear({ state: "failed", reason: "no answer", id }))
           );
         send(2);
+        let asked = 0;
         const watch = () => {
-          if (!["preparing", "downloading", "recording"].includes(this.state)) return;
-          if (browser.clock.now - this.heardAt >= 10_000) this.ask({ type: "save-check", id }).then((m) => m && this.hear(m), () => {});
+          const { state, at } = this.about(id);
+          if (!["preparing", "downloading", "recording"].includes(state)) return;
+          if (browser.clock.now - Math.max(at, asked) >= 10_000) {
+            asked = browser.clock.now;
+            this.ask({ type: "save-check", id }).then((m) => m && this.hear({ ...m, id }), () => {});
+          }
           browser.clock.set(watch, 1000);
         };
         browser.clock.set(watch, 1000);
@@ -575,7 +607,7 @@ export class Browser {
   popup(job) {
     if (!this.worker) this.start();
     return new Promise((resolve) => {
-      for (const listener of this.worker.listeners.message) listener({ type: "enqueue-one", job }, { id: ID, url: `chrome-extension://${ID}/popup.html` }, resolve);
+      for (const listener of this.worker.listeners.message) listener({ type: "enqueue-one", job }, { id: ID, url: `chrome-extension://${ID}/popup.html` }, (answer) => resolve(copy(answer)));
     });
   }
   popupStop(key) {

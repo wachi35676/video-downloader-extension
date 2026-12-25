@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>A film the page holds</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- a: loaded as a whole, then played from memory. b: put together by the page, so that no address gives this film.
+     c: like a, but the page took the address back at once. -->
+<video id="a" autoplay muted loop></video><video id="b" autoplay muted loop></video><video id="c" autoplay muted loop></video>
+<script type="module">
+  import { $, ready } from "./generic-play.js";
+  const get = async (url) => new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const show = (video, bytes) => (video.src = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" })));
+  show($("#a"), await get("/m/film.mp4"));
+  show($("#b"), (await get("/xor/red.mp4")).map((b) => b ^ 0x5a));
+  const url = show($("#c"), await get("/m/advert.mp4"));
+  $("#c").addEventListener("loadeddata", () => URL.revokeObjectURL(url), { once: true });
+  ready($("#a"), $("#b"), $("#c"));
+</script>

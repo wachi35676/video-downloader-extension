@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Films of one length</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- All last 10 seconds. Nothing from outside tells which address is whose, unless …
+     ?told    the page has its players in a global of its own
+     ?turns   they began to load one after the other
+     ?shapes  the pictures have other sizes -->
+<video id="a" muted loop></video><video id="b" muted loop></video><video id="c" muted loop></video>
+<script type="module">
+  import { $, hls, ready, wait } from "./generic-play.js";
+  const how = location.search.slice(1);
+  const clips = how === "shapes" ? ["red", "tall"] : ["red", "green", "blue"];
+  const players = [];
+  for (const [i, clip] of clips.entries()) {
+    const video = $(["#a", "#b", "#c"][i]);
+    players.push(hls(video, `/m/${clip}/master.m3u8`));
+    if (how === "turns") while (video.readyState < 2) await wait(50);
+    if (how === "turns") await wait(500);
+  }
+  if (how === "told") window.app = { widgets: { players } };
+  ready(...["#a", "#b", "#c"].slice(0, clips.length).map($));
+</script>

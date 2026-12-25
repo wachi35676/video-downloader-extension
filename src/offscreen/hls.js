@@ -4,7 +4,10 @@
 // other and starts every playlist at zero on its own, which puts separate
 // sound out of step with the picture. So finished streams are read here:
 // segments.js fetches ahead, join.js puts everything on one clock. Live
-// streams still go through Mediabunny (see main.js).
+// streams still go through Mediabunny (live.js).
+
+// More than a day in pieces of one second is not taken seriously.
+const MOST_SEGMENTS = 100_000;
 
 export const isHls = (text) => /^\uFEFF?\s*#EXTM3U/.test(text);
 
@@ -43,7 +46,8 @@ const readable = (key) => key.method === "AES-128" && (key.format ?? "identity")
 
 /**
  * A master playlist: { variants, sounds: Map(group -> renditions) }
- * A media playlist: { segments, live, skipped: Set(parts that are adverts) }
+ * A media playlist: { segments, live, skipped: Set(parts that are adverts),
+ * all: segments with the adverts and gaps, each { …, spliced: a cut before it } }
  *
  * segment: { url, offset, length, duration, start, part, sequence, map, key }
  *   part   counts discontinuities: timestamps only compare within one part
@@ -84,6 +88,7 @@ export function parseHls(text, url, inherited = new Map()) {
         pending = null;
         continue;
       }
+      if (segments.length >= MOST_SEGMENTS) throw new Error("too many segments");
       const address = resolve(line);
       const bytes = range && byteRange(range, rangeEnd.url === address ? rangeEnd.at : 0);
       if (bytes) rangeEnd = { url: address, at: bytes.offset + bytes.length };
@@ -230,6 +235,7 @@ export function parseHls(text, url, inherited = new Map()) {
   return {
     live: !ended,
     skipped,
+    all: segments,
     segments: kept.map(({ url, offset, length, duration, part, sequence, map, key }) => {
       const segment = { url, offset, length, duration, start, part, sequence, map, key };
       start += duration;

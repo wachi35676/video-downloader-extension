@@ -31,6 +31,7 @@ const slots = () => {
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+
 // Edge signs a new profile in with the Windows account by itself
 // (msImplicitSignin). Tests must not carry anyone's account. A second
 // --disable-features replaces the first, so this repeats Playwright's own list.
@@ -55,8 +56,11 @@ async function takeSlot() {
       const file = path.join(LOCKS, `slot-${i}`);
       try {
         fs.writeFileSync(file, String(process.pid), { flag: "wx" });
-        // Once more at exit: by then the slot may be another process's.
+        let held = true;
         const free = () => {
+          // Only one's own: by now the slot may belong to another run.
+          if (!held) return;
+          held = false;
           try {
             if (fs.readFileSync(file, "utf8") === String(process.pid)) fs.rmSync(file, { force: true });
           } catch {}
@@ -182,7 +186,7 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
             return out;
           })
           .catch(() => []);
-        for (const v of found) all.push({ ...v, x: v.x + off.x, y: v.y + off.y, frame, off: { x: off.x, y: off.y } });
+        for (const v of found) all.push({ ...v, x: v.x + off.x, y: v.y + off.y, frame });
       }
       const h = await page.evaluate(() => innerHeight);
       return all.filter((v) => v.width > 80 && v.height > 60 && v.y < h - 40 && v.y + v.height > 40).sort((a, b) => b.width * b.height - a.width * a.height);

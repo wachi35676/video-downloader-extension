@@ -43,7 +43,7 @@ function server(file, { ranges = true, type = "video/mp4", size = true, status }
     const part = data.subarray(Number(from), Number(to) + 1);
     return new Response(part, { status: 206, headers: { "content-type": type, "content-range": `bytes ${from}-${Number(from) + part.length - 1}/${size ? data.length : "*"}` } });
   };
-  return { asked, look: (url = "https://cdn.example/v") => look(get, url), size: data.length };
+  return { asked, get, look: (url = "https://cdn.example/v") => look(get, url), size: data.length };
 }
 
 const near = (value, wanted) => assert.ok(Math.abs(value - wanted) < 0.15, `${value}, expected ${wanted}`);
@@ -68,6 +68,15 @@ test("the same from a server without ranges: a video, the rest unknown", async (
   const s = server(clip("moov-last.mp4"), { ranges: false });
   assert.deepEqual(await s.look(), { kind: "file", ext: ".mp4", size: s.size, duration: null, sound: null, protected: false });
   assert.equal(s.asked.length, 1);
+});
+
+test("an end that comes too slowly, or not at all: a video, the rest unknown", async () => {
+  const s = server(clip("moov-last.mp4"));
+  const slow = async (headers, extra) => {
+    if (extra) throw new DOMException("too slow", "TimeoutError");
+    return s.get(headers);
+  };
+  assert.deepEqual(await look(slow, "https://cdn.example/v"), { kind: "file", ext: ".mp4", size: s.size, duration: null, sound: null, protected: false });
 });
 
 test("a table of contents longer than the first look", async () => {

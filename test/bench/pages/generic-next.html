@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Bench Site</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- The next film in the same element, without a new page; it lasts as long as the first.
+     ?back  and back to the first one -->
+<h1></h1><video muted loop></video>
+<script type="module">
+  import { $, hls, ready, wait } from "./generic-play.js";
+  let player;
+  const show = async (clip) => {
+    history.pushState({}, "", `#${clip}`);
+    document.title = `The ${clip} one | Bench Site`;
+    $("h1").textContent = `The ${clip} one`;
+    player?.destroy();
+    player = hls($("video"), `/m/${clip}/master.m3u8`);
+    do await wait(300); while (!($("video").currentTime > 0.5));
+    await wait(2500);
+  };
+  for (const clip of location.search === "?back" ? ["red", "green", "red"] : ["red", "green"]) await show(clip);
+  ready($("video"));
+</script>

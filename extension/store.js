@@ -15,6 +15,9 @@ export const all = () => Object.values(store.saves);
 export const running = () => all().filter((save) => !save.ended);
 export const number = () => ++store.count;
 
+/** What a save calls its video. Empty when nobody knows. */
+export const titleOf = (save) => save.title || save.otherTitle || "";
+
 let last = Promise.resolve();
 let next = null;
 
@@ -22,18 +25,28 @@ let next = null;
 export function keep() {
   next ??= last.then(() => {
     next = null;
-    last = chrome.storage.session.set({ ...store, ...forPopup() }).catch((e) => console.warn("not kept", e));
+    last = write(store.saves)
+      .catch(() => write(shorter(store.saves)))
+      .catch((e) => console.warn("not kept", e));
     return last;
   });
   return next;
 }
 
+const write = (saves) => chrome.storage.session.set({ ...store, saves, ...forPopup() });
+
+// Edge keeps 10 MB for the whole extension. What takes up room is only there to
+// find a video once more after a stop, or in case an address has expired.
+const LONG = ["requests", "addresses", "texts"];
+const shorter = (saves) => JSON.parse(JSON.stringify(saves, (name, value) => (LONG.includes(name) ? undefined : value)));
+
 // The toolbar popup lists what is going on from these two.
 function forPopup() {
   const queue = [];
   const active = {};
-  for (const { key, title, now, waiting, live } of running()) {
-    const job = { title: title || "video", url: now?.option.url ?? key };
+  for (const save of running()) {
+    const { key, now, waiting, live } = save;
+    const job = { title: titleOf(save) || "video", url: now?.option.url ?? key };
     if (waiting) queue.push(job);
     else active[now?.job ?? key] = { job, live, downloadId: now?.downloadId ?? undefined };
   }

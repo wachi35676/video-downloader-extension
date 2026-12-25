@@ -4,10 +4,11 @@
 //            downloads it itself. Refused: looked at once more with the page's
 //            Referer, which chrome.downloads cannot send; so then the offscreen
 //            document fetches the file.
+//   page     Only the page itself can load it, and hands over what it read.
 //   others   The offscreen document makes one file.
 //
-// What the offscreen document has ready goes to the browser as a blob, and is
-// an ordinary download from there on.
+// What the offscreen document or the page has ready goes to the browser as a
+// blob, and is an ordinary download from there on.
 //
 // Every step is written into save.now before it is taken, and is not taken
 // again when it is there already: that is how a save goes on after Edge has
@@ -15,20 +16,23 @@
 //
 //   option   what is tried (a "file" that turns out to be a manifest becomes a "stream")
 //   n        number of its requests' tag and header rule (rules.js)
-//   via      "browser" or "offscreen"
+//   via      "browser", "offscreen" or "page"
 //   size, ext             of a file that was looked at
-//   job, file             the offscreen document's job, and what it made
+//   job                   the offscreen document's
+//   file                  what it, or the page, made: { url, ext, size, silent }
 //   asked, name, downloadId   the browser's download
+//   named    … and it was told the name (save.js)
 //   wrong    … is something else than what was looked at
 
 import { isWeb } from "./address.js";
-import { download, drop, findDownload, watch } from "./downloads.js";
+import { download, drop, findDownload, isNameless, watch } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { doJob, Lost } from "./jobs.js";
 import { look, LookError } from "./look.js";
 import { plainName, sanitize } from "./names.js";
 import { dropRule, referrerFor, setRule, tagOf } from "./rules.js";
-import { keep } from "./store.js";
+import { readInPage } from "./seen.js";
+import { keep, titleOf } from "./store.js";
 
 // How many at once. Nobody clicks faster than ten downloads; the offscreen
 // document shares its connections and one thread between its jobs.
@@ -36,7 +40,7 @@ const places = { browser: line(10), offscreen: line(5) };
 
 // Milliseconds. A service worker may wait 30 s for an answer, not longer.
 const ANSWER = { more: 12_000, last: 25_000 }; // is there another option after this one?
-const REST = 5_000; // for the end of a file, when its beginning was good
+const EXTRA = 5_000; // to find out more when the beginning was good
 const PATIENCE = { more: 30_000, last: 90_000 }; // without a single byte
 
 /**
@@ -48,8 +52,10 @@ const PATIENCE = { more: 30_000, last: 90_000 }; // without a single byte
  */
 export async function attempt(save, tools) {
   const { now } = save;
+  if (now.option.kind === "page") now.via = "page";
   if (now.option.kind === "file" && !now.via) await choose(save, tools);
   now.via ??= "offscreen";
+  if (now.via === "page") await readFile(save, tools);
   if (now.via === "offscreen") await fetchFile(save, tools);
   try {
     return await saveFile(save, tools);
@@ -59,7 +65,7 @@ export async function attempt(save, tools) {
     if (now.via !== "browser" || !isWeb(now.option.url) || !["refused", "gone", "notVideo"].includes(e.reason)) throw e;
     const { downloadId } = now;
     save.trash.push(downloadId);
-    Object.assign(now, { via: "offscreen", asked: null, downloadId: null, wrong: false });
+    Object.assign(now, { via: "offscreen", asked: null, downloadId: null, named: false, wrong: false });
     await keep(); // before it is taken back: that looks as if the person had cancelled it
     await drop(downloadId);
     await fetchFile(save, tools);
@@ -100,15 +106,16 @@ async function choose(save, { signal }) {
 async function lookAt(save, referrer, signal) {
   const { n, option } = save.now;
   const url = option.url.replace(/#.*/s, "") + (referrer ? tagOf(n) : "");
-  let first = save.options.length ? ANSWER.more : ANSWER.last;
-  const get = (headers) => {
-    const time = AbortSignal.timeout(first);
-    first = REST;
+  let extraTime = null;
+  const get = (headers, extra) => {
+    const time = extra ? (extraTime ??= AbortSignal.timeout(EXTRA)) : AbortSignal.timeout(save.options.length ? ANSWER.more : ANSWER.last);
     return fetch(url, { headers, credentials: "include", cache: "no-store", signal: AbortSignal.any([signal, time]) });
   };
   if (referrer) await setRule(n, referrer);
   try {
-    return await look(get, option.url);
+    const found = await look(get, option.url);
+    signal.throwIfAborted();
+    return found;
   } catch (e) {
     if (signal.aborted) throw new Cancelled();
     if (e instanceof LookError) throw new Failure(e.reason === "empty" ? "notVideo" : e.reason, e.message);
@@ -118,8 +125,8 @@ async function lookAt(save, referrer, signal) {
   }
 }
 
-// Players and files round differently; another video differs by more.
-const anotherLength = (found, wanted) => found > 0 && wanted > 0 && Math.abs(found - wanted) > Math.max(2, wanted * 0.02);
+/** Players and files round differently; another video differs by more. */
+export const anotherLength = (found, wanted) => found > 0 && wanted > 0 && Math.abs(found - wanted) > Math.max(2, wanted * 0.02);
 
 // --- The offscreen document -----------------------------------------------------------
 
@@ -127,7 +134,8 @@ async function fetchFile(save, { hear, signal, again }) {
   const { now } = save;
   if (now.file) return;
   const { n, option } = now;
-  const leave = await take("offscreen", save, signal);
+  // A recording takes as long as the film, and mostly waits: it needs no place.
+  const leave = option.kind === "capture" ? () => {} : await take("offscreen", save, signal);
   try {
     const known = again && !!now.job;
     now.job = `${save.key}.${n}`;
@@ -142,7 +150,7 @@ async function fetchFile(save, { hear, signal, again }) {
       init: { credentials: "include", cache: "no-store" },
       ext: now.ext,
       duration: option.duration ?? save.duration ?? undefined,
-      ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look"),
+      ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look", "quick"),
       ...pick(save, "tabId", "frameId"),
       page: save.pageUrl,
     };
@@ -161,25 +169,43 @@ const pick = (from, ...names) => Object.fromEntries(names.filter((name) => from[
 
 function heard(m, hear) {
   if (m.type === "stream-live") hear({ state: "recording", live: true, progress: null });
-  else if (m.type === "stream-progress") hear({ state: m.live || m.recording ? "recording" : "downloading", live: !!m.live, progress: m.live || (m.total === null && !m.progress) ? null : m.progress });
+  else if (m.type === "stream-progress") hear({ state: m.live || m.recording ? "recording" : "downloading", live: !!m.live, progress: m.live || (m.total === null && !m.progress) ? null : m.progress, ...pick(m, "path", "waiting") });
 }
 
 // The page's Referer. A stream's player is a script, and its requests have an Origin too.
 async function setHeaders(save) {
   const { n, option } = save.now;
   // #if youtube
-  // Asked as YouTube's own page asks, also for an embed on youtube-nocookie.com.
+  // Asked the way YouTube's own page asks, also for a player embedded elsewhere.
   // A library makes these requests, so they do not carry the tag.
   if (option.kind === "youtube") return setRule(n, "https://www.youtube.com/", { origin: true, domains: ["youtube.com", "googlevideo.com"] });
   // #endif
-  const referrer = referrerFor(option.url, save.documentUrl);
-  if (!referrer || option.kind === "capture") return;
-  await setRule(n, referrer, { origin: option.kind !== "file" });
+  const referrer = option.kind === "capture" ? null : referrerFor(option.url, save.documentUrl);
+  if (referrer) await setRule(n, referrer, { origin: option.kind !== "file" });
+}
+
+// --- The page ----------------------------------------------------------------------------
+
+async function readFile(save, { hear, signal }) {
+  const { now } = save;
+  if (now.file) return;
+  const leave = await take("offscreen", save, signal);
+  try {
+    now.file = await readInPage(save, now.option.url, (progress) => {
+      signal.throwIfAborted(); // no more parts
+      hear({ state: "downloading", progress });
+    });
+  } catch (e) {
+    throw signal.aborted ? new Cancelled() : new Failure("network", e.message);
+  } finally {
+    leave();
+  }
+  await keep();
 }
 
 // --- The browser's download -------------------------------------------------------------
 
-async function saveFile(save, { hear, signal }) {
+async function saveFile(save, { hear, signal, again }) {
   const { now } = save;
   const url = now.file?.url ?? now.option.url;
   const leave = now.via === "browser" ? await take("browser", save, signal) : () => {};
@@ -190,6 +216,13 @@ async function saveFile(save, { hear, signal }) {
       now.downloadId = (await findDownload(url, now.asked))[0] ?? null;
       if (now.downloadId == null) await new Promise((r) => setTimeout(r, 500));
     }
+    if (again && now.downloadId != null && !now.named && (await isNameless(now.downloadId))) {
+      const { downloadId } = now;
+      save.trash.push(downloadId);
+      now.downloadId = null;
+      await keep();
+      await drop(downloadId);
+    }
     if (now.downloadId == null) {
       signal.throwIfAborted();
       const id = await ask(save, url);
@@ -198,7 +231,7 @@ async function saveFile(save, { hear, signal }) {
       await keep();
     }
     if (now.wrong) throw new Failure("notVideo", "the browser got something else");
-    const tell = ({ progress, paused, asking }) => hear({ state: "downloading", live: false, progress, paused: paused || asking, asking });
+    const tell = ({ progress, paused, asking }) => hear({ state: "downloading", live: false, progress, paused: paused || !!asking, asking });
     const item = await watch(now.downloadId, tell, save.options.length ? PATIENCE.more : PATIENCE.last);
     check(item, now);
     return item;
@@ -209,7 +242,7 @@ async function saveFile(save, { hear, signal }) {
 
 async function ask(save, url) {
   const { now } = save;
-  for (const name of [sanitize(save.title), plainName(save.sourceId, save.pageUrl)]) {
+  for (const name of [sanitize(titleOf(save)), plainName(save.sourceId, save.pageUrl)]) {
     now.name = name + (now.file?.ext ?? now.ext ?? ".mp4");
     now.asked = Date.now();
     await keep();

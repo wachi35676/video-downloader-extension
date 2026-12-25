@@ -50,22 +50,10 @@
     }
   },
   "errRefused": {
-    "message": "The site refused to send the video (HTTP $p1$)",
-    "description": "$1: HTTP status",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
+    "message": "The site refused the download"
   },
   "errGone": {
-    "message": "The video's address no longer works (HTTP $p1$)",
-    "description": "$1: HTTP status",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
+    "message": "The video is no longer there"
   },
   "errPartMissing": {
     "message": "A part of the video is missing on the server (HTTP $p1$)",
@@ -77,7 +65,7 @@
     }
   },
   "errServer": {
-    "message": "The site's server has a problem (HTTP $p1$)",
+    "message": "The site has a problem right now (HTTP $p1$)",
     "description": "$1: HTTP status",
     "placeholders": {
       "p1": {
@@ -89,16 +77,16 @@
     "message": "The site stopped sending the video"
   },
   "errNetwork": {
-    "message": "Can't reach the site"
+    "message": "The connection to the site broke off"
   },
   "errDisk": {
-    "message": "Not enough free disk space"
+    "message": "There isn't enough space on the disk"
   },
   "errNoSound": {
-    "message": "The sound of this video wasn't found"
+    "message": "The sound is missing"
   },
   "errNotVideo": {
-    "message": "The site sent something that isn't a video"
+    "message": "The site sent something other than a video"
   },
   "errEncrypted": {
     "message": "Can't get it because of encryption/DRM: $p1$",
@@ -137,36 +125,6 @@
     "message": "No internet connection",
     "description": "Why a video could not be saved (this and the err… messages below)"
   },
-  "errNetwork": {
-    "message": "The connection to the site broke off"
-  },
-  "errStalled": {
-    "message": "The site stopped sending the video"
-  },
-  "errServer": {
-    "message": "The site has a problem right now (HTTP $p1$)",
-    "description": "$1: HTTP status",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "errRefused": {
-    "message": "The site refused the download"
-  },
-  "errGone": {
-    "message": "The video is no longer there"
-  },
-  "errNotVideo": {
-    "message": "The site sent something other than a video"
-  },
-  "errNoSound": {
-    "message": "The sound is missing"
-  },
-  "errDisk": {
-    "message": "There isn't enough space on the disk"
-  },
   "errNotWritten": {
     "message": "The file couldn't be written to the disk"
   },
@@ -179,13 +137,12 @@
   "errOther": {
     "message": "Something went wrong"
   },
-  "noteSilent": {
-    "message": "Saved without sound",
-    "description": "On-video button, after a save whose sound could not be had"
-  },
   "noteAsking": {
     "message": "The browser asks if you want to keep it",
     "description": "On-video button, while the browser asks about a file it finds unsafe. At most 40 characters"
+  },
+  "noteWhere": {
+    "message": "The browser asks where to save it"
   },
   "errMpdNoTracks": {
     "message": "The MPD has no playable tracks"
@@ -383,5 +340,24 @@
   },
   "btnStopSave": {
     "message": "Stop and save"
+  },
+  "seenProtected": {
+    "message": "This video is protected",
+    "description": "Button on a video, after a click: why it can't be saved (this and the seen… messages below)"
+  },
+  "seenUnsure": {
+    "message": "Can't tell which video this is. Reload the page, play only this one, then try again"
+  },
+  "seenNotStarted": {
+    "message": "Play the video first, then try again"
+  },
+  "seenPieces": {
+    "message": "This player loads its video in pieces that can't be put together"
+  },
+  "seenCamera": {
+    "message": "This is a camera or a call, not a video"
+  },
+  "seenNothing": {
+    "message": "No video found here. Start playback, then try again"
   }
 }

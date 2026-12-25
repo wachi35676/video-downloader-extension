@@ -2,7 +2,8 @@
 //
 // A save is what follows a click on a video's own button (src/button), or on
 // "Download" in the toolbar popup. It has options, best first: what the site's
-// own script answered (src/page/sites), then what the tab was seen loading.
+// own script answered (src/page/sites); without such an answer, what the tab
+// was seen loading (seen.js).
 // They are tried in turn until one gives a real video (attempt.js). Only when
 // none did, the button says "failed".
 //
@@ -17,11 +18,16 @@
 //   key         "s12", ours
 //   asked       the buttons that wait for it: { id, tabId, documentId }
 //   same        tells whether another click means the same video
-//   title, sourceId, duration, documentUrl, pageUrl, tabId, frameId, video
+//   title       from the site's own script, or the popup
+//   otherTitle  a good guess, for when there is no title
+//   sourceId, duration, documentUrl, pageUrl, tabId, frameId
+//   video       what the button can say about its player, until that was searched
+//   sure        the site's own script knew the video
+//   canRecord   the button could offer to record it; record: that is what was clicked
 //   options     still to be tried
 //   mute        an option that is right but has no sound: used when nothing better comes;
 //   noSound     … and then it was
-//   searched    what the tab was seen loading is in the options already
+//   searched    … and what was found is in the options
 //   failures    { reason, text } of the options tried
 //   now         the attempt that is running (attempt.js)
 //   trash       downloads of ours to be taken back
@@ -29,14 +35,14 @@
 //   ended       when it did
 
 import { isWeb, mayAsk } from "./address.js";
-import { attempt, nameFor } from "./attempt.js";
-import { isStreamUrl } from "./background.js";
-import { checkDownloads, drop, giveUp, isOurs, settled } from "./downloads.js";
+import { anotherLength, attempt, nameFor } from "./attempt.js";
+import { checkDownloads, drop, dropBroken, giveUp, isOurs, noteNaming, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
-import { checkJobs, close, keepJobs, revokeJob, stopJob } from "./jobs.js";
+import { checkJobs, close, keepJobs, revokeJob, stopJob, sweep } from "./jobs.js";
 import { dropRule, keepRules } from "./rules.js";
+import { ownFile, seen } from "./seen.js";
 import { all, keep, loaded, number, running, store } from "./store.js";
-import { announce, announceRecording, showBadge, tell, textFor, verdict, view } from "./tell.js";
+import { announce, announceRecording, showBadge, tell, verdict, view } from "./tell.js";
 
 // Every other option would end the same way.
 const FINAL = ["offline", "diskFull", "disk", "blocked"];
@@ -69,38 +75,47 @@ function readOption(option, pageUrl) {
 }
 
 function fromButton(message, sender) {
-  const { video, source } = message;
+  const { source, canRecord, record, look, quick } = message;
+  const video = { src: "", ...message.video };
   const documentUrl = [sender.url, sender.origin, sender.tab.url].find(isWeb) ?? null;
   const pageUrl = isWeb(sender.tab.url) ? sender.tab.url : documentUrl;
-  const src = text(video?.src, 16_000);
+  const src = text(video.src, 16_000);
   // By the site's own number for the video, or else by what the player plays.
   // A blob: address can go on to the next video, which has another length.
   const same = source?.id ? `${sender.origin} ${text(source.id, 200)}` : src ? [sender.tab.id, sender.documentId, src, isWeb(src) ? "" : `${sender.tab.url} ${Math.round(video.duration)}`].join(" ") : null;
   const silent = source?.silent === true;
   const options = (Array.isArray(source?.options) ? source.options : []).slice(0, 20).map((option) => readOption(option, pageUrl)).filter(Boolean);
+  const sure = source?.options?.length > 0;
+  // All that ownFile() wants to know; the rest can be a megabyte.
+  if (sure) Object.assign(video, { addresses: [], requests: Array.isArray(video.requests) ? video.requests.filter((r) => r?.url === src) : [] });
   return {
     by: "button",
     asked: [{ id: idOf(message), tabId: sender.tab.id, documentId: sender.documentId }],
     same,
     title: text(source?.title, 2000),
-    otherTitle: text(video?.title, 2000) || text(video?.pageTitle, 2000),
+    otherTitle: text(video.title, 2000) || text(video.pageTitle, 2000),
     sourceId: text(source?.id, 200),
+    sure,
     duration: seconds(source?.duration),
     documentUrl,
     pageUrl,
     tabId: sender.tab.id,
     frameId: sender.frameId,
     video,
-    options: options.map((option) => (silent ? { ...option, silent } : option)),
+    // When everything else has failed, the person can have the page loaded
+    // again and its video recorded: that is another click, with this one option.
+    ...(record === true
+      ? { record, searched: true, options: look ? [{ kind: "capture", url: documentUrl, look, quick }] : [] }
+      : { canRecord: canRecord === true, options: options.map((option) => (silent ? { ...option, silent } : option)) }),
   };
 }
 
 /** The popup's entries come from the extension itself, one address each. */
-function fromPopup({ kind, url, title, documentUrl, pageUrl, sourceTabId, candidates, duration, liveFrom, quality }) {
-  const option = { kind, url, candidates, duration, liveFrom, quality, silent: true };
+function fromPopup({ kind, url, title, documentUrl, pageUrl, sourceTabId, frameId, ext, texts, candidates, duration, liveFrom, quality }) {
+  const option = { kind: kind === "direct" ? "file" : kind, url, ext, texts, candidates, duration, liveFrom, quality, silent: true };
   // Audio from a plain file: the offscreen document takes it out.
   if (kind === "file" && quality?.audioOnly) Object.assign(option, { kind: "stream", plain: true });
-  return { by: "popup", asked: [], title, documentUrl, pageUrl, tabId: sourceTabId, options: [option], searched: true };
+  return { by: "popup", asked: [], title, documentUrl, pageUrl, tabId: sourceTabId, frameId, options: [option], searched: true };
 }
 
 async function begin(save) {
@@ -160,21 +175,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 });
 
-// What the tab was seen loading for this frame (background.js records it).
-async function seen(video, tabId, frameId) {
-  const { streams = {}, media = {} } = await chrome.storage.session.get(["streams", "media"]);
-  const options = [];
-  const add = (url) => isWeb(url) && options.push({ kind: isStreamUrl(url) ? "stream" : "file", url });
-  add(video.src);
-  if (video.src.startsWith("blob:")) {
-    const manifests = (streams[tabId] ?? []).filter((s) => s.frameId === frameId).sort((a, b) => a.first - b.first);
-    for (const m of manifests) options.push({ kind: "stream", url: m.url });
-    const candidates = (media[tabId] ?? []).filter((m) => m.frameId === frameId).slice(0, 8).map((m) => m.url);
-    if (candidates.length) options.push({ kind: "media", url: candidates[0], candidates, duration: video.duration });
-  }
-  return options;
-}
-
 // --- Running ----------------------------------------------------------------------------
 
 const stops = new Map(); // key -> AbortController
@@ -191,14 +191,14 @@ async function run(save, again = false) {
 
   while (!save.ended) {
     try {
-      save.now ??= await next(save);
+      if (!save.now) await next(save);
       if (save.ended) return;
       if (!save.now) return end(save, { state: "failed", ...verdict(save) });
       if (!save.now.failed) {
         await keep();
-        const item = await Promise.race([attempt(save, { hear, signal, again }), stopped]);
+        await Promise.race([attempt(save, { hear, signal, again }), stopped]);
         const silent = !!save.noSound || (save.now.file?.silent && !save.now.option.silent);
-        return end(save, { state: "done", ...(silent && { silent, text: chrome.i18n.getMessage("noteSilent") }) }, item);
+        return end(save, { state: "done", ...(silent && { silent }) });
       }
     } catch (e) {
       if (save.ended) return;
@@ -230,25 +230,35 @@ async function onward(save) {
   save.now = null;
 }
 
-/** The next option as a new attempt, or null. */
+// Makes the next option the attempt that is running, if there is one. Other
+// saves write this one down, too, at any time: what belongs together is changed
+// together, without an `await` in between.
 async function next(save) {
-  const attemptOf = (option) => ({ n: number(), option });
-  if (save.options.length) return attemptOf(save.options.shift());
+  const start = (option) => void (save.now = { n: number(), option });
+  if (save.options.length) return start(save.options.shift());
   // The right video without its sound is better than whatever may come now.
   if (save.mute) {
     const option = { ...save.mute, silent: true };
     save.mute = null;
     save.noSound = true;
-    return attemptOf(option);
+    return start(option);
   }
-  if (save.searched) return null;
-  save.searched = true;
-  const found = await seen(save.video, save.tabId, save.frameId, save.asked[0].documentId);
-  const { options, title, why } = Array.isArray(found) ? { options: found } : found;
-  save.title ||= title || save.otherTitle;
-  save.why = why;
-  // The element plays this very file: if it has no sound, there is none.
-  save.options.push(...options.map((option) => (option.kind === "file" ? { ...option, silent: true } : option)));
+  if (save.searched) return;
+  // What a tab loaded is matched to the player by what can be observed. When the
+  // site's script has said which video it is, that is not good enough: feeds
+  // load the next videos ahead, and a wrong one would get this one's name. Then
+  // only what the player itself is at counts.
+  const { video, tabId, frameId, asked } = save;
+  const { options, title, why } = await (save.sure ? ownFile : seen)(video, tabId, frameId, asked[0].documentId).catch((e) => (console.error(e), { options: [] }));
+  Object.assign(save, { searched: true, why, video: null }, title && { otherTitle: title });
+  for (const option of options) {
+    // An advert may be playing where the site's script found the film.
+    if (save.sure && anotherLength(option.duration, save.duration)) continue;
+    // The player's own address: the browser let the page load it, and if it has
+    // no sound, there is none. Any other may only be written in the page.
+    if (option.url === video.src) save.options.push({ ...option, silent: true });
+    else if (option.url.startsWith("blob:") || mayAsk(option.url, save.pageUrl)) save.options.push(option);
+  }
   return next(save);
 }
 
@@ -261,9 +271,12 @@ async function clear(save) {
   save.trash = [];
 }
 
-async function end(save, show, item) {
+async function end(save, show) {
   if (save.ended) return;
-  if (show.state === "failed" && save.now?.downloadId != null) save.trash.push(save.now.downloadId);
+  // What failed is taken back. What the person cancelled stays in the browser's
+  // list, to be started again there; not so a copy, whose source goes now.
+  const { downloadId, file } = save.now ?? {};
+  if (downloadId != null && (show.state === "failed" || (show.state === "cancelled" && file))) save.trash.push(downloadId);
   Object.assign(save, { ended: Date.now(), show, live: false, waiting: false, video: null, options: [] });
   stops.get(save.key)?.abort();
   stops.delete(save.key);
@@ -299,10 +312,10 @@ const STILL_HERE = 4000; // the button expects to hear something now and then
 function shown(save, { asking, ...show }) {
   if (save.ended) return;
   const before = save.show;
-  // First the offscreen document fetches, then the browser copies the result.
+  // First the offscreen document (or the page) fetches, then the browser copies the result.
   const { via, file } = save.now ?? {};
-  if (show.progress != null && via === "offscreen") show.progress = file ? 0.97 + show.progress * 0.03 : show.progress * 0.97;
-  save.show = { ...show, ...(asking && { text: chrome.i18n.getMessage("noteAsking") }) };
+  if (show.progress != null && via !== "browser") show.progress = file ? 0.97 + show.progress * 0.03 : show.progress * 0.97;
+  save.show = { ...show, ...(asking && { text: chrome.i18n.getMessage(asking === "where" ? "noteWhere" : "noteAsking") }) };
   if (show.live !== undefined && !!save.live !== show.live) {
     save.live = show.live;
     if (show.live) announceRecording(save);
@@ -353,11 +366,13 @@ function stayAwake() {
 // taken back before it is in the list.
 chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   if (!isOurs(item)) return;
+  noteNaming(item.id);
+  let save;
   (async () => {
     await loaded;
     await settled(); // every id is known then
     const address = ({ now }) => now.file?.url ?? now.option.url;
-    const save =
+    save =
       running().find(({ now }) => now?.downloadId === item.id) ??
       running().find((s) => s.now?.asked && s.now.downloadId == null && address(s) === item.url); // the worker was stopped in between
     if (save) save.now.downloadId = item.id;
@@ -371,7 +386,12 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     await drop(item.id);
   })()
     .catch(console.error)
-    .then((name) => suggest(name))
+    .then((name) => {
+      suggest(name);
+      // From now on, a download without a name is waiting for the person.
+      if (name) save.now.named = true;
+      return keep();
+    })
     .catch(() => {}); // the download is gone
   return true;
 });
@@ -386,4 +406,13 @@ loaded.then(async () => {
   await keepRules(saves.map(({ now }) => now?.n));
   await keepJobs(saves.map(({ now }) => now?.job));
 });
+
+// The browser or the extension itself starts anew: nothing goes on. A plain
+// file that broke off stays in the browser's list, where it can be resumed.
+async function cleanUp() {
+  await dropBroken();
+  await sweep();
+}
+chrome.runtime.onStartup.addListener(() => cleanUp().catch(console.error));
+chrome.runtime.onInstalled.addListener(() => cleanUp().catch(console.error));
 

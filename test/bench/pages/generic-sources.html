@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Five minute bread | Bench Site</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<h1>Five minute bread</h1>
+<!-- Best for the browser first, as sites do (9GAG): it plays the AV1 one, chat apps want the last two. -->
+<video autoplay muted loop controls>
+  <source src="/m/film-360-av1.mp4" type="video/mp4; codecs=&quot;av01.0.00M.08, opus&quot;">
+  <source src="/m/film-360-vp9.webm" type="video/webm; codecs=&quot;vp9, opus&quot;">
+  <source src="/m/film-360.mp4" type="video/mp4" size="360">
+  <source src="/m/film.mp4" type="video/mp4" size="720">
+</video>
+<script type="module">import { $, ready } from "./generic-play.js"; ready($("video"));</script>

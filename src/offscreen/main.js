@@ -33,8 +33,8 @@ function run(key, url, { openSource, ...options } = {}) {
 }
 
 // #if youtube
-function runYouTube({ key, url, tabId, frameId, quality, liveFrom }) {
-  return perform(key, { init: { credentials: "omit" } }, async (job) => {
+function runYouTube({ key, url, page, tabId, frameId, quality, liveFrom }) {
+  return perform(key, { init: { credentials: "omit" }, page }, async (job) => {
     const video = await saveYouTube(job, { url, tabId, frameId, quality });
     const { live } = video;
     // Live: the DASH segments give the best quality and can reach back to the

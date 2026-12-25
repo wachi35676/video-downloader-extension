@@ -45,5 +45,5 @@ function isLocalV6(host) {
 
 const hostOf = (url) => URL.parse(url)?.hostname ?? "";
 
-/** May a page at `pageUrl` have this fetched? */
-export const mayAsk = (url, pageUrl) => isWeb(url) && (!isLocal(hostOf(url)) || isLocal(hostOf(pageUrl)));
+/** May a page at `pageUrl` have this fetched? A page nobody knows the address of counts as one of the internet. */
+export const mayAsk = (url, pageUrl) => isWeb(url) && (!isLocal(hostOf(url)) || (isWeb(pageUrl) && isLocal(hostOf(pageUrl))));
