@@ -1,0 +1,104 @@
+{
+ "aweme_type": 0,
+ "desc": "Do you see the glass as half full or half empty?? #perspective #magic",
+ "id": 6749520869598481000,
+ "id_str": "6749520869598481669",
+ "region": "US",
+ "author_info": {
+  "nickname": "Someone",
+  "unique_id": "embedded_user_1"
+ },
+ "marker_info": {
+  "is_ads": false
+ },
+ "other_info": {
+  "is_tiktok_story": false
+ },
+ "video_info": {
+  "meta": {
+   "bitrate": 1421731,
+   "duration": 11,
+   "format": "mp4",
+   "height": 1090,
+   "ratio": 540,
+   "width": 576
+  },
+  "uri": "v090447b0000bmlhq7rl96bcrgc14te0",
+  "url_list": [
+   "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/f487f8688460462ca0c7a1b41add0635/?a=1988&bti=x&bt=1388&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/f487f8688460462ca0c7a1b41add0635/?a=1988&bti=x&bt=1388&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+   "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=2c24bebc4bbf4a2aa66559c6c1a7730e&is_play_url=1&item_id=6749520869598481669&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090447b0000bmlhq7rl96bcrgc14te0"
+  ],
+  "profiles": [
+   {
+    "bitrate": 1421731,
+    "codec_type": "h264",
+    "format": "mp4",
+    "fps": 30,
+    "gear_name": "normal_540_0",
+    "play_addr": {
+     "data_size": 2091190,
+     "file_hash": "2e711e4410fb91bbd026392ae02f647f",
+     "width": 576,
+     "height": 1090,
+     "url_key": "v090447b0000bmlhq7rl96bcrgc14te0_h264_540p_1421731",
+     "url_list": [
+      "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/f487f8688460462ca0c7a1b41add0635/?a=1988&bti=x&bt=1388&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+      "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/f487f8688460462ca0c7a1b41add0635/?a=1988&bti=x&bt=1388&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+      "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=2c24bebc4bbf4a2aa66559c6c1a7730e&is_play_url=1&item_id=6749520869598481669&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090447b0000bmlhq7rl96bcrgc14te0"
+     ]
+    },
+    "quality_type": 20,
+    "video_extra": "{\"PktOffsetMap\":\"\",\"mvmaf\":\"\",\"ufq\":\"\",\"volume_info_json\":\"\",\"transcode_feature_id\":\"\",\"dec_info\":\"\",\"gearvqm\":\"\",\"audio_target_bitrate\":0,\"audio_profile\":\"\",\"audio_usertag\":\"\"}"
+   },
+   {
+    "bitrate": 866268,
+    "codec_type": "h264",
+    "format": "mp4",
+    "fps": 30,
+    "gear_name": "lower_540_0",
+    "play_addr": {
+     "data_size": 1274173,
+     "file_hash": "0b70af3655ddb4f0123b427bebb1cfc3",
+     "width": 576,
+     "height": 1090,
+     "url_key": "v090447b0000bmlhq7rl96bcrgc14te0_h264_540p_866268",
+     "url_list": [
+      "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/3135d40902ad494aadba30d412e0c225/?a=1988&bti=x&bt=845&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+      "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/3135d40902ad494aadba30d412e0c225/?a=1988&bti=x&bt=845&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+      "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=e818601a64264327ac149689ecc38c26&is_play_url=1&item_id=6749520869598481669&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090447b0000bmlhq7rl96bcrgc14te0"
+     ]
+    },
+    "quality_type": 24,
+    "video_extra": "{\"PktOffsetMap\":\"\",\"mvmaf\":\"\",\"ufq\":\"\",\"volume_info_json\":\"\",\"transcode_feature_id\":\"\",\"dec_info\":\"\",\"gearvqm\":\"\",\"audio_target_bitrate\":0,\"audio_profile\":\"\",\"audio_usertag\":\"\"}"
+   },
+   {
+    "bitrate": 649695,
+    "codec_type": "h264",
+    "format": "mp4",
+    "fps": 30,
+    "gear_name": "lowest_540_0",
+    "play_addr": {
+     "data_size": 955621,
+     "file_hash": "413c294b73eae155d2e3ac08f0381a2e",
+     "width": 576,
+     "height": 1090,
+     "url_key": "v090447b0000bmlhq7rl96bcrgc14te0_h264_540p_649695",
+     "url_list": [
+      "https://v16-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/e2d272ed87a044f28e033cb43d3c0f10/?a=1988&bti=x&bt=634&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+      "https://v19-webapp-prime.tiktok.com/video/tos/alisg/tos-alisg-ve-37c799-sg/e2d272ed87a044f28e033cb43d3c0f10/?a=1988&bti=x&bt=634&ft=x&mime_type=video_mp4&rc=x&expire=1798369324&l=x&ply_type=2&policy=2&signature=x&tk=tt_chain_token&btag=x",
+      "https://www.tiktok.com/aweme/v1/play/?faid=1988&file_id=9560ac0baf40456e869c0b7f923906ce&is_play_url=1&item_id=6749520869598481669&line=0&ply_type=2&pt=x&signaturev3=x&tk=tt_chain_token&video_id=v090447b0000bmlhq7rl96bcrgc14te0"
+     ]
+    },
+    "quality_type": 25,
+    "video_extra": "{\"PktOffsetMap\":\"\",\"mvmaf\":\"\",\"ufq\":\"\",\"volume_info_json\":\"\",\"transcode_feature_id\":\"\",\"dec_info\":\"\",\"gearvqm\":\"\",\"audio_target_bitrate\":0,\"audio_profile\":\"\",\"audio_usertag\":\"\"}"
+   }
+  ],
+  "volumn_info": [
+   {
+    "loudness": "-20.2",
+    "peak": "0.81283"
+   }
+  ]
+ }
+}

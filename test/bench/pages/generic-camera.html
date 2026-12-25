@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>A call</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- A drawing stands in for the camera; to the page it is the same thing. -->
+<video autoplay muted></video><canvas width="640" height="360" hidden></canvas>
+<script type="module">
+  import { $, ready } from "./generic-play.js";
+  const pen = $("canvas").getContext("2d");
+  setInterval(() => (pen.fillStyle = `hsl(${performance.now() / 20} 80% 50%)`, pen.fillRect(0, 0, 640, 360)), 40);
+  $("video").srcObject = $("canvas").captureStream(25);
+  ready($("video"));
+</script>

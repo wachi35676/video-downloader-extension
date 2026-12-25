@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>MPEG-TS, as it is</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script type="module">
+// Shaka hands MPEG-TS to a browser that plays it, and Edge does (Loom).
+import { ways } from "/capture/player.js";
+const [SECONDS, PIECE, AHEAD] = [40, 2, 20];
+const video = document.querySelector("video");
+const media = new MediaSource();
+video.src = URL.createObjectURL(media);
+media.addEventListener("sourceopen", async () => {
+  media.duration = SECONDS;
+  const buffer = media.addSourceBuffer('video/mp2t; codecs="avc1.64001e,mp4a.40.2"');
+  buffer.timestampOffset = -1.4 - 2 / 30; // where ffmpeg starts its clock
+  const has = (at) => [...Array(buffer.buffered.length).keys()].some((i) => buffer.buffered.start(i) <= at + 0.3 && buffer.buffered.end(i) >= at + 0.6);
+  const next = () => {
+    for (let n = Math.floor(video.currentTime / PIECE); n * PIECE < Math.min(SECONDS, video.currentTime + AHEAD); n++) if (!has(n * PIECE)) return n;
+    return -1;
+  };
+  while (media.readyState !== "closed") {
+    const n = next();
+    if (n < 0) {
+      await new Promise((r) => setTimeout(r, 100));
+      continue;
+    }
+    const piece = await ways.once("film", `ts-${String(n + 1).padStart(4, "0")}`);
+    if (media.readyState === "closed") return;
+    // In two lumps: a piece need not come at once.
+    const half = Math.floor(piece.byteLength / 376) * 188;
+    for (const lump of [piece.slice(0, half), piece.slice(half)]) {
+      buffer.appendBuffer(lump);
+      await new Promise((r) => buffer.addEventListener("updateend", r, { once: true }));
+    }
+    if (n === SECONDS / PIECE - 1 && media.readyState === "open") media.endOfStream();
+  }
+});
+</script>

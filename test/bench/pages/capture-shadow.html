@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>A player inside a component</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<x-player></x-player>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+customElements.define("x-player", class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = "<div><video autoplay muted controls style='width:640px;height:360px;display:block'></video></div>";
+    play(root.querySelector("video"), { film: "film", way: ways.once });
+  }
+});
+</script>

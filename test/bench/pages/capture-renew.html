@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>The page makes a new player</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<p>On the second visit the player is thrown away after a while, and there is a new one.</p>
+<div></div>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const place = document.querySelector("div");
+const make = () => {
+  place.innerHTML = "<video autoplay muted controls></video>";
+  play(place.firstChild, { film: "film", way: ways.once, ahead: 8 });
+};
+make();
+if (sessionStorage.getItem(location.pathname)) setTimeout(make, 2500);
+sessionStorage.setItem(location.pathname, 1);
+</script>
