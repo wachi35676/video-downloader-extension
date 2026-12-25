@@ -10,6 +10,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { ROOT, start } from "../kit.mjs";
+import { endAfter } from "./which.mjs";
 
 const listen = (handler) => new Promise((done) => { const s = http.createServer(handler).listen(0, "127.0.0.1", () => done(s)); });
 const router = await listen((req, res) => res.writeHead(200, { "content-type": "text/plain" }).end("router"));
@@ -58,6 +59,7 @@ for (const mode of ["direct", "local"].filter((m) => which === "both" || which =
       ...(mode === "local" ? [`--proxy-server=127.0.0.1:${proxy.address().port}`, "--proxy-bypass-list=<-loopback>"] : []),
     ],
   });
+  endAfter(6);
   try {
     const told = async (label, act) => {
       await t.worker.evaluate(() => void (heard.length = 0));

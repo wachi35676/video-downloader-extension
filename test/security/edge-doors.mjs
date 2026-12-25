@@ -12,6 +12,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { ROOT, start } from "../kit.mjs";
+import { endAfter } from "./which.mjs";
 
 const given = path.resolve(process.argv[2] ?? path.join(ROOT, "extension"));
 const work = path.join(ROOT, ".test", "doors");
@@ -70,6 +71,7 @@ async function tryDoors(id) {
 async function run(name, extension) {
   console.log(`\n=== ${name}`);
   const t = await start(`security-doors-${name}`, { extension, fresh: true });
+  endAfter(6);
   try {
     const id = new URL(t.worker.url()).host;
     if (name === "as it is") {
