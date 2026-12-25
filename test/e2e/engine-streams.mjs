@@ -23,6 +23,7 @@ const media = (candidates, more) => ({ type: "media", candidates, exact: true, .
 const file = (url) => ({ type: "file", url, ext: ".mp4" });
 const hostile = (name) => (name.endsWith(".m3u8") ? stream(`${site.url}/media/hostile/${name}`) : media([`${site.url}/media/hostile/${name}`]));
 const live = (name, id) => stream(`${site.url}/live/${Date.now()}${id}/streams/${name}/master.m3u8`);
+const liveDash = (id) => stream(`${site.url}/live/${Date.now()}${id}/streams/live-dash/index.mpd`);
 const audioOnly = { quality: { audioOnly: true } };
 
 const upTo = (n, from = 0) => Array.from({ length: n - from }, (_, i) => i + from);
@@ -133,6 +134,22 @@ const list = {
   "live: all there is": [{ ...live("live-apart", "d"), liveFrom: "start" }, { recorded: 13 }, stopAfter(6)],
   "live: stopped at once": [live("live-ts", "e"), { recorded: 1.5 }, stopAfter(0)],
   "live: ends by itself": [live("live-apart", "f-end-8"), { recorded: 8 }],
+  "live: a segment is lost": [live("live-ts", "o-lost-5"), { recorded: 16, lost: [300, 360] }, stopAfter(16)],
+  "live: a segment is lost, apart": [live("live-apart", "p-lost-5"), { recorded: 16, lost: [300, 360] }, stopAfter(16)],
+  "live: no server for a while": [live("live-apart", "q-outage-4-12"), { recorded: 24, lost: "maybe" }, stopAfter(24)],
+  "live: the playlist is gone": [live("live-ts", "r-gone-6"), { recorded: 6 }],
+  "live: refused from the start": [live("live-ts", "s-refused"), "refused errRefused"],
+  "live DASH": [liveDash("g"), { recorded: 9 }, stopAfter(9)],
+  "live DASH: other addresses at times": [liveDash("h-odd-3"), { recorded: 15 }, stopAfter(15)],
+  "live DASH: other addresses always": [liveDash("i-signed"), { recorded: 9 }, stopAfter(9)],
+  "live DASH: no times": [liveDash("j-zero"), { recorded: 9 }, stopAfter(9)],
+  "live DASH: numbers": [liveDash("k-number"), { recorded: 9 }, stopAfter(9)],
+  "live DASH: an advert": [liveDash("l-cut-14"), { recorded: 18, advertAt: 14 }, stopAfter(18)],
+  "live DASH: ends by itself": [liveDash("m-end-8"), { recorded: 8 }],
+  "live DASH: a segment is lost": [liveDash("t-lost-6"), { recorded: 16, lost: [300, 360] }, stopAfter(16)],
+  "live DASH: no server for a while": [liveDash("u-outage-4-12"), { recorded: 24, lost: "maybe" }, stopAfter(24)],
+  "live DASH: the manifest is gone": [liveDash("v-gone-6"), { recorded: 6 }],
+  "live DASH: sound": [{ ...liveDash("n"), ...audioOnly }, { recorded: 5, sound: true }, stopAfter(5)],
 
   "trap: AAC frames of no length": [hostile("zero.m3u8"), "other errNotVideo"],
   "trap: FLAC without frames": [hostile("head.flac"), "other errNoTracks"],
@@ -143,6 +160,7 @@ const list = {
 
 const wanted = process.argv.slice(2);
 const clip = await pictures(path.join(MEDIA, "streams", "clip.mp4"));
+const minute = await pictures(path.join(MEDIA, "streams", "minute.mp4"));
 let bad = 0;
 // The engine writes what goes wrong to the console; here it is expected.
 console.warn = console.error = () => {};
@@ -153,7 +171,7 @@ for (const [name, [message, right, options]] of Object.entries(list)) {
   const left = files().length + answers().length;
   if (left) problems.push(`${left} files or answers left over`);
   if (problems.length) bad++;
-  console.log(problems.length ? "FAIL" : "ok  ", name.padEnd(32), problems.join("; ") || `${r.ms} ms`);
+  console.log(problems.length ? "FAIL" : "ok  ", name.padEnd(36), problems.join("; ") || `${r.ms} ms${r.recorded ? `, ${r.recorded}` : ""}`);
 }
 await site.close();
 process.exit(bad ? 1 : 0);
@@ -173,10 +191,21 @@ async function isLike(r, right) {
 
   if (right.recorded) {
     if (!r.messages.some((m) => m.type === "stream-live")) problems.push("never went live");
-    if (!(p.seconds >= right.recorded && p.seconds < right.recorded + 6)) problems.push(`${p.seconds} s`);
+    // It begins with a key frame and ends with a whole segment, of 2 s here.
+    r.recorded = `${p.seconds.toFixed(1)} s for ${right.recorded}`;
+    if (!(p.seconds > right.recorded - 2 && p.seconds < right.recorded + 5)) problems.push(r.recorded);
     // Of what has both, all has to be in step.
     const both = heard.filter((t) => t > 0.5 && t < p.seconds - 2.5);
+    if (right.sound) return problems;
     if (both.some((t) => !seen.some((s) => near(s, t, 0.045))) || both.length < Math.floor(p.seconds) - 5) problems.push(`flashes ${seen}, beeps ${heard}`);
+    // Each picture once, and none left out but those that were lost.
+    const advert = right.advertAt * 30;
+    let all = advert ? [...minute.slice(0, advert), ...clip.slice(0, 240), ...minute.slice(advert)] : minute;
+    if (Array.isArray(right.lost)) all = all.filter((_, i) => i < right.lost[0] || i >= right.lost[1]);
+    const mine = (await pictures(r.file)).map((x) => all.indexOf(x));
+    const wrong = mine.findIndex((n, i) => n < 0 || (right.lost === "maybe" ? n <= mine[i - 1] : n !== mine[0] + i));
+    if (wrong >= 0) problems.push(`picture ${wrong} of ${mine.length} is number ${mine[wrong]}, after ${mine[wrong - 1]}`);
+    if (Array.isArray(right.lost) && !(mine[0] < right.lost[0] && mine.at(-1) > right.lost[0])) problems.push("not the part with the hole");
     return problems;
   }
 

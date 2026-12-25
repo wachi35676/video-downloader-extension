@@ -50,7 +50,11 @@ test("dates of ours in place of the server's", () => {
 
 test("picture and sound get the places their own times give them", async () => {
   const lists = { picture: await playlist("p", 10, [[10, 500], [11, 502]]), sound: await playlist("s", 31, [[31, 498.48], [32, 500.48]]) };
-  const now = onOneClock(job(), lists);
+  const onClock = onOneClock(job(), lists);
+  const now = (kind) => {
+    const text = files.get(`/${kind[0]}.m3u8`);
+    return onClock(kind, { text, segments: parseHls(text, site).all });
+  };
   assert.deepEqual(dated(await now("picture")), { "p10.mp4": 500 });
   assert.deepEqual(dated(await now("sound")), { "s31.mp4": 498.48 });
 
@@ -71,7 +75,7 @@ test("picture and sound get the places their own times give them", async () => {
 
 test("lists that share no clock, or cannot be read, stay as they are", async () => {
   const lists = { picture: await playlist("p", 0, [[0, 9000]]), sound: await playlist("s", 0, [[0, 0]]) };
-  assert.equal(await onOneClock(job(), lists)("picture"), lists.picture.text);
+  assert.equal(await onOneClock(job(), lists)("picture", lists.picture), lists.picture.text);
   files.delete("/s0.mp4");
-  assert.equal(await onOneClock(job(), lists)("sound"), lists.sound.text);
+  assert.equal(await onOneClock(job(), lists)("sound", lists.sound), lists.sound.text);
 });
