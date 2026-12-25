@@ -15,7 +15,8 @@ thing: this video, saved.
 - **It belongs to the video.** Top right corner of what can be seen of the picture,
   moving with it, coming and going with the player's own controls.
 - **It never costs a click that was meant for the page.** It moves aside for
-  anything clickable, and its own clicks never reach the page.
+  anything clickable, its own clicks never reach the page, and a click in the moment in
+  which it comes up under the pointer is still the page's.
 - **It says what is true.** Never "Downloaded" before the file is there, never a
   percentage that is not known, never silence after a click.
 
@@ -76,17 +77,25 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
 | downloading | ring that fills, or turns | 42%, or Downloading | nothing | yes |
 | paused, or the browser asks | pause | Paused, and the question | nothing | yes |
 | recording a live stream | red dot | Stop and save | ends it and saves | yes |
-| saved | check | Downloaded (Without sound) | saves it again | 4 s |
+| saved | check | Downloaded (Without sound, or Only in 360p, when that is so) | saves it again | 4 s |
 | failed | exclamation mark | the reason, and Try again | tries again | 12 s |
-| failed, but it could be recorded | exclamation mark | the reason, and Reload the page and record it | does that | 12 s |
-| waiting for the page to play it | red dot | Waiting for the video, Press play to record it | nothing | yes |
-| being recorded | ring that fills | Recording 42%, Let the video play | nothing | yes |
-| extension updated under the page | round arrow | Reload to download | reloads the page | no |
+| failed, but it could be recorded | exclamation mark | the reason, and Reload the page and record it, about 3 min; if so, on a third line in amber: What you typed on this page will be lost | does that | 12 s |
+| waiting for the page to play it | red dot | Waiting for the video, and Press play to record it, or Recording starts after the advert | nothing | yes |
+| being recorded | ring that fills | Recording 42%, Keep this page open, or click to stop | gives it up | yes |
+| clicked when the extension had just gone | round arrow | The extension was stopped, Reload the page, then try again | reloads the page | 12 s |
 
 - 100 % is only ever said by "Downloaded".
 - A state belongs to the video that was clicked, not to the `<video>` element: feeds put
   other posts into the same one. When in doubt the button is an ordinary one again.
+- The posts of a feed are often of one length, so a length alone proves nothing. "Downloaded" on a post that
+  nobody saved is the worst thing the button could say: people believe it and scroll on.
+- A click that ends something says so first ("or click to stop"), and one that loads the page again says that,
+  how long it takes, and what is lost by it. These words are never cut down to an icon.
+- When the button begins to say something else, a click in the next 400 ms does nothing: it was on its way
+  before anybody could have read that.
 - A failure older than a minute is no news. The button offers the download again.
+- When the extension is updated, switched off or removed, its button leaves every open page at once. A click
+  in that moment is handed over to the new one; when none comes within 3 s, the button says so.
 
 ## When and where
 
@@ -98,7 +107,12 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
 - A `<video>` that is transparent itself counts when the same player shows its picture in another way:
   upscalers and 360° viewers paint it into a canvas. A hidden next clip or preview does not.
 - Moves below or to the left of anything clickable, by just enough, and stays there: a place
-  that is still free is never given up for a better one while the button is up.
+  that is still free is never given up for a better one while the button is up. It looks again after every
+  click on the page and when the pointer gets to it: a menu may have opened there. Then it does not move under the pointer.
+- A click within 250 ms after it came up under a pointer that did not move goes to the page. (Two quick taps are a
+  "like" on many sites.)
+- The browser's own ⋮ menu on a small player opens over that corner, and no script hears of it: after a click
+  there the button stays away until the pointer has left the video.
 - One button on the whole page, frames included.
 
 ## Motion
@@ -136,4 +150,4 @@ With reduced motion nothing moves or scales; the ring breathes instead of turnin
 - `pointer-events: none`. Clicks are taken by their position, before the page gets them. So hover
   previews go on under the button, the player keeps its focus, and full screen works. The price: the cursor
   over the button is the page's.
-- No fonts, no images, no framework: 25 KB in every frame, and nothing runs until the pointer moves.
+- No fonts, no images, no framework: 30 KB in every frame, and nothing runs until the pointer moves.
