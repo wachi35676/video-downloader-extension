@@ -740,6 +740,24 @@ test("a name the browser refuses all the same is replaced by a plain one", async
   saved({ edge, button }, "X video 2136273221947367699.mp4");
 });
 
+test("of a finished save, nothing is kept but how it went", async () => {
+  const secret = `${A}?key=1234`;
+  const { edge, button } = await save({ [secret]: video(), [B]: status(404) }, { source: { ...source(file(secret)), title: "A private film" } });
+  saved({ edge, button }, "A private film.mp4");
+  button.click({ source: { ...source(file(B)), id: "site:2", title: "Another film" } });
+  await edge.run(10_000);
+  assert.equal(button.state, "failed");
+  const kept = JSON.stringify(edge.storage.saves);
+  assert.equal(Object.keys(edge.storage.saves).length, 2);
+  for (const word of ["private", "Another", "1234", "example"]) assert.ok(!kept.includes(word), `${word} in ${kept}`);
+  // Edge stops the worker for having nothing to do. Whatever wakes it more than an hour later clears that away, too.
+  edge.kill();
+  await edge.run(3_700_000);
+  button.click({ source: source(file(A)) });
+  await edge.run(100);
+  assert.equal(Object.keys(edge.storage.saves).length, 1);
+});
+
 // --- What a page must not be able to do ------------------------------------------------------------------------
 
 test("only addresses of the web, and none of the person's own network", async () => {

@@ -226,7 +226,7 @@ async function run(save, again = false) {
 async function onward(save) {
   const { now } = save;
   const { failed, option } = now;
-  console.warn("option failed", failed.reason, option.kind, option.url);
+  console.warn("option failed", failed.reason, option.kind, URL.parse(option.url)?.host); // the rest can be a key to a private video
   if (now.downloadId != null) save.trash.push(now.downloadId);
   await keep();
   await clear(save);
@@ -302,11 +302,20 @@ async function end(save, show) {
 async function finish(save) {
   await clear(save);
   await announce(save);
-  Object.assign(save, { told: true, now: null });
-  // The button may still ask how it went.
-  const old = all().filter((s) => s.told).slice(0, -30);
-  for (const { key } of old) delete store.saves[key];
+  // The button may still ask how it went, and its download is nobody else's.
+  // What it was need not be remembered.
+  const { key, asked, show, record, frameId, ids, ended } = save;
+  store.saves[key] = { key, asked, show, record, frameId, ids, ended, told: true };
+  forget();
   await keep();
+}
+
+const HOUR = 3_600_000;
+function forget() {
+  const finished = all().filter((save) => save.told);
+  finished.forEach(({ key, ended }, i) => {
+    if (i < finished.length - 30 || Date.now() - ended > HOUR) delete store.saves[key];
+  });
 }
 
 /** The person has had enough: a recording is saved up to here, anything else is given up. */
@@ -412,6 +421,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 // --- After a stop ------------------------------------------------------------------------------
 
 loaded.then(async () => {
+  forget();
   const saves = running();
   for (const save of saves) run(save, true);
   for (const save of all()) if (save.ended && !save.told) finish(save);
