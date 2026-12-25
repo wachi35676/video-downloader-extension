@@ -18,6 +18,7 @@ service worker                       extension/save.js          options in order
                                        look.js, downloads.js      looks at an address first; the browser's own downloads
                                        jobs.js, rules.js          the offscreen document's jobs, and the Referer for them
                                        names.js, address.js       page text -> file name; which addresses are fetched
+                                       fresh.js                   a new build in the folder; pages that were open before
                                      extension/background.js    what each tab loaded
    |           ^
    v           |
@@ -53,7 +54,7 @@ get lost, and nothing may hang because of it.
 | `{ type: "save-check", id }`, when a running save has not been heard of for 10 s | the fields of `save-state`; `{ state: "cancelled" }` when the worker knows nothing of it (the browser was restarted) |
 | `{ type: "save-stop", id }` | ends a live recording and keeps its file; gives up any other save |
 
-`{ type: "save-state", id, state, progress, paused, live, silent, reason, text }`
+`{ type: "save-state", id, state, progress, paused, live, silent, lesser, reason, text }`
 goes to the frame of every button that waits for the save, at least every five
 seconds while it runs. The button answers `true` when the person can see that
 state now, and `false` when not; that decides whether a failure becomes a
@@ -65,9 +66,13 @@ shows finished downloads itself.)
 | `preparing` | |
 | `downloading` | `progress` 0..1, or null while the size is unknown. `paused: true`: in Edge's own list, or Edge asks something (then `text` says so) |
 | `recording` | the video has to play through to be saved (`progress`), or it is a live stream (`live: true`) |
-| `done` | the file is on the disk. `silent: true`: its sound could not be had |
+| `done` | the file is on the disk. `silent: true`: its sound could not be had. `lesser: 360`: it has only this many lines, and the site has better that could not be had; absent when there is nothing to say |
 | `failed` | `reason`: `offline`, `network`, `refused`, `gone`, `notVideo`, `protected`, `disk`, `diskFull`, `blocked` (the browser or Windows stopped the file), `notFound`, `other`. `text` only when it says more than that: "This video is private" |
 | `cancelled` | by the person, in Edge's list or with `save-stop`. Not an error |
+
+`{ type: "save-near" }` goes to every open page before the worker loads the
+extension again (see "A new build"). A frame whose button is up, or which is
+working on a click, answers `true`; the others do not answer at all.
 
 A second click on the same video while it is being saved joins that save. The
 same video means: the same `source.id` on the same site, or the same address in
@@ -112,12 +117,17 @@ For the test kit the button's element has `data-video-button` and `data-state`
   without a Referer: it saves one refused request. What is sent is always the
   address of the page the player is in, as the browser itself would do.
 - `silent: true`, on the source or on one option, when the original has no sound
-  track, so that a file without sound is known to be right. Otherwise such a file
-  is only kept when no other option of the site has the sound.
+  track, so that a file without sound is known to be right. On an option it may
+  also mean: this file is everything the site has, so if it has no sound, there is
+  none. The button never says "no sound" about such a file. Without the mark, a
+  file without sound is only kept when no other option of the site has the sound.
+- `lesser: 360` on an option that has only this many lines, when the site has the
+  same video in better H.264 that the extension cannot get: the button says so.
 - `duration` lets the worker reject a file of another length (off by more than 2 s
   and 2 %). Leave it out rather than guess.
 - Addresses are `http(s)`. A page of the internet cannot name one in the person's
-  own network.
+  own network. The person's cookies only go to addresses of the site that the
+  frame itself is on (`extension/address.js`).
 - `null` when the script cannot tell. Never guess: saving a neighbour's video is
   worse than failing.
 
@@ -207,6 +217,18 @@ checks each saved file with ffprobe. `test/bench/pages` are the local pages.
 `test/unit/browser.mjs` is a stand-in for Edge that runs the worker in Node, with
 a clock of its own and a worker that can be stopped at any call it makes.
 
-Edge keeps the service worker of an unpacked extension in the profile: started
-again with the same profile, it runs the old code. After a change in the worker,
-start with `fresh: true`, or call `chrome.runtime.reload()` in it first.
+### A new build
+
+Of an extension that was added with "Load unpacked", Edge goes on running the
+service worker it saw first, also after a restart, next to new scripts in the
+pages. So every build writes a new number into `extension/dist/build.js`, and
+`extension/fresh.js` compares the one it was started with to the one in the
+folder: when Edge starts, and every few minutes. If they differ, the extension is
+loaded again, once for each number, while no save runs, the popup is closed and no
+button is up. **After a change in `extension/` run `npm run build`, too**, or Edge
+will not notice. (`test/kit.mjs` loads the extension again at every start, so tests
+always run what is in the folder.)
+
+Pages that are open while the extension is added, switched on or loaded again have
+no button, or one that reaches nobody any more. The dead one takes itself off, and
+the worker puts a new one in at its first start.

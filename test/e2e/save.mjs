@@ -34,6 +34,17 @@ fs.cpSync(path.join(ROOT, "extension"), extension, { recursive: true });
 const manifest = JSON.parse(fs.readFileSync(path.join(extension, "manifest.json"), "utf8"));
 for (const script of manifest.content_scripts) script.exclude_globs = [`*${OWN}*`];
 fs.writeFileSync(path.join(extension, "manifest.json"), JSON.stringify(manifest, null, 2));
+// Notifications would show on the screen of whoever uses this PC: they are only written down.
+fs.writeFileSync(
+  path.join(extension, "notes.js"),
+  `chrome.notifications.create = async (id, { message }) => {
+  const { notes = {} } = await chrome.storage.local.get("notes");
+  await chrome.storage.local.set({ notes: { ...notes, [id]: message } });
+  return id;
+};\n`
+);
+const background = path.join(extension, "background.js");
+fs.writeFileSync(background, `import "./notes.js";\n${fs.readFileSync(background, "utf8")}`);
 // A name of the internet that leads to the bench: its pages are not on "this PC".
 const PUBLIC = "site.bench.example";
 const ARGS = [`--host-resolver-rules=MAP *.bench.example 127.0.0.1`];
@@ -72,7 +83,8 @@ const list = () => watcher.evaluate(async () => (await chrome.downloads.search({
 const events = () => watcher.evaluate(() => events);
 const tabs = () => watcher.evaluate(async () => (await chrome.tabs.query({})).length);
 const hasDocument = () => watcher.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length > 0);
-const notifications = () => watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()));
+const notifications = () => watcher.evaluate(async () => Object.keys((await chrome.storage.local.get("notes")).notes ?? {}));
+const clearNotifications = () => watcher.evaluate(() => chrome.storage.local.remove("notes"));
 
 /** What a finished save must not leave behind. */
 const remains = () =>
@@ -515,7 +527,7 @@ const cases = {
     for (const way of ["closed", "navigated"]) {
       const p = await Page.open();
       const name = title(`Tab ${way}`);
-      await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+      await clearNotifications();
       await p.click(video(name, A, file(`/pace/400/a.mp4?${way}`)));
       await until("the download", async () => (await list()).some((d) => d.url.endsWith(way) && d.bytesReceived > 0));
       await (way === "closed" ? p.close() : p.page.goto(`${site.url}/pages/two.html`));
@@ -524,7 +536,7 @@ const cases = {
       await check(name, { seconds: A, from: `/pace/400/a.mp4, tab ${way}` });
       if (way !== "closed") await p.close();
     }
-    await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+    await clearNotifications();
   },
 
   async "a failure nobody sees on the page becomes a notification"() {
@@ -536,7 +548,7 @@ const cases = {
       await wait(500);
       assert.equal((await notifications()).filter((id) => id.startsWith("failed:")).length, wantedNotes);
     }
-    await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+    await clearNotifications();
     await p.close();
   },
 
@@ -596,7 +608,6 @@ const cases = {
     titles["ایک بہت لمبا عنوان ".repeat(20)] = null;
     let good = 0;
     for (const [text, expected] of Object.entries(titles)) {
-      const since = Date.now();
       const id = await p.click({ id: `name:${++count}`, title: text, options: [file(`/media/a.mp4?name${count}`)] }, { video: { src: "", duration: 0, pageTitle: "" } });
       const end = await p.end(id);
       assert.equal(end.state, "done", `${JSON.stringify(text)}: ${JSON.stringify(end)}`);
@@ -607,7 +618,6 @@ const cases = {
       if (expected != null) assert.equal(name, expected);
       assert.ok(!/^bench|^127\.0/.test(name), `not the reserve name: ${name}`);
       console.log(`     ${JSON.stringify(text).slice(0, 60).padEnd(62)} -> ${item.name}`);
-      assert.ok(since);
       good++;
     }
     rows.push(["/media/a.mp4, titles", A, A, "", "", `${good} names`, `${good} of ${Object.keys(titles).length}`]);
@@ -666,7 +676,7 @@ const cases = {
       await popup.close();
       await p.close();
     }
-    await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+    await clearNotifications();
   },
 
   async "the button itself: pages of the bench"() {

@@ -4,11 +4,13 @@
 // pass borders that hold for the page. Two things follow. Only http(s) is
 // taken. And a page of the internet cannot name something in the person's own
 // network (a router, a camera, a program on this PC): Edge does not let the
-// page itself ask there either. A page of that network may.
+// page itself ask there either. A page of that network may. Where a redirect
+// leads shows only when the request has been made; what it finds in there is
+// not saved.
 //
-// Cookies do go along, as they would if the person clicked a link to the file;
-// a private video on the same site needs them. The page learns nothing of the
-// answer: it only ever becomes a file, and only if it is a video.
+// Cookies go along to the page's own site alone (see below): a private video
+// needs them. The page never sees an answer; it only ever becomes a file, and
+// only if it is a video.
 
 const LONGEST = 16 * 1024;
 
@@ -45,5 +47,59 @@ function isLocalV6(host) {
 
 const hostOf = (url) => URL.parse(url)?.hostname ?? "";
 
-/** May a page at `pageUrl` have this fetched? A page nobody knows the address of counts as one of the internet. */
-export const mayAsk = (url, pageUrl) => isWeb(url) && (!isLocal(hostOf(url)) || (isWeb(pageUrl) && isLocal(hostOf(pageUrl))));
+/**
+ * May the document at `documentUrl` have this fetched? The document, not the
+ * page around it: that can be an advert in a page of the person's own network.
+ * One whose address nobody knows counts as one of the internet.
+ */
+export const mayAsk = (url, documentUrl) => isWeb(url) && (!isLocal(hostOf(url)) || (isWeb(documentUrl) && isLocal(hostOf(documentUrl))));
+
+// --- Cookies ----------------------------------------------------------------------
+//
+// Edge sends all of a site's cookies along with the extension's requests, also
+// the ones that no other site's page can make it send (SameSite=Strict). And
+// what is asked for next depends on how the request before went. So a page that
+// names addresses of another site would learn what this person may see there,
+// and from that who they are. Cookies therefore go only to the site that the
+// document itself is on. Every other site is asked the way a stranger would ask:
+// that is how Safari treats the requests of every page, so players manage.
+
+// Under these, every name belongs to somebody else. The full list has ten
+// thousand entries; one that is missing here only means that its names count
+// as one site.
+const REGISTRY = /^(ac|asn|co|com|edu|go|gob|gouv|gov|id|mil|ne|net|nom|or|org|sch|web)\.[a-z]{2}$/;
+const SHARED =
+  /\.(amazonaws|appspot|blogspot|firebaseapp|githubusercontent|herokuapp|myshopify|onrender|trycloudflare)\.com$|\.(azurewebsites|cloudfront|ts)\.net$|\.(github|gitlab|ngrok)\.io$|\.(fly|pages|workers)\.dev$|\.(netlify|ngrok-free|replit|run|vercel|web)\.app$|\.glitch\.me$/;
+
+function siteOf(hostname) {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (/^\[|^[\d.]+$/.test(host) || SHARED.test(host)) return host;
+  const names = host.split(".");
+  return names.slice(REGISTRY.test(names.slice(-2).join(".")) ? -3 : -2).join(".");
+}
+
+/** Do the person's cookies go to `url`, for the document at `documentUrl`? The answer is what fetch() calls `credentials`. */
+export const cookiesFor = (url, documentUrl) => (isWeb(url) && isWeb(documentUrl) && siteOf(hostOf(url)) === siteOf(hostOf(documentUrl)) ? "include" : "omit");
+
+/**
+ * The browser's fetch() on behalf of the document at `documentUrl`: only what it
+ * may ask for, also where a redirect ends, and with cookies only as above. `tag`
+ * takes the place of a fragment (rules.js).
+ */
+export async function fetchFor(documentUrl, url, init, tag = "") {
+  const no = () => Object.assign(new Error("the page named an address that is not its own to ask"), { final: true });
+  const get = async (address, credentials) => {
+    if (!mayAsk(address, documentUrl)) throw no();
+    const res = await fetch(address.replace(/#.*/s, "") + tag, { ...init, credentials });
+    if (!res.url || mayAsk(res.url, documentUrl)) return res;
+    res.body?.cancel().catch(() => {});
+    throw no();
+  };
+  const cookies = cookiesFor(url, documentUrl);
+  const res = await get(url, cookies);
+  if (cookies === "omit" || cookiesFor(res.url || url, documentUrl) === "include") return res;
+  // Sent on to another site, and Edge has put that one's cookies in. What it
+  // shows this person must not matter, not even whether it said yes or no.
+  res.body?.cancel().catch(() => {});
+  return get(res.url, "omit");
+}

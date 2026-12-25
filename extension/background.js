@@ -3,10 +3,13 @@
 //
 //   save.js        clicks on a video's own button and in the popup, until each
 //                  has its file; everything about downloads hangs on it
+//   fresh.js       a new build in the extension's folder, and pages that were
+//                  open before the extension was
 //   this file      what every tab loads: streams and media files, so that a
 //                  player that shows only a blob: address can be saved too
 
 import "./save.js";
+import "./fresh.js";
 import { isStreamType, isStreamUrl, sameStream } from "./seen.js"; // which stream is whose
 // #if youtube
 import { keep, readPlayer, requestFor, wholeRequest } from "./youtube-requests.js";
