@@ -24,7 +24,8 @@ const loaded = new Map(); // video id -> how many seconds of it were asked for
 
 function send(v) {
   const token = Date.now() - started >= realAt ? "real" : "cold";
-  fetch(`https://rr1---sn-stand-in.googlevideo.com/videoplayback?expire=1&id=o-${v.id}&sabr=1&c=WEB&rn=${Math.random()}`, { method: "POST", body: bytes(v.requests[token]) }).catch(() => {});
+  const address = v.address ?? `https://rr1---sn-stand-in.googlevideo.com/videoplayback?expire=4102444800&id=o-${v.id}&sabr=1&c=WEB`;
+  fetch(`${address}&rn=${Math.random()}`, { method: "POST", body: bytes(v.requests[token]) }).catch(() => {});
 }
 function load(v) {
   if (loaded.has(v.id)) return;
