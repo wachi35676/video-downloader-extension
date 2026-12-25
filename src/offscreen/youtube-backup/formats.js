@@ -3,7 +3,7 @@
 // into those of youtube-formats.js, which are youtubei.js's.
 
 import { fields } from "../../../extension/youtube-token.js";
-import { allProtected, chooseFormats } from "../youtube-formats.js";
+import { allProtected, chooseFormats, isH264 } from "../youtube-formats.js";
 import { NotThisWay, Unplayable } from "../youtube-status.js";
 import { read } from "./wire.js";
 
@@ -55,6 +55,8 @@ export function choose(list, quality, seconds) {
   const all = list.map(asFormat);
   const chosen = chooseFormats(all, quality, seconds);
   if (!chosen) throw allProtected(all) ? new Unplayable("errDrm") : new NotThisWay("nothing of what the player has will do");
+  // A click on the video wants a file that plays everywhere. The other way has one.
+  if (!quality.maxLines && chosen.video && !isH264(chosen.video)) throw new NotThisWay("no H.264 on offer");
   return [chosen.video, chosen.audio].filter(Boolean).map(({ page, content_length, bitrate, has_video }) => ({
     id: { itag: page.itag, lastModified: String(page.lastModified), xtags: page.xtags ?? "" },
     kind: has_video ? "video" : "audio",
