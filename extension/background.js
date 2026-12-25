@@ -17,7 +17,7 @@
 //   slot.
 
 import { next, report } from "./save.js"; // clicks on a video's own button
-import { isStreamType, isStreamUrl, sameStream } from "./seen.js"; // which stream is whose
+import { isStreamType, isStreamUrl, readInPage, sameStream } from "./seen.js"; // which stream is whose
 
 const CONCURRENCY = 2;
 const STREAM_RULE_ID = 1;
@@ -187,7 +187,7 @@ async function startFile(state, job) {
 // From the on-video button: an address that needs no Referer goes straight to
 // the browser's own downloads.
 async function startDirect(state, job) {
-  const ext = new URL(job.url).pathname.match(/\.(mp4|m4v|webm|mov|mkv|ogv)$/i)?.[0].toLowerCase() ?? ".mp4";
+  const ext = job.ext ?? new URL(job.url).pathname.match(/\.(mp4|m4v|webm|mov|mkv|ogv)$/i)?.[0].toLowerCase() ?? ".mp4";
   const filename = filePath(job, ext);
   state.active[job.url] = { job, downloadIds: [] };
   directFilenames.set(job.url, filename);
@@ -197,7 +197,7 @@ async function startDirect(state, job) {
   } catch (e) {
     console.warn("direct download refused", e);
     delete state.active[job.url];
-    fallBack(job, String(e?.message ?? e));
+    fallBack(job, String(e?.message ?? e)) || notify(chrome.i18n.getMessage("notifyRefused"));
   }
 }
 
@@ -234,6 +234,7 @@ async function startStream(state, job, ruleInPlace) {
     plain: job.plain,
     candidates: job.candidates,
     duration: job.duration,
+    texts: job.texts,
     poBodies,
   });
 }
@@ -587,7 +588,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // manifest may not end in .m3u8/.mpd).
     case "enqueue-one": {
       const j = message.job;
-      const job = { ...makeJob(j), kind: j.kind, liveFrom: j.liveFrom, quality: j.quality, candidates: j.candidates, duration: j.duration };
+      const job = { ...makeJob(j), kind: j.kind, liveFrom: j.liveFrom, quality: j.quality, candidates: j.candidates, duration: j.duration, ext: j.ext, texts: j.texts };
+      if (job.kind === "page") {
+        // Only the page can load it: it hands over what it read.
+        readInPage({ tabId: j.sourceTabId, frameId: j.frameId }, j.url).then(
+          (read) => enqueue([{ ...job, ...read, kind: "direct" }]),
+          (e) => {
+            console.error(e);
+            notify(chrome.i18n.getMessage("notifyRefused"));
+          }
+        );
+        sendResponse({ added: 1 });
+        return;
+      }
       // Audio from a plain file: the offscreen document extracts it.
       if (job.kind === "file" && job.quality?.audioOnly) Object.assign(job, { kind: "stream", plain: true });
       enqueue([job]).then((added) => sendResponse({ added }));
