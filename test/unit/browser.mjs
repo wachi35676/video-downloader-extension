@@ -1,0 +1,584 @@
+// A stand-in for Edge, for tests of the service worker (extension/background.js).
+//
+// It behaves as the installed Edge was seen to behave (test/e2e/save.mjs checks
+// the same things in the real one), with two differences: time only passes when
+// a test says so, and the worker can be stopped at any point, also in the
+// middle of a call. An event starts it again, as in Edge.
+//
+//   const edge = new Browser({ "https://cdn.example/a.mp4": video(5_000_000) });
+//   const button = edge.button();
+//   button.click({ source: { options: [...] } });
+//   await edge.run(60_000);
+//   edge.files, button.state
+
+import path from "node:path";
+import vm from "node:vm";
+import * as esbuild from "esbuild";
+
+const ID = "abcdefghijklmnopabcdefghijklmnop";
+const root = path.resolve(import.meta.dirname, "../..");
+const { outputFiles } = await esbuild.build({ entryPoints: [path.join(root, "extension/background.js")], bundle: true, format: "iife", write: false, logLevel: "error" });
+const script = new vm.Script(outputFiles[0].text, { filename: "worker.js" });
+
+// --- Servers --------------------------------------------------------------------------
+
+const box = (type, ...parts) => {
+  const body = Buffer.concat(parts);
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(body.length + 8);
+  head.write(type, 4, "latin1");
+  return Buffer.concat([head, body]);
+};
+const u32 = (...numbers) => {
+  const out = Buffer.alloc(numbers.length * 4);
+  numbers.forEach((n, i) => out.writeUInt32BE(n, i * 4));
+  return out;
+};
+
+/** The beginning of an MP4 with this length and these tracks. */
+export function mp4({ duration = 10, sound = true, encrypted = false } = {}) {
+  const track = (kind) => box("trak", box("mdia", box("hdlr", u32(0, 0), Buffer.from(kind), Buffer.alloc(12)), box("minf", box("stbl", box("stsd", u32(0, 1), box(encrypted ? "encv" : kind === "vide" ? "avc1" : "mp4a", Buffer.alloc(8)))))));
+  return Buffer.concat([box("ftyp", Buffer.from("isom"), u32(512)), box("moov", box("mvhd", u32(0, 0, 0, 1000, duration * 1000)), track("vide"), ...(sound ? [track("soun")] : [])), box("mdat", Buffer.alloc(100))]);
+}
+
+/** A server's answer. `speed`: bytes per second; `stop`: bytes after which nothing more comes; `cut`: … after which the connection ends. */
+export const video = (size = 1_000_000, { speed = 5_000_000, type = "video/mp4", stop, cut, delay = 100, noRanges, live, silent, ...facts } = {}) => ({ status: 200, type, body: mp4({ sound: !silent, ...facts }), size, speed, stop, cut, delay, noRanges, live, silent });
+export const page = (html = "<!DOCTYPE html><h1>Please sign in</h1>", type = "text/html") => ({ status: 200, type, body: Buffer.from(html), size: html.length, speed: 1e6, delay: 100 });
+export const status = (code) => ({ status: code, type: "text/html", body: Buffer.from("<h1>no</h1>"), size: 11, speed: 1e6, delay: 100 });
+export const silence = { hangs: true };
+export const refused = { refuses: true };
+/** Only for requests with a Referer of this site. */
+export const guarded = (site, answer) => (request) => (request.referer?.startsWith(site) ? answer : status(403));
+
+// --- Time -------------------------------------------------------------------------------
+
+class Clock {
+  now = Date.UTC(2026, 11, 25, 12);
+  #timers = new Map();
+  #count = 0;
+
+  set(fn, ms = 0, { every = false, owner = null } = {}) {
+    this.#timers.set(++this.#count, { fn, at: this.now + Math.max(0, ms), every: every ? Math.max(1, ms) : 0, owner });
+    return this.#count;
+  }
+  clear(id) {
+    this.#timers.delete(id);
+  }
+  drop(owner) {
+    for (const [id, timer] of this.#timers) if (timer.owner === owner) this.#timers.delete(id);
+  }
+  async run(ms) {
+    const end = this.now + ms;
+    for (;;) {
+      await settle();
+      let next = null;
+      for (const [id, timer] of this.#timers) if (timer.at <= end && (!next || timer.at < next[1].at)) next = [id, timer];
+      if (!next) break;
+      const [id, timer] = next;
+      this.now = Math.max(this.now, timer.at);
+      if (timer.every) timer.at += timer.every;
+      else this.#timers.delete(id);
+      timer.fn();
+    }
+    this.now = end;
+  }
+}
+// Everything that can go on without time passing.
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+};
+
+// --- Edge ---------------------------------------------------------------------------------
+
+const INVALID_NAME = /[\p{Cc}\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}"*:<>?|~]|^[\s.]|^(con|prn|aux|nul|clock\$|com\d|lpt\d)(\.|$)/iu;
+const ERRORS = { 401: "SERVER_UNAUTHORIZED", 403: "SERVER_FORBIDDEN", 404: "SERVER_BAD_CONTENT" };
+const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+
+export class Browser {
+  clock = new Clock();
+  online = true;
+  storage = {};
+  rules = new Map();
+  downloads = new Map(); // id -> item with `file` when something is on the disk
+  notifications = [];
+  document = null; // the offscreen document: { jobs: Map(key -> { last, blob, timer }) }
+  blobs = new Map();
+  tabs = new Map(); // documentId -> button
+  requests = []; // { url, referer, by }
+  problems = []; // what must never happen
+  worker = null;
+  starts = 0;
+  calls = 0;
+  /** (n, name) => "before" | "after" | undefined: stops the worker at its n-th call. */
+  stopAt = null;
+  diskFull = false;
+  badge = "";
+
+  /** @param servers address -> answer, or a function of the request */
+  constructor(servers = {}) {
+    this.servers = servers;
+  }
+
+  run(ms) {
+    return this.clock.run(ms);
+  }
+
+  /** Finished files by name. */
+  get files() {
+    return [...this.downloads.values()].filter((d) => d.state === "complete" && d.file).map((d) => d.name);
+  }
+  /** Everything in the download list: "name state". */
+  get list() {
+    return [...this.downloads.values()].map((d) => `${d.name ?? "?"} ${d.state}${d.error ? ` ${d.error}` : ""}`);
+  }
+  /** What must be gone when everything has ended. */
+  get remains() {
+    return [...[...this.rules.keys()].map((id) => `rule ${id}`), ...[...(this.document?.jobs.keys() ?? [])].map((key) => `job ${key}`), ...[...this.downloads.values()].filter((d) => d.state !== "complete").map((d) => `download ${d.id} ${d.state}`)];
+  }
+
+  // --- The worker's life ---
+
+  start() {
+    const life = { alive: true, listeners: {} };
+    this.worker = life;
+    this.starts++;
+    const { clock } = this;
+    const browser = this;
+    class Time extends Date {
+      constructor(...args) {
+        super(...(args.length ? args : [clock.now]));
+      }
+      static now() {
+        return clock.now;
+      }
+    }
+    const context = {
+      chrome: this.#api(life),
+      fetch: (url, init) => this.#fetch(url, init, life),
+      setTimeout: (fn, ms, ...args) => clock.set(() => fn(...args), ms, { owner: life }),
+      setInterval: (fn, ms) => clock.set(fn, ms, { owner: life, every: true }),
+      clearTimeout: (id) => clock.clear(id),
+      clearInterval: (id) => clock.clear(id),
+      Date: Time,
+      AbortController,
+      AbortSignal: {
+        any: (signals) => AbortSignal.any(signals),
+        timeout(ms) {
+          const controller = new AbortController();
+          clock.set(() => controller.abort(new DOMException("too slow", "TimeoutError")), ms, { owner: life });
+          return controller.signal;
+        },
+      },
+      navigator: Object.defineProperty({}, "onLine", { get: () => browser.online }),
+      console: { log() {}, debug() {}, warn() {}, error: (...parts) => browser.problems.push(parts.map((p) => p?.stack ?? String(p)).join(" ")) },
+      ...{ URL, URLSearchParams, TextEncoder, TextDecoder, Response, Headers, DOMException, performance, crypto, btoa, atob, structuredClone },
+    };
+    context.globalThis = context.self = context;
+    script.runInContext(vm.createContext(context));
+  }
+
+  /** As Edge does it: at once, without a word, whatever it is doing. */
+  kill() {
+    if (!this.worker) return;
+    this.worker.alive = false;
+    this.clock.drop(this.worker);
+    this.worker = null;
+  }
+
+  // An event starts the worker when it is not running.
+  #emit(name, ...args) {
+    if (!this.worker) this.start();
+    return (this.worker.listeners[name] ?? []).map((listener) => listener(...args));
+  }
+
+  // --- chrome.* as the worker sees it ---
+
+  #api(life) {
+    const browser = this;
+    const event = (name) => ({ addListener: (fn) => (life.listeners[name] ??= []).push(fn) });
+    // A call takes effect at once and answers a moment later; a stopped worker never hears the answer.
+    const calls = (area, functions) =>
+      Object.fromEntries(
+        Object.entries(functions).map(([name, fn]) => [
+          name,
+          (...args) =>
+            new Promise((resolve, reject) => {
+              if (!life.alive) return;
+              const n = ++browser.calls;
+              const when = browser.stopAt?.(n, `${area}.${name}`);
+              if (when === "before") return browser.kill();
+              let result;
+              try {
+                result = Promise.resolve(fn(...args));
+              } catch (e) {
+                result = Promise.reject(e);
+              }
+              if (when === "after") browser.kill();
+              result.then(
+                (value) => browser.clock.set(() => life.alive && resolve(value), 1),
+                (error) => browser.clock.set(() => life.alive && reject(error), 1)
+              );
+            }),
+        ])
+      );
+    return {
+      runtime: {
+        id: ID,
+        getURL: (p) => `chrome-extension://${ID}/${p}`,
+        onMessage: event("message"),
+        onMessageExternal: event("external"),
+        onStartup: event("startup"),
+        onInstalled: event("installed"),
+        ...calls("runtime", {
+          getContexts: () => (browser.document ? [{}] : []),
+          sendMessage: (m) => browser.#toOffscreen(copy(m)),
+        }),
+      },
+      storage: {
+        session: calls("storage", {
+          get: (keys) => copy(Object.fromEntries([keys].flat().filter((k) => k in browser.storage).map((k) => [k, browser.storage[k]]))),
+          set: (values) => void Object.assign(browser.storage, copy(values)),
+        }),
+      },
+      tabs: {
+        TAB_ID_NONE: -1,
+        onUpdated: event("tabs.updated"),
+        onRemoved: event("tabs.removed"),
+        ...calls("tabs", {
+          get: async () => ({}),
+          sendMessage(tabId, message, { documentId } = {}) {
+            const button = browser.tabs.get(documentId);
+            if (!button) throw new Error("Could not establish connection. Receiving end does not exist.");
+            return button.hear(copy(message));
+          },
+        }),
+      },
+      webRequest: { onHeadersReceived: event("wr1"), onBeforeRequest: event("wr2") },
+      scripting: calls("scripting", { executeScript: () => [] }),
+      i18n: { getMessage: (key, values) => (key ? [key, ...[values ?? []].flat()].join("|") : "") },
+      action: calls("action", { setBadgeText: ({ text }) => void (browser.badge = text), setBadgeBackgroundColor() {}, setTitle() {} }),
+      notifications: { onClicked: event("notification"), create: (id, options) => void browser.notifications.push({ id, message: options.message }), clear() {}, getAll: async () => ({}) },
+      declarativeNetRequest: calls("rules", {
+        getSessionRules: () => [...browser.rules.values()],
+        updateSessionRules({ removeRuleIds = [], addRules = [] }) {
+          for (const id of removeRuleIds) browser.rules.delete(id);
+          for (const rule of addRules) {
+            if (browser.rules.has(rule.id)) throw new Error(`Rule with id ${rule.id} does not have a unique ID.`);
+            browser.rules.set(rule.id, rule);
+          }
+        },
+      }),
+      offscreen: calls("offscreen", {
+        createDocument() {
+          if (browser.document) throw new Error("Only a single offscreen document may be created.");
+          browser.document = { jobs: new Map() };
+        },
+        closeDocument: () => browser.closeDocument(),
+      }),
+      downloads: {
+        onChanged: event("downloads.changed"),
+        onErased: event("downloads.erased"),
+        onCreated: event("downloads.created"),
+        onDeterminingFilename: event("downloads.determining"),
+        show() {},
+        ...calls("downloads", {
+          download: (options) => browser.#download(options),
+          search: (query) => browser.#search(query),
+          cancel: (id) => browser.#stopDownload(id, "USER_CANCELED"),
+          resume: (id) => browser.resume(id),
+          erase({ id }) {
+            const known = browser.downloads.delete(id);
+            if (known) browser.clock.set(() => browser.#emit("downloads.erased", id), 1);
+            return known ? [id] : [];
+          },
+          removeFile(id) {
+            const item = browser.downloads.get(id);
+            if (item?.state !== "complete") throw new Error("Download must be complete");
+            item.file = false;
+          },
+        }),
+      },
+    };
+  }
+
+  // --- Requests ---
+
+  // The rules of the extension change what it fetches itself, not chrome.downloads.
+  #ask(url, by) {
+    const plain = url.replace(/#.*/s, "");
+    let referer = null;
+    if (by !== "download")
+      for (const { condition, action } of this.rules.values()) {
+        const tag = condition.urlFilter?.replace(/\|$/, "");
+        const fits = tag ? url.endsWith(tag) : condition.requestDomains?.some((d) => new URL(url).hostname.endsWith(d));
+        if (fits) referer = action.requestHeaders.find((h) => h.header === "Referer").value;
+      }
+    this.requests.push({ url: plain, referer, by });
+    const answer = this.servers[plain];
+    if (!this.online || answer === undefined) return refused;
+    return typeof answer === "function" ? answer({ url: plain, referer, by, times: this.requests.filter((r) => r.url === plain).length }) : answer;
+  }
+
+  #fetch(url, { headers = {}, signal } = {}, life) {
+    return new Promise((resolve, reject) => {
+      if (!life.alive) return;
+      const answer = this.#ask(String(url), "look");
+      signal?.addEventListener("abort", () => life.alive && reject(signal.reason));
+      if (answer.hangs) return;
+      this.clock.set(
+        () => {
+          if (answer.refuses) return reject(new TypeError("Failed to fetch"));
+          const { status: code, type, body, size } = answer;
+          const [, from, to] = /bytes=(\d+)-(\d+)/.exec(headers.Range ?? "") ?? [];
+          if (code !== 200 || from === undefined || answer.noRanges) return resolve(new Response(body, { status: code, headers: { "content-type": type, "content-length": String(size) } }));
+          const part = body.subarray(Number(from), Number(to) + 1);
+          resolve(new Response(part, { status: 206, headers: { "content-type": type, "content-range": `bytes ${from}-${Number(from) + part.length - 1}/${size}` } }));
+        },
+        answer.delay ?? 100,
+        { owner: life }
+      );
+    });
+  }
+
+  // --- Downloads ---
+
+  #search({ id, url }) {
+    const items = [...this.downloads.values()].filter((d) => (id === undefined || d.id === id) && (url === undefined || d.url === url));
+    return items.reverse().map((d) => ({ id: d.id, url: d.url, state: d.state, error: d.error, paused: d.paused, canResume: d.canResume, bytesReceived: Math.floor(d.bytes), totalBytes: d.total, fileSize: d.total, filename: d.name ? `C:\\Downloads\\${d.name}` : "", danger: d.danger, mime: d.mime, startTime: new Date(d.startedAt).toISOString(), exists: !!d.file, byExtensionId: ID }));
+  }
+
+  #download({ url, filename }) {
+    return new Promise((resolve, reject) => {
+      if (filename !== undefined && (INVALID_NAME.test(filename) || !filename)) return reject(new Error("Invalid filename"));
+      const blob = this.blobs.get(url);
+      if (url.startsWith("blob:") && !blob) return reject(new Error("Invalid URL"));
+      const answer = blob ? { status: 200, type: "video/mp4", size: blob.size, speed: 100_000_000 } : this.#ask(url, "download");
+      if (answer.hangs) return;
+      this.clock.set(() => {
+        const id = (this.lastId = (this.lastId ?? 0) + 1);
+        const item = { id, url, answer, state: "in_progress", error: undefined, paused: false, canResume: false, bytes: 0, total: answer.size ?? -1, mime: answer.type ?? "", name: null, danger: "safe", startedAt: this.clock.now, file: false, ...this.nextItem };
+        this.nextItem = null;
+        this.downloads.set(id, item);
+        resolve(id);
+        if (answer.refuses || answer.status >= 400) {
+          item.name = "x.htm";
+          return this.clock.set(() => this.#stopDownload(id, answer.refuses ? "NETWORK_FAILED" : ERRORS[answer.status] ?? "SERVER_FAILED"), 2);
+        }
+        this.clock.set(() => this.#determine(item), 2);
+      }, answer.delay ?? 5);
+    });
+  }
+
+  // Asks the worker for the name. A worker that is stopped before it answers is not asked again.
+  #determine(item) {
+    const fallback = decodeURIComponent(item.url.split("/").pop().split(/[?#]/)[0]).slice(0, 60) || "download";
+    const go = (suggestion) => {
+      if (item.name) return void this.problems.push("suggested twice");
+      if (item.state !== "in_progress") return;
+      const wanted = suggestion?.filename ?? fallback;
+      if (INVALID_NAME.test(wanted)) this.problems.push(`suggested ${wanted}`);
+      const taken = new Set([...this.downloads.values()].filter((d) => d !== item && d.name && (d.file || d.state === "in_progress")).map((d) => d.name));
+      let name = wanted;
+      for (let i = 1; taken.has(name); i++) name = wanted.replace(/(\.\w+)?$/, ` (${i})$1`);
+      item.name = name;
+      this.#changed(item, { filename: { current: name } });
+      this.#move(item);
+    };
+    if (!this.worker) this.start();
+    const { worker } = this;
+    let waits = false;
+    const suggest = (suggestion) => worker.alive && go(suggestion);
+    for (const listener of worker.listeners["downloads.determining"] ?? []) waits = listener({ ...this.#search({ id: item.id })[0], filename: fallback }, suggest) === true || waits;
+    if (!waits) go();
+    else this.clock.set(() => !item.name && go(), 15_000);
+  }
+
+  // Bytes arrive four times a second.
+  #move(item) {
+    const step = () => {
+      const { answer } = item;
+      if (item.state !== "in_progress" || !this.downloads.has(item.id)) return;
+      if (!this.online && !item.url.startsWith("blob:")) return this.#stopDownload(item.id, "NETWORK_DISCONNECTED", true);
+      if (item.paused) return this.clock.set(step, 250);
+      if (this.diskFull) return this.#stopDownload(item.id, "FILE_NO_SPACE");
+      const limit = Math.min(item.total, answer.stop ?? Infinity, answer.cut ?? Infinity);
+      item.bytes = Math.min(limit, item.bytes + answer.speed / 4);
+      if (item.bytes >= item.total && item.danger === "safe") {
+        Object.assign(item, { state: "complete", file: true });
+        return this.#changed(item, { state: { current: "complete" } });
+      }
+      if (answer.cut && item.bytes >= answer.cut) return this.#stopDownload(item.id, "SERVER_CONTENT_LENGTH_MISMATCH");
+      this.clock.set(step, 250);
+    };
+    this.clock.set(step, 50);
+  }
+
+  #stopDownload(id, error, canResume = false) {
+    const item = this.downloads.get(id);
+    if (!item || item.state !== "in_progress") return;
+    Object.assign(item, { state: "interrupted", error, canResume });
+    this.#changed(item, { state: { current: "interrupted" }, error: { current: error } });
+  }
+
+  #changed(item, delta) {
+    this.clock.set(() => this.#emit("downloads.changed", { id: item.id, ...delta }), 1);
+  }
+
+  // --- The person, in Edge's own download list ---
+
+  get current() {
+    return [...this.downloads.values()].findLast((d) => d.state === "in_progress");
+  }
+  cancel(id = this.current.id) {
+    this.#stopDownload(id, "USER_CANCELED");
+  }
+  erase(id = this.current.id) {
+    this.downloads.delete(id);
+    this.clock.set(() => this.#emit("downloads.erased", id), 1);
+  }
+  pause(paused = true, item = this.current) {
+    item.paused = paused;
+    this.#changed(item, { paused: { current: paused } });
+  }
+  resume(id) {
+    const item = this.downloads.get(id);
+    if (item?.state !== "interrupted" || !item.canResume) throw new Error("Download must be interrupted and resumable");
+    Object.assign(item, { state: "in_progress", error: undefined, canResume: false });
+    this.#changed(item, { state: { current: "in_progress" } });
+    this.#move(item);
+  }
+
+  // --- The offscreen document (src/offscreen) ---
+
+  closeDocument() {
+    for (const { timer, blob } of this.document?.jobs.values() ?? []) {
+      this.clock.clear(timer);
+      this.blobs.delete(blob);
+    }
+    this.document = null;
+  }
+
+  #toOffscreen(m) {
+    if (m.target !== "offscreen") return;
+    if (!this.document) throw new Error("Could not establish connection. Receiving end does not exist.");
+    const { jobs } = this.document;
+    if (m.type === "jobs") return [...jobs.values()].map((job) => job.last);
+    if (m.type === "revoke") {
+      const job = jobs.get(m.key);
+      if (job) this.clock.clear(job.timer);
+      this.blobs.delete(job?.blob);
+      return void jobs.delete(m.key);
+    }
+    if (m.type === "stop") {
+      const job = jobs.get(m.key);
+      return void (job?.live ? job.finish() : job?.fail("stopped"));
+    }
+    if (jobs.has(m.key)) this.problems.push(`job ${m.key} twice`);
+    this.#work(m, jobs);
+  }
+
+  #work(m, jobs) {
+    const job = { live: false, last: { type: "stream-progress", key: m.key, progress: 0, total: null } };
+    jobs.set(m.key, job);
+    const say = (message) => {
+      job.last = { key: m.key, ...message };
+      this.#emit("message", copy(job.last), { id: ID, url: `chrome-extension://${ID}/offscreen.html` }, () => {});
+    };
+    job.fail = (reason) => {
+      this.clock.clear(job.timer);
+      say({ type: "stream-failed", reason, error: { key: `err-${reason}`, substitutions: [] } });
+    };
+    job.finish = (size = 1_000_000, silent = false) => {
+      this.clock.clear(job.timer);
+      job.blob = `blob:chrome-extension://${ID}/${m.key}-${this.blobs.size}`;
+      this.blobs.set(job.blob, { size });
+      say({ type: "stream-done", files: [{ url: job.blob, suffix: "", ext: m.ext ?? ".mp4", size }], ...(silent && { silent }) });
+    };
+    const answers = (m.candidates ?? [m.url]).map((url) => this.#ask(url + (m.tag ?? ""), "offscreen"));
+    const bad = answers.find((a) => a.hangs || a.refuses || a.status >= 400 || a.type.startsWith("text/"));
+    const [answer] = answers;
+    if (bad) return void (job.timer = this.clock.set(() => job.fail(bad.hangs || bad.refuses ? "network" : bad.status >= 400 ? "refused" : "other"), bad.hangs ? 60_000 : 200));
+    if (answer.silent && !m.silent) return void (job.timer = this.clock.set(() => job.fail("silent"), 300));
+    if (answer.live) {
+      job.live = true;
+      say({ type: "stream-live" });
+    }
+    let bytes = 0;
+    const step = () => {
+      bytes += answer.speed / 4;
+      if (!answer.live && bytes >= answer.size) return job.finish(answer.size, answer.silent);
+      say({ type: "stream-progress", live: job.live, progress: job.live ? 0 : bytes / answer.size, bytes, total: job.live ? null : answer.size, seconds: 1 });
+    };
+    job.timer = this.clock.set(step, 250, { every: true });
+  }
+
+  // --- A page with a button -----------------------------------------------------------------
+
+  /** A tab (one frame) whose button behaves as src/button does. */
+  button({ tabId = 7, url = "https://www.site.example/post/1", documentId = `doc-${tabId}`, visible = true } = {}) {
+    const browser = this;
+    const sender = { id: ID, tab: { id: tabId, url }, frameId: 0, documentId, url, origin: new URL(url).origin };
+    const button = {
+      sender,
+      visible,
+      states: [], // every state, once
+      messages: [],
+      clicks: 0,
+      get state() {
+        return this.last?.state;
+      },
+      get last() {
+        return this.messages.at(-1);
+      },
+      hear(m) {
+        this.messages.push(m);
+        this.heardAt = browser.clock.now;
+        const word = m.live ? "live" : m.paused ? "paused" : m.state;
+        if (this.states.at(-1) !== word) this.states.push(word);
+        return this.visible;
+      },
+      ask: (message) =>
+        new Promise((resolve, reject) => {
+          if (!browser.worker) browser.start();
+          const life = browser.worker;
+          const waits = life.listeners.message.map((listener) => listener(copy(message), sender, (answer) => resolve(copy(answer))));
+          if (!waits.includes(true)) resolve(undefined);
+          const check = () => (life.alive ? browser.clock.set(check, 200) : reject(new Error("The message port closed before a response was received.")));
+          browser.clock.set(check, 200);
+        }),
+      /** Sends the click, up to three times, and asks when it hears nothing for long. */
+      click({ id = `click-${documentId}-${++this.clicks}`, video = {}, ...rest } = {}) {
+        const message = { type: "save", id, video: { src: "blob:https://www.site.example/1", duration: 10, title: "", pageTitle: "A page", ...video }, ...rest };
+        this.messages.push({ state: "preparing" });
+        this.heardAt = browser.clock.now;
+        const send = (tries) =>
+          this.ask(message).then(
+            (answer) => (this.answer = answer),
+            () => (tries ? browser.clock.set(() => send(tries - 1), 1000) : this.hear({ state: "failed", reason: "no answer" }))
+          );
+        send(2);
+        const watch = () => {
+          if (!["preparing", "downloading", "recording"].includes(this.state)) return;
+          if (browser.clock.now - this.heardAt >= 10_000) this.ask({ type: "save-check", id }).then((m) => m && this.hear(m), () => {});
+          browser.clock.set(watch, 1000);
+        };
+        browser.clock.set(watch, 1000);
+        return id;
+      },
+      close: () => browser.tabs.delete(documentId),
+    };
+    this.tabs.set(documentId, button);
+    return button;
+  }
+
+  /** The toolbar popup asks for one of its entries. */
+  popup(job) {
+    if (!this.worker) this.start();
+    return new Promise((resolve) => {
+      for (const listener of this.worker.listeners.message) listener({ type: "enqueue-one", job }, { id: ID, url: `chrome-extension://${ID}/popup.html` }, resolve);
+    });
+  }
+  popupStop(key) {
+    this.#emit("message", { type: "stop-live", key }, { id: ID, url: `chrome-extension://${ID}/popup.html` }, () => {});
+  }
+}

@@ -20,7 +20,26 @@ import { chromium } from "playwright";
 export const ROOT = path.resolve(import.meta.dirname, "..");
 const SLOTS = Number(process.env.VDL_SLOTS ?? 6);
 const LOCKS = path.join(os.tmpdir(), "vdl-browser-slots");
+/** The limit for the whole PC; the file "limit" in LOCKS changes it while everyone works. */
+const slots = () => {
+  try {
+    return Number(fs.readFileSync(path.join(LOCKS, "limit"), "utf8")) || SLOTS;
+  } catch {
+    return SLOTS;
+  }
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Whoever uses this PC comes first: the browsers and ffmpeg inherit this.
+os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+
+// Edge signs a new profile in with the Windows account by itself
+// (msImplicitSignin). Tests must not carry anyone's account. A second
+// --disable-features replaces the first, so this repeats Playwright's own list.
+const OFF =
+  "AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding," +
+  "SuppressFullscreenFromUnfocusedView,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints," +
+  "NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion,msImplicitSignin";
 
 const alive = (pid) => {
   try {
@@ -34,7 +53,7 @@ const alive = (pid) => {
 async function takeSlot() {
   fs.mkdirSync(LOCKS, { recursive: true });
   for (let said = false; ; await wait(1000)) {
-    for (let i = 0; i < SLOTS; i++) {
+    for (let i = 0; i < slots(); i++) {
       const file = path.join(LOCKS, `slot-${i}`);
       try {
         fs.writeFileSync(file, String(process.pid), { flag: "wx" });
@@ -74,9 +93,24 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
   const downloads = path.join(home, "downloads");
   const shots = path.join(home, "shots");
   for (const d of [downloads, shots]) fs.mkdirSync(d, { recursive: true });
+  // A new Edge profile copies the history Windows keeps of links and files
+  // opened outside the browser (ie_react), which is private: tell Edge that is
+  // done. Profiles from before this start over.
+  const clean = path.join(home, "profile", "made-by-kit-2");
+  if (!fs.existsSync(clean)) {
+    fs.rmSync(path.join(home, "profile"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    fs.mkdirSync(path.join(home, "profile"), { recursive: true });
+    fs.writeFileSync(path.join(home, "profile", "Local State"), JSON.stringify({ ie_react: { has_done_one_time_ie_import: true } }));
+    fs.writeFileSync(clean, "");
+  }
   const prefsFile = path.join(home, "profile", "Default", "Preferences");
   const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
   prefs.download = { ...prefs.download, default_directory: downloads, prompt_for_download: false, directory_upgrade: true };
+  // Edge puts its own bubbles ("Downloads", "Turn off extensions in developer
+  // mode") on the nearest real monitor, also when the window is off screen.
+  prefs.browser = { ...prefs.browser, show_hub_popup_on_download_start: false, show_hub_popup_on_downloads_completed: false };
+  const inTenYears = String((BigInt(Date.now()) + 11644473600000n + 315360000000n) * 1000n);
+  prefs.extensions = { ...prefs.extensions, ui: { ...prefs.extensions?.ui, dev_mode_warning_snooze_end_time: inTenYears } };
   fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
   fs.writeFileSync(prefsFile, JSON.stringify(prefs));
   const ctx = await chromium
@@ -91,6 +125,7 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
         `--window-position=${visible ? "80,40" : "-3000,20"}`,
         "--autoplay-policy=no-user-gesture-required",
         "--mute-audio",
+        `--disable-features=${OFF}`,
         ...args,
       ],
     })
@@ -166,7 +201,11 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
       return video;
     },
 
-    /** The button now, in page coordinates: { x, y, width, height, state } or null. */
+    /**
+     * The button now, in page coordinates: { x, y, width, height, state, covered }
+     * or null. `covered`: something else would get the click. drawn() tells
+     * whether one is still painted anywhere, also when it should be hidden.
+     */
     async button() {
       for (const frame of page.frames()) {
         const b = await frame
@@ -174,7 +213,10 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
             const host = document.querySelector("[data-video-button]");
             if (!host?.matches(":popover-open")) return null;
             const r = host.getBoundingClientRect();
-            return { x: r.x, y: r.y, width: r.width, height: r.height, state: host.dataset.state };
+            // Only what a person could press counts: really drawn, and on top there.
+            if (!host.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !r.width) return null;
+            const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return { x: r.x, y: r.y, width: r.width, height: r.height, state: host.dataset.state, covered: top !== host && !host.contains(top) };
           })
           .catch(() => null);
         if (!b) continue;
@@ -185,6 +227,17 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
       return null;
     },
 
+    /** Is any button painted, whatever it thinks itself? For "does it go away?". */
+    async drawn() {
+      for (const frame of page.frames()) {
+        const yes = await frame
+          .evaluate(() => [...document.querySelectorAll("[data-video-button]")].some((h) => h.getBoundingClientRect().width > 0 && h.checkVisibility({ opacityProperty: true, visibilityProperty: true })))
+          .catch(() => false);
+        if (yes) return true;
+      }
+      return false;
+    },
+
     files: () => fs.readdirSync(downloads).filter((f) => !/\.(crdownload|tmp|part)$/i.test(f)),
 
     /** Point at a video, click its button, wait for the file. */
@@ -192,6 +245,7 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
       const v = await t.point(video);
       const b = await t.button();
       if (!b) return { error: "no button", video: { ...v, frame: undefined } };
+      if (b.covered) return { error: "button covered", button: b };
       const before = new Set(t.files());
       const from = Date.now();
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
