@@ -90,7 +90,7 @@ site({
       packaged: player.getAttribute("packaged-media-json"),
       addresses: [player.getAttribute("src"), hlsUrl, dashUrl, player.querySelector("source")?.src].filter(Boolean),
     });
-    const silent = player.hasAttribute("gif") || player.getAttribute("has-audio") === "false";
+    const isGif = player.hasAttribute("gif") || player.getAttribute("has-audio") === "false";
     return {
       id: id && `reddit:${id}`,
       title: names(player)
@@ -98,7 +98,8 @@ site({
         .filter((text) => text && text !== "[deleted]")
         .join(" - "),
       duration: Number.isFinite(video.duration) ? video.duration : undefined,
-      options: options.map((option) => ({ ...option, silent })),
+      // The player plays these very files. So where one has no sound, the video has none.
+      options: options.map((option) => ({ ...option, silent: isGif || option.kind === "file" })),
     };
   },
 });

@@ -3,15 +3,17 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { ask, h, html, load, page, shadow } from "./others-page.mjs";
 
-// None of this was recorded from a live page: reddit.com shows the test browser
-// a "Prove your humanity" page. The elements and attributes are the ones that
-// open-source tools for Reddit describe and read (test/fixtures/reddit/README.md).
+// Feeds and embedded posts are recorded ones. Comments, adverts, results of a
+// search and old Reddit are written after what open-source tools for Reddit
+// describe and read (test/fixtures/reddit/README.md): nobody has seen those here.
 
 const { filesIn, optionsFrom } = await load("reddit", "https://www.reddit.com/");
-const packaged = fs.readFileSync(new URL("../fixtures/reddit/packaged-media.json", import.meta.url), "utf8");
-const signedUntil = 1_790_000_000_000; // `e` in the addresses
+const recorded = (name) => html(fs.readFileSync(new URL(`../fixtures/reddit/${name}.html`, import.meta.url), "utf8"));
+page("https://www.reddit.com/r/oddlysatisfying/", ...recorded("feed"));
+const packaged = document.querySelector("shreddit-player").getAttribute("packaged-media-json");
+const signedUntil = 1_798_214_400_000; // `e` in the addresses
 const before = signedUntil - 3_600_000;
-const HLS = "https://v.redd.it/abc123def45/HLSPlaylist.m3u8?a=1790000000%2CNzY&f=sd&v=1";
+const HLS = document.querySelector("shreddit-player").getAttribute("src");
 const sizes = (files) => files.map((f) => `${f.codec} ${f.width}x${f.height}`);
 const kinds = (options) => options.map((o) => `${o.kind} ${new URL(o.url).pathname.split("/").pop()}`);
 
@@ -23,7 +25,7 @@ function post({ attributes = {}, player = {}, tag = "shreddit-player" } = {}) {
 }
 
 test("the biggest H.264 file comes first, although Reddit lists VP9 before it", () => {
-  assert.deepEqual(sizes(filesIn(packaged, before)), ["h264 1080x1920", "h264 480x854", "h264 240x426", "vp9 1080x1920", "vp9 480x854"]);
+  assert.deepEqual(sizes(filesIn(packaged, before)), ["h264 720x1280", "h264 480x854", "h264 360x640", "h264 270x480", "h264 220x392", "vp9 720x1280", "vp9 480x854", "vp9 360x640", "vp9 270x480", "vp9 220x392"]);
 });
 
 test("files whose signature has run out are left out", () => {
@@ -42,24 +44,22 @@ test("sizes come from the name when the list has none", () => {
 
 test("best file, then the playlists, then the other files", () => {
   const { id, options } = optionsFrom({ packaged, addresses: [HLS] }, before);
-  assert.equal(id, "abc123def45");
+  assert.equal(id, "map055tkdj9i1");
   assert.deepEqual(kinds(options), [
-    "file m2-res_1920p.mp4",
+    "file m2-res_1280p.mp4",
     "stream HLSPlaylist.m3u8",
     "stream HLSPlaylist.m3u8",
     "stream DASHPlaylist.mpd",
-    "file m2-res_854p.mp4",
-    "file m2-res_426p.mp4",
-    "file m2-vp9-res_1920p.mp4",
-    "file m2-vp9-res_854p.mp4",
+    ...["m2-res_854p", "m2-res_640p", "m2-res_480p", "m2-res_392p"].map((name) => `file ${name}.mp4`),
+    ...["m2-vp9-res_1280p", "m2-vp9-res_854p", "m2-vp9-res_640p", "m2-vp9-res_480p", "m2-vp9-res_392p"].map((name) => `file ${name}.mp4`),
   ]);
   assert.equal(options[1].url, HLS); // as the page has it, then without the signature
-  assert.equal(options[2].url, "https://v.redd.it/abc123def45/HLSPlaylist.m3u8");
+  assert.equal(options[2].url, "https://v.redd.it/map055tkdj9i1/HLSPlaylist.m3u8");
 });
 
 test("when the files have died the playlists are still there", () => {
   const { id, options } = optionsFrom({ packaged, addresses: [HLS] }, signedUntil + 1);
-  assert.equal(id, "abc123def45");
+  assert.equal(id, "map055tkdj9i1");
   assert.deepEqual(new Set(options.map((o) => o.kind)), new Set(["stream"]));
 });
 
@@ -67,14 +67,14 @@ test("only VP9 files: the playlists, which have H.264, come before them", () => 
   const json = JSON.parse(packaged);
   json.playbackMp4s.permutations = json.playbackMp4s.permutations.filter((p) => p.source.url.includes("vp9"));
   const { id, options } = optionsFrom({ packaged: JSON.stringify(json), addresses: [] }, before);
-  assert.equal(id, "abc123def45");
-  assert.deepEqual(kinds(options), ["stream HLSPlaylist.m3u8", "stream DASHPlaylist.mpd", "file m2-vp9-res_1920p.mp4", "file m2-vp9-res_854p.mp4"]);
+  assert.equal(id, "map055tkdj9i1");
+  assert.deepEqual(kinds(options).slice(0, 4), ["stream HLSPlaylist.m3u8", "stream DASHPlaylist.mpd", "file m2-vp9-res_1280p.mp4", "file m2-vp9-res_854p.mp4"]);
 });
 
 test("the video's number comes from its playlist, whatever the files' addresses look like", () => {
   const { id, options } = optionsFrom({ packaged: packaged.replaceAll("packaged-media.redd.it/", "packaged-media.redd.it/v2/"), addresses: [HLS] }, before);
-  assert.equal(id, "abc123def45");
-  assert.equal(options[2].url, "https://v.redd.it/abc123def45/HLSPlaylist.m3u8");
+  assert.equal(id, "map055tkdj9i1");
+  assert.equal(options[2].url, "https://v.redd.it/map055tkdj9i1/HLSPlaylist.m3u8");
 });
 
 test("a plain MP4 in `src`", () => {
@@ -83,14 +83,16 @@ test("a plain MP4 in `src`", () => {
 });
 
 test("a post: its own player, author and title", async () => {
-  const [one, two] = [post(), post({ tag: "shreddit-player-2", attributes: { id: "t3_2", author: "other", "post-title": "Dog" }, player: { src: HLS.replace("abc123def45", "second") } })];
+  const [one, two] = [post(), post({ tag: "shreddit-player-2", attributes: { id: "t3_2", author: "other", "post-title": "Dog" }, player: { src: HLS.replace("map055tkdj9i1", "second") } })];
   page("https://www.reddit.com/r/aww/", h("shreddit-feed", {}, one.element, two.element));
   two.video.duration = 12.5;
   const { source } = await ask(two.video);
   assert.equal(source.id, "reddit:second");
   assert.equal(source.title, "other - Dog");
   assert.equal(source.duration, 12.5);
-  assert.ok(source.options.every((o) => o.url.includes("/second/") && !o.silent));
+  assert.ok(source.options.every((o) => o.url.includes("/second/")));
+  // Without sound? Of a file that means: there is none. Of a playlist it does not.
+  assert.ok((await ask(one.video)).source.options.every((o) => o.silent === (o.kind === "file")));
   assert.equal((await ask(one.video)).source.title, "someone - Cat falls off a table");
 });
 
@@ -140,10 +142,28 @@ test("a video without sound is known to be so", async () => {
   assert.ok((await ask(video)).source.options.every((o) => o.silent));
 });
 
+test("a feed, as it is: every video finds its own post", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: before });
+  page("https://www.reddit.com/r/oddlysatisfying/", ...recorded("feed"));
+  const got = [];
+  for (const player of document.querySelectorAll("shreddit-player")) {
+    const video = h("video");
+    shadow(player, video);
+    const { source } = await ask(video);
+    got.push([source.id, source.title, kinds(source.options)[0], source.options[0].silent]);
+  }
+  assert.deepEqual(got, [
+    ["reddit:map055tkdj9i1", "someone - particle simulation", "file m2-res_1280p.mp4", true],
+    // Posts further down come without files.
+    ["reddit:qw4p37d1do9i1", "another - This giant, fluffy Castella sponge cake is baked, sliced, stamped", "stream HLSPlaylist.m3u8", false],
+    [undefined, "a_third - Lighthouse Decoder", "file 3sqpq31o6f5i1.gif", true],
+  ]);
+});
+
 test("a post on another site, as it is", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: 1_798_200_000_000 }); // it was recorded a bit earlier
+  t.mock.timers.enable({ apis: ["Date"], now: before });
   const video = h("video");
-  page("https://embed.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/?embed=true", ...html(fs.readFileSync(new URL("../fixtures/reddit/embed.html", import.meta.url), "utf8")));
+  page("https://embed.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/?embed=true", ...recorded("embed"));
   shadow(document.querySelector("shreddit-player"), video);
   const { source } = await ask(video);
   assert.equal(source.id, "reddit:zv89llsvexdz");

@@ -1,8 +1,7 @@
 // The sites that are not one of the big ones: Reddit, Bluesky, Vimeo, Twitch …
 //
-//   node test/e2e/others.mjs reddit          pages of our own at Reddit's addresses (no network)
-//   node test/e2e/others.mjs vimeo           … at Vimeo's
-//   node test/e2e/others.mjs live [name…]    the real pages below, one load each
+//   node test/e2e/others.mjs [reddit] [vimeo]    pages of our own at the addresses of these (no network)
+//   node test/e2e/others.mjs live [name…]        the real pages below, one load each
 //
 // Prints one line per video: what was expected, what was saved.
 // VDL_EXTENSION=<folder> tries another build of the extension.
@@ -50,20 +49,17 @@ function redditMedia() {
 }
 
 /** Pages at Reddit's addresses; see stand-ins/reddit.html. */
-export function redditStandIn(options) {
-  redditMedia();
-  return standIn(
-    {
-      "www.reddit.com": (at) => (at.startsWith("/npm/") ? npm(at) : path.join(PAGES, "reddit.html")),
-      "v.redd.it": (at) => path.join(MEDIA, "hls", at.replace(/^\/\w+\//, "").replace("HLSPlaylist.m3u8", "master.m3u8")), // 12 s
-      "packaged-media.redd.it": (at) => (at.startsWith("/one/") || at.includes("480p") ? path.join(redditMedia(), path.basename(at)) : null), // 8 s
-      "preview.redd.it": () => path.join(redditMedia(), "three.mp4"),
-    },
-    options
-  );
+function redditHosts() {
+  const dir = redditMedia();
+  return {
+    "www.reddit.com": (at) => (at.startsWith("/npm/") ? npm(at) : path.join(PAGES, "reddit.html")),
+    "v.redd.it": (at) => path.join(MEDIA, "hls", at.replace(/^\/\w+\//, "").replace("HLSPlaylist.m3u8", "master.m3u8")), // 12 s
+    "packaged-media.redd.it": (at) => (at.startsWith("/one/") || at.includes("480p") ? path.join(dir, path.basename(at)) : null), // 8 s
+    "preview.redd.it": () => path.join(dir, "three.mp4"),
+  };
 }
 
-export async function reddit(t) {
+async function reddit(t) {
   const wanted = [
     { name: 'first_author - The first: "whole files" / in several sizes.mp4', seconds: 8, video: "h264 1280x720", audio: "aac" },
     { name: "second_author - The second: playlist only.mp4", seconds: 12, video: "h264 854x480", audio: "aac" },
@@ -96,7 +92,7 @@ function vimeoFilms() {
 }
 
 /** Pages at Vimeo's addresses, and someone's page with two of its players; see stand-ins/vimeo.html. */
-export function vimeoStandIn(options) {
+function vimeoHosts() {
   const films = vimeoFilms();
   const recorded = JSON.parse(fs.readFileSync(path.join(ROOT, "test/fixtures/vimeo/protected.json"), "utf8"));
   const about = { 100000001: ["First Maker", "One film", 8], 100000002: ["Second Maker", "Another film", 12] };
@@ -124,27 +120,24 @@ export function vimeoStandIn(options) {
   });
   const frame = (address) => `<iframe src="https://player.vimeo.com/video/${address}" width="640" height="360" allow="autoplay"></iframe>`;
 
-  return standIn(
-    {
-      "vimeo.com": (at) => (about[at.slice(1)] ? player(at.slice(1), false) : null),
-      "player.vimeo.com": (at) => {
-        const [, id, config] = at.match(/^\/video\/(\d+)(\/config)?$/) ?? [];
-        return config ? { type: "application/json", body: settings(id) } : about[id] ? player(id, true) : null;
-      },
-      "vod-adaptive-ak.vimeocdn.com": (at, url) => {
-        const id = at.match(/\/(\d{9})\//)?.[1];
-        if (at.endsWith("/playlist.json")) return { type: "application/json", body: list(id) };
-        const file = path.join(films, id, path.basename(at));
-        const [from, to] = url.searchParams.get("range")?.split("-").map(Number) ?? [];
-        return to ? { type: "video/mp4", body: fs.readFileSync(file).subarray(from, to + 1) } : file;
-      },
-      "www.example.com": () => ({ type: "text/html; charset=utf-8", body: `<!doctype html><title>An article</title><h1>An article</h1><p>${frame("100000001")}<p>${frame("100000002?autoplay=1&muted=1")}` }),
+  return {
+    "vimeo.com": (at) => (about[at.slice(1)] ? player(at.slice(1), false) : null),
+    "player.vimeo.com": (at) => {
+      const [, id, config] = at.match(/^\/video\/(\d+)(\/config)?$/) ?? [];
+      return config ? { type: "application/json", body: settings(id) } : about[id] ? player(id, true) : null;
     },
-    options
-  );
+    "vod-adaptive-ak.vimeocdn.com": (at, url) => {
+      const id = at.match(/\/(\d{9})\//)?.[1];
+      if (at.endsWith("/playlist.json")) return { type: "application/json", body: list(id) };
+      const file = path.join(films, id, path.basename(at));
+      const [from, to] = url.searchParams.get("range")?.split("-").map(Number) ?? [];
+      return to ? { type: "video/mp4", body: fs.readFileSync(file).subarray(from, to + 1) } : file;
+    },
+    "www.example.com": () => ({ type: "text/html; charset=utf-8", body: `<!doctype html><title>An article</title><h1>An article</h1><p>${frame("100000001")}<p>${frame("100000002?autoplay=1&muted=1")}` }),
+  };
 }
 
-export async function vimeo(t) {
+async function vimeo(t) {
   const [first, second] = [
     { name: "First Maker - One film.mp4", seconds: 8, video: "h264 1280x720", audio: "aac" },
     { name: "Second Maker - Another film.mp4", seconds: 12, video: "h264 854x480", audio: "aac" },
@@ -160,13 +153,17 @@ export async function vimeo(t) {
   await save("vimeo elsewhere, not started", first, (v) => !v.time);
 }
 
+/** Pages of our own at the addresses of these sites, for one browser. */
+export const OWN = { reddit: [redditHosts, reddit], vimeo: [vimeoHosts, vimeo] };
+export const standInFor = (names, options) => standIn(Object.assign({}, ...names.map((name) => OWN[name][0]())), options);
+
 const playing = (t, i) => t.page.evaluate((i) => document.querySelectorAll("shreddit-player")[i].shadowRoot.querySelector("video").readyState > 2, i);
 
 // Real pages that were seen to work signed out on 25 December 2026: [address,
-// seconds, what has to be closed first]. "embed:" puts a player in a frame of a
-// page on this computer, the way other sites show it. Vimeo and Dailymotion are
-// missing: they ask a new browser to prove itself, or to join. So does
-// Pinterest, after the first pin.
+// seconds, ...what has to be clicked first]. "embed:" puts a player in a frame
+// of a page on this computer, the way other sites show it. Not here: Vimeo,
+// which asks a new browser to prove itself; dailymotion.com, which asks it to
+// join; Pinterest, which does so after the first pin.
 const LIVE = {
   "reddit-embed": ["embed:https://embed.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/?embed=true", 11.8],
   bluesky: ["https://bsky.app/profile/nba.com/post/3mxh4d76kbk25", 52.5],
@@ -180,6 +177,7 @@ const LIVE = {
   "9gag": ["https://9gag.com/gag/aRLQoYq", 28.2], // the player has AV1
   tumblr: ["https://www.tumblr.com/maskofthedragon/626907179849564160/mona-talking-in-english", 7.6],
   snapchat: ["https://www.snapchat.com/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYYWtidGhudGZpAX1TKn0JAX1TKnXJAAAAAA", 4.6],
+  dailymotion: ["https://www.financialounge.com/video/2024/08/01/borse-europee-in-rosso-dopo-la-fed-a-milano-volano-mediobanca-e-tim-edizione-del-1-agosto/", 217.2, ".iubenda-cs-reject-btn", "iframe[src*=dailymotion]"], // no to cookies, then play
   linkedin: ["https://www.linkedin.com/posts/the-mathworks_2_what-is-mathworks-cloud-center-activity-7151241570371948544-4Gu7", 161.9, ".contextual-sign-in-modal__modal-dismiss"],
 };
 
@@ -187,10 +185,10 @@ async function live(t, names) {
   const bench = await serve();
   try {
     for (const name of names.length ? names : Object.keys(LIVE)) {
-      const [address, seconds, close] = LIVE[name];
+      const [address, seconds, ...clicks] = LIVE[name];
       await t.open(address.startsWith("embed:") ? `${bench.url}/pages/embed.html?src=${encodeURIComponent(address.slice(6))}` : address, 5000);
+      for (const what of clicks) await t.page.locator(what).first().click({ timeout: 20_000 }).catch((e) => console.log(name, e.message.split("\n")[0]));
       for (let i = 0; i < 20 && !(await t.videos()).some((v) => v.duration > 0); i++) await t.wait(1000);
-      if (close) await t.page.locator(close).first().click({ timeout: 10_000 });
       await check(t, name, { seconds, video: "h264", audio: "aac" });
     }
   } finally {
@@ -199,11 +197,14 @@ async function live(t, names) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const [what = "reddit", ...names] = process.argv.slice(2);
-  const stand = await { reddit: redditStandIn, vimeo: vimeoStandIn }[what]?.();
+  const names = process.argv.slice(2);
+  const real = names[0] === "live" && names.splice(0, 1);
+  const own = real ? [] : names.length ? names : Object.keys(OWN);
+  const stand = real ? null : await standInFor(own);
   const t = await start("others", { args: stand?.args ?? [], ...extension });
   try {
-    await (stand ? { reddit, vimeo }[what](t) : live(t, names));
+    if (real) await live(t, names);
+    for (const name of own) await OWN[name][1](t);
     if (t.logs.length) console.log(t.logs.join("\n"));
   } finally {
     await t.close();
