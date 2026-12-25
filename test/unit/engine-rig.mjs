@@ -49,13 +49,14 @@ const directory = {
 };
 Object.defineProperty(globalThis, "navigator", { value: { onLine: true, storage: { getDirectory: async () => directory } }, configurable: true });
 
-const listeners = new Set();
+/** Functions that hear every message to the worker. */
+export const listeners = new Set();
 globalThis.chrome = { runtime: { sendMessage: async (message) => listeners.forEach((hear) => hear(message)) } };
 
 const { perform, answers, revoke } = await import("../../src/offscreen/jobs.js");
 const { saveStream, saveMedia } = await import("../../src/offscreen/finished.js");
 const { fetchFile } = await import("../../src/offscreen/file.js");
-export { answers, revoke };
+export { answers, perform, revoke };
 
 let count = 0;
 
