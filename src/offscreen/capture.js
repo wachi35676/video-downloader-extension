@@ -10,13 +10,12 @@ import { StreamTarget } from "mediabunny";
 import { join as joined } from "../page/capture/ranges.js";
 import { differences, missing } from "./capture/compare.js";
 import { Film, ProtectedError } from "./capture/film.js";
-import { plan, write } from "./capture/join.js";
+import { HOLE, plan, write } from "./capture/join.js";
 import { UserError } from "./errors.js";
 
 const BACK = 45_000; // ms for the page to come back
 const START = 180_000; // ms for the video to start; the person may have to press play
 const OTHER = 15_000; // ms to find the right one once a wrong one was seen
-const HOLE = 0.25; // s
 const ROUNDS = 3; // times to ask for what is missing, or came in another quality
 const MOST = 1e7; // bytes a second of video: no real one has that much, but a page could go on for ever
 

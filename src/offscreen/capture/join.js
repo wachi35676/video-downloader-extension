@@ -6,6 +6,7 @@ import { coverage, framesOf, groupsOf, layOut, stretchesOf } from "./timeline.js
 
 const lines = (quality) => Math.min(quality.width, quality.height);
 const CHAT = ["avc", "aac"]; // what every chat app plays
+export const HOLE = 0.25; // s: less than this missing, and nobody sees it
 
 /** Decides what goes into the file. `sources`: the MediaSources that are the wanted film. */
 export function plan(film, sources) {
@@ -26,8 +27,21 @@ export function plan(film, sources) {
     // Only what can lie in one track with it may fill in: the same codec for
     // the picture, the very same kind of sound.
     const fits = order.filter((quality) => quality === main || (type === "video" && film.qualities[quality].codec === film.qualities[main].codec));
-    const laid = layOut(groups.filter((group) => fits.includes(group.quality)), { main, order: fits, anywhere: type === "audio" });
-    tracks.push({ type, main, quality: film.qualities[main], ...laid, start: laid.line[0].from, end: laid.line.at(-1).to });
+    const { line, holes, strange } = layOut(groups.filter((group) => fits.includes(group.quality)), { main, order: fits, anywhere: type === "audio" });
+    // One quality can begin some frames later than another. Those are not worth
+    // a film that changes its size: the frame before them is shown a bit longer.
+    const slivers = strange.filter(([a, b]) => b - a < HOLE);
+    const whole = line.filter(({ group, from }) => group.quality === main || !slivers.some(([a, b]) => from >= a && from < b));
+    tracks.push({
+      type,
+      main,
+      quality: film.qualities[main],
+      line: whole,
+      holes: [...holes, ...slivers].sort((a, b) => a[0] - b[0]),
+      strange: strange.filter((stretch) => !slivers.includes(stretch)),
+      start: whole[0].from,
+      end: whole.at(-1).to,
+    });
   }
   return tracks;
 }

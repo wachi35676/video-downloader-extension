@@ -117,6 +117,23 @@ test("begins in a poor quality, which is then replaced", async () => {
   sameFrames(packets(file, "video"), packets(all(0), "video"), "picture");
 });
 
+test("a few frames of another quality are left out", async () => {
+  const f = film();
+  await f.append(V, concat([init(1), segment(1, 1)]));
+  await f.append(V, init(0));
+  // The better one begins two frames later (the UN's player).
+  const offset = 2 / 30;
+  for (let n = 1; n <= 6; n++) await f.append(V, segment(0, n), { offset });
+  await f.append(A, init(3));
+  for (let n = 1; n <= 6; n++) await f.append(A, segment(3, n));
+  const { file, tracks } = await save(f, "sliver");
+  assert.deepEqual(tracks[0].strange, []);
+  assert.deepEqual(tracks[0].holes.map((hole) => hole.map((t) => Math.round(t * 1000))), [[0, 67]]);
+  assert.deepEqual(missing(tracks, 12, 0.25), []);
+  sameFrames(packets(file, "video"), packets(all(0), "video").map(([at, hash]) => [at + 67, hash]), "picture");
+  sameFrames(packets(file, "audio"), packets(all(3), "audio"), "sound");
+});
+
 test("two qualities in one file: every picture is decoded with its own parameters", async () => {
   // Beginning, middle and end from different ones, so that the decoder has to go there and back.
   const from = [2, 0, 0, 1, 0, 2];
