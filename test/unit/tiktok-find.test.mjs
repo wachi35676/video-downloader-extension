@@ -120,6 +120,10 @@ test("should all names go, the closest component that holds one post, if the len
   assert.deepEqual(page.requests, []);
 });
 
+test("what TikTok's own pages call itemInfo is no embedded player's", async () => {
+  assert.equal(await findPost(player([box(0, feed.id)], [{ item: feed }, { itemInfo: { itemStruct: other } }, { itemInfo: null }], 13.27)), feed);
+});
+
 test("another site's window among the props does no harm", async () => {
   const foreign = new Proxy({}, { get: () => { throw new DOMException("Blocked a frame", "SecurityError"); } });
   assert.equal(await findPost(player([{}], [{ item: feed }, { frame: foreign, ...playerParts(feed)[0] }], 13.27)), feed);
