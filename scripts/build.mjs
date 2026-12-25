@@ -118,7 +118,7 @@ function writeEdition(name, youtube) {
   fs.mkdirSync(out, { recursive: true });
   for (const entry of fs.readdirSync(extDir, { withFileTypes: true })) {
     if (entry.name === "dist" || entry.name.startsWith(".")) continue;
-    if (!youtube && entry.name === "sandbox.html") continue;
+    if (!youtube && ["sandbox.html", "youtube-token.js"].includes(entry.name)) continue;
     const from = path.join(extDir, entry.name);
     const to = path.join(out, entry.name);
     if (entry.name === "_locales") {
