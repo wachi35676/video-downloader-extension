@@ -51,11 +51,21 @@ const alive = (pid) => {
 async function takeSlot() {
   fs.mkdirSync(LOCKS, { recursive: true });
   for (let said = false; ; await wait(1000)) {
-    for (let i = 0; i < slots(); i++) {
-      const file = path.join(LOCKS, `slot-${i}`);
+    // One slot apart for short checks while the others are at work.
+    const names = process.env.VDL_LEAD ? ["lead"] : Array.from({ length: Math.max(0, slots()) }, (_, i) => `slot-${i}`);
+    for (const name of names) {
+      const file = path.join(LOCKS, name);
       try {
         fs.writeFileSync(file, String(process.pid), { flag: "wx" });
-        const free = () => fs.rmSync(file, { force: true });
+        let held = true;
+        const free = () => {
+          // Only one's own: by now the slot may belong to another run.
+          if (!held) return;
+          held = false;
+          try {
+            if (fs.readFileSync(file, "utf8") === String(process.pid)) fs.rmSync(file, { force: true });
+          } catch {}
+        };
         process.on("exit", free);
         return free;
       } catch {
@@ -83,11 +93,32 @@ export function probe(file) {
   }
 }
 
+/** A copy of the extension as it is now, for this run alone. */
+function copyOf(extension) {
+  const all = path.join(ROOT, ".test");
+  fs.mkdirSync(all, { recursive: true });
+  for (const name of fs.readdirSync(all)) {
+    const pid = Number(/^\.extension-(\d+)-/.exec(name)?.[1]);
+    if (pid && !alive(pid)) fs.rmSync(path.join(all, name), { recursive: true, force: true }); // Of a run that was stopped while it waited.
+  }
+  const copy = path.join(all, `.extension-${process.pid}-${Date.now()}`);
+  fs.cpSync(extension, copy, { recursive: true });
+  return copy;
+}
+
 /** @param {string} profile a name of your own; profiles are not shared. fresh: start with an empty one. */
 export async function start(profile = "default", { extension = path.join(ROOT, "extension"), size = "1360,900", visible = false, fresh = false, args = [] } = {}) {
-  const freeSlot = await takeSlot();
   const home = path.join(ROOT, ".test", profile);
+  // Taken now, not after the wait for a slot: the folder may be edited meanwhile.
+  const copy = extension && copyOf(extension);
+  const freeSlot = await takeSlot();
   if (fresh) fs.rmSync(home, { recursive: true, force: true });
+  if (copy) {
+    extension = path.join(home, "extension"); // The same place every time: it decides the extension's id.
+    fs.rmSync(extension, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    fs.mkdirSync(home, { recursive: true });
+    fs.renameSync(copy, extension);
+  }
   const downloads = path.join(home, "downloads");
   const shots = path.join(home, "shots");
   for (const d of [downloads, shots]) fs.mkdirSync(d, { recursive: true });
@@ -136,7 +167,20 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
   // Hands downloads back to the browser, so files get the names and "(1)"
   // suffixes a person would get (Playwright's own handling gives random names).
   await cdp.send("Browser.setDownloadBehavior", { behavior: "default" });
-  const worker = extension ? (ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker", { timeout: 15_000 }).catch(() => null))) : null;
+  let worker = extension ? (ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker", { timeout: 60_000 }).catch(() => null))) : null;
+  // A used profile goes on with the worker of its first run, also under a new
+  // version number: reloading makes it take the files of now.
+  if (worker) {
+    const old = worker;
+    await old.evaluate(() => chrome.runtime.reload()).catch(() => {});
+    worker = null;
+    for (const end = Date.now() + 60_000; !worker && Date.now() < end; ) {
+      await wait(50);
+      worker = ctx.serviceWorkers().find((w) => w !== old) ?? null;
+    }
+    if (!worker) console.log("kit: the extension did not come back after its reload");
+    await wait(1000); // It has to listen before the first page loads.
+  }
   const logs = [];
   worker?.on?.("console", (m) => logs.push(`worker ${m.type()}: ${m.text()}`));
   page.on("console", (m) => /video button/.test(m.text()) && logs.push(`page: ${m.text()}`));
@@ -201,20 +245,29 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
 
     /**
      * The button now, in page coordinates: { x, y, width, height, state, covered }
-     * or null. `covered`: something else would get the click. drawn() tells
+     * or null. `covered`: something else is painted over it. drawn() tells
      * whether one is still painted anywhere, also when it should be hidden.
      */
     async button() {
       for (const frame of page.frames()) {
         const b = await frame
-          .evaluate(() => {
+          .evaluate(async () => {
             const host = document.querySelector("[data-video-button]");
             if (!host?.matches(":popover-open")) return null;
-            const r = host.getBoundingClientRect();
             // Only what a person could press counts: really drawn, and on top there.
-            if (!host.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !r.width) return null;
-            const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-            return { x: r.x, y: r.y, width: r.width, height: r.height, state: host.dataset.state, covered: top !== host && !host.contains(top) };
+            const isDrawn = () => host.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && host.getBoundingClientRect().width > 0;
+            if (!isDrawn()) return null;
+            // It may take no part in hit testing, so elementFromPoint would not find it.
+            // The browser says whether anything is painted over it, and says yes to
+            // that as long as it fades in.
+            const clear = await new Promise((done) => {
+              const eye = new IntersectionObserver((entries) => entries.at(-1).isVisible && done(true), { trackVisibility: true, delay: 100 });
+              eye.observe(host);
+              setTimeout(() => (eye.disconnect(), done(false)), 1000);
+            });
+            if (!isDrawn()) return null;
+            const r = host.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height, state: host.dataset.state, covered: !clear };
           })
           .catch(() => null);
         if (!b) continue;
@@ -241,7 +294,8 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
     /** Point at a video, click its button, wait for the file. */
     async save(video, { timeout = 90_000 } = {}) {
       const v = await t.point(video);
-      const b = await t.button();
+      let b = await t.button();
+      for (const end = Date.now() + 3000; !b && Date.now() < end; b = await t.button()) await wait(100); // a busy PC
       if (!b) return { error: "no button", video: { ...v, frame: undefined } };
       if (b.covered) return { error: "button covered", button: b };
       const before = new Set(t.files());
