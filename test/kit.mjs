@@ -85,13 +85,18 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
   const downloads = path.join(home, "downloads");
   const shots = path.join(home, "shots");
   for (const d of [downloads, shots]) fs.mkdirSync(d, { recursive: true });
-  const prefsFile = path.join(home, "profile", "Default", "Preferences");
-  let prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
-  if (prefs.account_info?.length) {
-    // From before msImplicitSignin was off: start over without the account.
+  // A new Edge profile copies the history Windows keeps of links and files
+  // opened outside the browser (ie_react), which is private: tell Edge that is
+  // done. Profiles from before this start over.
+  const clean = path.join(home, "profile", "made-by-kit-2");
+  if (!fs.existsSync(clean)) {
     fs.rmSync(path.join(home, "profile"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    prefs = {};
+    fs.mkdirSync(path.join(home, "profile"), { recursive: true });
+    fs.writeFileSync(path.join(home, "profile", "Local State"), JSON.stringify({ ie_react: { has_done_one_time_ie_import: true } }));
+    fs.writeFileSync(clean, "");
   }
+  const prefsFile = path.join(home, "profile", "Default", "Preferences");
+  const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
   prefs.download = { ...prefs.download, default_directory: downloads, prompt_for_download: false, directory_upgrade: true };
   // Edge puts its own bubbles ("Downloads", "Turn off extensions in developer
   // mode") on the nearest real monitor, also when the window is off screen.
