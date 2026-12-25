@@ -10,12 +10,12 @@ const SCRIPTS = "capture";
 let line = Promise.resolve();
 const inTurn = (f) => (line = line.then(f, f));
 
-async function put(origin) {
+async function put(origin, anyCodec) {
   await take();
   const scripts = [
     // First the listener, then what it is to hear.
     { id: `${SCRIPTS}-link`, js: ["dist/capture-link.js"], world: "ISOLATED" },
-    { id: SCRIPTS, js: ["dist/capture.js"], world: "MAIN" },
+    { id: SCRIPTS, js: [`dist/capture${anyCodec ? "-any" : ""}.js`], world: "MAIN" },
   ];
   await chrome.scripting.registerContentScripts(scripts.map((script) => ({ ...script, matches: [`${origin}/*`], allFrames: true, matchOriginAsFallback: true, runAt: "document_start", persistAcrossSessions: false })));
 }
@@ -25,8 +25,8 @@ async function take() {
   if (ids.length) await chrome.scripting.unregisterContentScripts({ ids });
 }
 
-async function loadAgain({ tabId, frameId, url }) {
-  await inTurn(() => put(new URL(url).origin));
+async function loadAgain({ tabId, frameId, url, anyCodec }) {
+  await inTurn(() => put(new URL(url).origin, anyCodec));
   if (frameId) await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: () => location.reload() });
   else await chrome.tabs.reload(tabId);
 }

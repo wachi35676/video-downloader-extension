@@ -59,6 +59,11 @@ async function start({ id, video, source, siteError, canRecord, record, look, qu
   if (!(await next({ save }))) throw new Error("nothing to download");
 }
 
+// #if dev
+// For tests on real sites, where the other ways would do: straight to the recording.
+globalThis.recordVideo = (message, sender) => start({ ...message, record: true }, sender);
+// #endif
+
 /** Starts the save's next option. False when there is none left. */
 export async function next({ save }) {
   const [option, ...rest] = save.options;
