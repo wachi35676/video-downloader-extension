@@ -53,6 +53,8 @@ function reasonOf({ failures, why }) {
  */
 export const view = ({ show: { state, progress = null, paused = false, live = false, silent = false, lesser, reason = null, text = null, record, path, waiting } }) => ({ state, progress, paused, live, silent, lesser, reason, text, record, path, waiting });
 
+const SOON = 3000;
+
 /** To every button that waits for this save: "shown", "hidden" or "gone" for each. */
 export function tell(save) {
   const message = { type: "save-state", ...view(save) };
@@ -60,7 +62,11 @@ export function tell(save) {
     save.asked.map(({ id, tabId, documentId }) =>
       // The button answers false when the person cannot see it now. For a
       // recording the page is loaded again: its frame is another document then.
-      chrome.tabs.sendMessage(tabId, { ...message, id }, save.record ? { frameId: save.frameId } : { documentId }).then((shown) => (shown === false ? "hidden" : "shown"), () => "gone")
+      Promise.race([
+        chrome.tabs.sendMessage(tabId, { ...message, id }, save.record ? { frameId: save.frameId } : { documentId }).then((shown) => (shown === false ? "hidden" : "shown"), () => "gone"),
+        // Edge has put the tab to sleep: it hears the message when it wakes up.
+        new Promise((resolve) => setTimeout(resolve, SOON, "hidden")),
+      ])
     )
   );
 }

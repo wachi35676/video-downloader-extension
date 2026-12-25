@@ -648,6 +648,12 @@ export class Browser {
     const button = {
       sender,
       visible,
+      asleep: false, // Edge has put the tab to sleep: nothing runs in it, and messages wait …
+      waiting: [],
+      wake() {
+        this.asleep = false;
+        for (const deliver of this.waiting.splice(0)) deliver();
+      },
       dead, // there is none, or the extension was loaded again and it reaches nobody any more
       site: !dead, // the site's own script, which goes on without an extension
       near: false, // it is up, or a click is still with the site's own script
@@ -665,6 +671,7 @@ export class Browser {
         return this.messages.findLast((m) => m.id === id);
       },
       hear(m) {
+        if (this.asleep) return new Promise((resolve) => this.waiting.push(() => resolve(this.hear(m))));
         if (m.type === "save-near") return this.near || undefined;
         this.messages.push({ ...m, at: browser.clock.now });
         const word = m.live ? "live" : m.paused ? "paused" : m.state;
@@ -693,6 +700,7 @@ export class Browser {
         send(2);
         let asked = 0;
         const watch = () => {
+          if (this.asleep) return browser.clock.set(watch, 1000);
           const { state, at } = this.about(id);
           if (!["preparing", "downloading", "recording"].includes(state)) return;
           if (browser.clock.now - Math.max(at, asked) >= 10_000) {

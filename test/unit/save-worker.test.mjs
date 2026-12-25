@@ -655,6 +655,26 @@ test("the tab is closed: the save goes on, and a notification says how it ended"
   assert.deepEqual(edge.notifications.map((n) => n.message), ["notifySaved|A clip"]);
 });
 
+test("Edge puts the tab to sleep meanwhile: it holds nothing up, and hears the end when it wakes", async () => {
+  for (const [servers, state, notes] of [
+    [{ [A]: video(5e6, { speed: 1e6 }) }, "done", []],
+    [{ [A]: status(404) }, "failed", ["notifyFailed|A clip|errGone"]],
+  ]) {
+    const edge = new Browser(servers);
+    const button = edge.button();
+    button.click({ source: source(file(A)) });
+    await edge.run(50);
+    button.asleep = true;
+    await edge.run(30_000);
+    assert.deepEqual([button.state, edge.notifications.map((n) => n.message), edge.badge], ["preparing", notes, ""]);
+    assert.ok(Object.values(edge.storage.saves).every((save) => save.told), "put away all the same");
+    button.wake();
+    await edge.run(100);
+    assert.equal(button.state, state);
+    assert.deepEqual([edge.remains, edge.problems], [[], []]);
+  }
+});
+
 test("a failure nobody can see on the page becomes a notification, one that is seen does not", async () => {
   for (const [visible, wanted] of [[true, []], [false, ["notifyFailed|A clip|errGone"]]]) {
     const edge = new Browser({ [A]: status(404) });
