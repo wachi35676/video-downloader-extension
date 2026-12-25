@@ -25,7 +25,7 @@ import { youtubeLiveSource } from "./youtube-live.js";
 // #endif
 
 // #if dev
-// Development bridge (see background.js): devLog() lines reach the bridge.
+// What a test wants to hear from in here; it listens in the worker (test/e2e).
 globalThis.devLog = (...parts) => send({ type: "dev-log", text: parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ") });
 // #endif
 

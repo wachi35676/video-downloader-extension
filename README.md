@@ -73,10 +73,6 @@ Files are saved to `Downloads/<title>.mp4` (Chrome numbers duplicates).
 | `src/sandbox/main.js` | Sandbox page where eval is allowed (runs YouTube's player JS for deciphering) |
 | `scripts/build.mjs` | Builds the full and store editions |
 
-## Development bridge
-
-`extension/` (not the packaged editions) carries a small bridge for testing in a real, logged-in Chrome profile: pages on `localhost` / `127.0.0.1` can call `chrome.runtime.sendMessage(<extension id>, { cmd, ... })` to reload the extension, open the popup for a tab and press its buttons, read the queue, progress and recent downloads, stop a recording, and delete test downloads. See the `#if dev` block in `extension/background.js`. The packaged builds drop it, together with the manifest's `externally_connectable`.
-
 Libraries: [Mediabunny](https://mediabunny.dev) (MPL-2.0), [mpd-parser](https://github.com/videojs/mpd-parser) and [mux.js](https://github.com/videojs/mux.js) (Apache-2.0; mux.js only for sidx parsing), [youtubei.js](https://github.com/LuanRT/YouTube.js) and [googlevideo](https://github.com/LuanRT/googlevideo) (MIT; googlevideo reads the PO token from the player's requests). Each build writes `dist/THIRD_PARTY_LICENSES.txt` with the license of every bundled package.
 
 ## Supported sites

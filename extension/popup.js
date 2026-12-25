@@ -451,9 +451,6 @@ async function renderVideos() {
     return;
   }
   const entries = await collectEntries();
-  // #if dev
-  globalThis.devEntries = entries;
-  // #endif
   $("videos-heading").textContent = msg("videosHeadingCount", entries.length);
   list.replaceChildren(...(entries.length ? entries.map(renderEntry) : [el("div", { className: "empty", textContent: msg("noVideos") })]));
 }
@@ -514,45 +511,7 @@ chrome.storage.session.onChanged.addListener((changes) => {
 setInterval(renderJobs, 1000); // file download progress comes from chrome.downloads
 
 renderJobs();
-const videosReady = renderVideos().catch((e) => {
+renderVideos().catch((e) => {
   console.error(e);
   $("videos").replaceChildren(el("div", { className: "empty", textContent: msg("unavailable") }));
 });
-
-// #if dev
-// Development bridge (see background.js): report the list and optionally
-// press a button, as the user would.
-const devParams = new URLSearchParams(location.search);
-if (devParams.get("dev")) {
-  videosReady.then(async () => {
-    const items = [...document.querySelectorAll("#videos .item")];
-    const result = {
-      items: items.map((it) => ({
-        title: it.querySelector(".title").value,
-        tags: [...it.querySelectorAll(".tag")].map((t) => t.textContent),
-        buttons: [...it.querySelectorAll("button")].map((b) => b.textContent + (b.disabled ? " (disabled)" : "")),
-        qualities: [...it.querySelectorAll("select.quality option")].map((o) => `${o.value}=${o.textContent}${o.selected ? "*" : ""}`),
-        note: it.querySelector(".note").textContent,
-      })),
-      empty: document.querySelector("#videos .empty")?.textContent,
-      // What each entry was built from (URLs as host + path).
-      entries: (globalThis.devEntries ?? []).map((e) => {
-        const at = (u) => (u ? new URL(u).host + new URL(u).pathname.slice(0, 50) : null);
-        const m = e.manifest;
-        return { kind: e.kind, url: at(e.url), manifest: m && { type: m.type, master: m.master, live: m.live, levels: m.levels, children: m.children?.length } };
-      }),
-    };
-    const click = JSON.parse(devParams.get("click"));
-    if (click) {
-      const item = items[click.index ?? 0];
-      const select = item?.querySelector("select.quality");
-      if (select && click.quality) select.value = click.quality;
-      item?.querySelectorAll("button")[click.button ?? 0]?.click();
-      const note = item?.querySelector(".note");
-      for (let i = 0; i < 50 && note && !note.textContent; i++) await new Promise((r) => setTimeout(r, 100));
-      result.clicked = note?.textContent ?? "no such item";
-    }
-    chrome.runtime.sendMessage({ type: "dev-popup", id: devParams.get("dev"), result });
-  });
-}
-// #endif
