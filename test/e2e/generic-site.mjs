@@ -19,6 +19,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { start } from "../kit.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 export const DIR = path.join(ROOT, ".test", "media-generic");
@@ -173,6 +174,16 @@ export async function until(ask, ms, step = 100) {
     if (answer) return answer;
   }
   return null;
+}
+
+/** The kit's browser with an empty profile: a used one can go on with the worker's old code. */
+export async function browser(profile) {
+  const t = await start(profile, { size: "1360,1300", fresh: true });
+  // On a busy PC the extension's worker starts late.
+  t.worker ??= await until(() => t.ctx.serviceWorkers()[0], 120_000);
+  if (t.worker) return t;
+  await t.close();
+  throw new Error("the extension did not start");
 }
 
 /** The film a file shows and the one it sounds like. */

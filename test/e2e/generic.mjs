@@ -9,8 +9,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { probe, start } from "../kit.mjs";
-import { CLIPS, compare, openPage, recognise, serve, until } from "./generic-site.mjs";
+import { probe } from "../kit.mjs";
+import { browser, CLIPS, compare, openPage, recognise, serve, until } from "./generic-site.mjs";
 
 // page[?variant], the video's selector (in any frame), and what is expected:
 //   clip, lines    this film in this size ("film" is the only one with two)
@@ -176,7 +176,7 @@ if (args[0] === "--serve") {
   const cases = CASES.filter(([name]) => !args.length || args.some((a) => (a.includes("?") ? name === a : name.split("?")[0] === a)));
   const site = await serve();
   const other = await serve();
-  const t = await start("generic", { size: "1360,1300", fresh: true });
+  const t = await browser("generic");
   let bad = 0;
   let opened = null;
   try {

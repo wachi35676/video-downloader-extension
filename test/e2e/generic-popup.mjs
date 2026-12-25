@@ -6,8 +6,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { probe, start } from "../kit.mjs";
-import { compare, openPage, recognise, serve, until, wait } from "./generic-site.mjs";
+import { probe } from "../kit.mjs";
+import { browser, compare, openPage, recognise, serve, until, wait } from "./generic-site.mjs";
 
 // For each page the entries in the order of the list. Checked is what is given:
 //   title, note            as shown
@@ -46,7 +46,7 @@ const names = process.argv.slice(2);
 const pages = Object.entries(PAGES).filter(([name]) => !names.length || names.some((n) => n === name || n === name.split("?")[0]));
 const site = await serve();
 const other = await serve();
-const t = await start("generic-popup", { size: "1360,1300", fresh: true });
+const t = await browser("generic-popup");
 let bad = 0;
 
 // The popup in a tab of its own, behind the page (see ?tabId= in popup.js).
