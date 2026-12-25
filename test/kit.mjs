@@ -98,11 +98,11 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
   const prefsFile = path.join(home, "profile", "Default", "Preferences");
   const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
   prefs.download = { ...prefs.download, default_directory: downloads, prompt_for_download: false, directory_upgrade: true };
-  // Edge moves its own bubbles (downloads, "Turn off extensions in developer
-  // mode") from an off-screen window to the nearest monitor: keep them shut.
+  // Edge puts its own bubbles ("Downloads", "Turn off extensions in developer
+  // mode") on the nearest real monitor, also when the window is off screen.
   prefs.browser = { ...prefs.browser, show_hub_popup_on_download_start: false, show_hub_popup_on_downloads_completed: false };
-  const never = String((BigInt(Date.now()) + 11644473600000n + 315360000000n) * 1000n); // "Not now", for ten years
-  prefs.extensions = { ...prefs.extensions, ui: { ...prefs.extensions?.ui, dev_mode_warning_snooze_end_time: never } };
+  const inTenYears = String((BigInt(Date.now()) + 11644473600000n + 315360000000n) * 1000n);
+  prefs.extensions = { ...prefs.extensions, ui: { ...prefs.extensions?.ui, dev_mode_warning_snooze_end_time: inTenYears } };
   fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
   fs.writeFileSync(prefsFile, JSON.stringify(prefs));
   const ctx = await chromium
