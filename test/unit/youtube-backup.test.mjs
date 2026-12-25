@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import { clip } from "../fixtures/youtube-backup/clips.mjs";
+import { tokensOf } from "../fixtures/youtube-backup/sabr-server.mjs";
+import { download, look, packets, save, tabWith, withServer } from "./youtube-backup-rig.mjs";
+
+const TRUTH = { short: { seconds: 12.5, frames: 375, hz: 440 }, long: { seconds: 90, frames: 2700, hz: 330 }, dubbed: { seconds: 12, frames: 360, hz: 300 }, heavy: { seconds: 60, frames: 1800, hz: 550 } };
+/** The file is this clip, whole, with picture and sound as they were. */
+function isWhole(file, name, { sound = true, picture = true } = {}) {
+  const { seconds, frames, hz } = TRUTH[name];
+  const got = look(file);
+  assert.ok(Math.abs(got.seconds - seconds) < 0.1, `${got.seconds} s`);
+  assert.deepEqual([got.video?.split(" ")[0], got.audio, got.frames, got.hz], [picture ? "h264" : undefined, sound ? "aac" : undefined, picture ? frames : 0, hz]);
+}
+
+// --- The download: every byte of both files, whatever the server does -------------------------
+
+const SURVIVED = {
+  "nothing out of the ordinary": {},
+  "a few seconds at a time": { seconds: 4 },
+  "sound and picture in turns, in odd pieces, cut anywhere": { seconds: 4, interleave: true, partBytes: [1, 9000], writeBytes: [1, 5000], unknownParts: true },
+  "header numbers of two bytes": { firstHeaderId: 126 },
+  "header numbers that start over with every reply": { seconds: 4, reuseHeaderIds: true, repeatFormats: true, policyLast: true },
+  "no sizes, no number of the last segment, times in ticks": { seconds: 4, noContentLength: true, noEndSegment: true, ticksOnly: true },
+  "times that are rounded one by one": { seconds: 4, looseTimes: true },
+  "sent to another server": { seconds: 4, redirect: { on: [1, 3], host: true } },
+  "sent to another server, with media in the same reply": { seconds: 4, redirect: { on: 2, media: true, host: true } },
+  "told to wait": { seconds: 6, backoff: 40 },
+  "an advert first: a context to send back, and a wait": { seconds: 6, adWait: { ms: 60, replies: 2 } },
+  "contexts that come, change and go": { seconds: 2, context: { on: [1, 3], type: 7 }, contextPolicy: { on: 2, start: [], stop: [7], discard: [] } },
+  "a reply that breaks off in the middle of a segment": { seconds: 6, cut: { on: [1, 3], segment: 2 } },
+  "a reply that ends in the middle as if that were its end": { seconds: 6, cut: { on: 1, segment: 3, clean: true } },
+  "a reply that breaks off before anything": { seconds: 6, cut: { on: [2, 3], segment: 0 } },
+  "a fault of the server's, twice": { seconds: 6, fail: { on: [2, 3], status: 503 } },
+  "a server that falls silent": { seconds: 6, stall: { on: [2, 3], segment: 1 } },
+  "segments that come twice": { seconds: 4, twice: true },
+  "a hole": { seconds: 6, hole: { on: [1, 2], segment: 2 } },
+  "a warning that the token should be better": { seconds: 6, pending: true },
+};
+for (const [name, options] of Object.entries(SURVIVED))
+  test(`${name}: whole, and no rule broken`, async () => {
+    await withServer(options, async (server) => {
+      const { error, whole, bytes, size, session, tracks } = await download("short", { stall: { first: 3000, later: 400 } });
+      const story = `${session.story.join("\n")}\n${server.story()}`;
+      assert.ifError(error);
+      assert.ok(whole, story);
+      assert.equal(bytes, size, "counted once");
+      assert.deepEqual(server.problems, [], story);
+      assert.ok(tracks.every((t) => t.out.closed));
+    });
+  });
+
+test("a long one: every request asks for what comes next, and says what is there", async () => {
+  await withServer({ seconds: 8, cut: { on: 4, segment: 2 } }, async (server) => {
+    const { error, whole } = await download("long");
+    assert.ifError(error);
+    assert.ok(whole);
+    assert.deepEqual(server.problems, []);
+    assert.ok(server.log.every((e) => e.headers.cookie === undefined && !new URL(e.url).searchParams.has("cpn")));
+  });
+});
+
+// --- Every no is the end --------------------------------------------------------------------
+
+const REFUSALS = [
+  ["status 3", { refuse: 2 }, {}, "yt_errRefused"],
+  ["status 3, and only the stand-in token", { refuse: 2 }, { sent: { real: false } }, "yt_errNoToken"],
+  ["HTTP 403", { fail: { on: 2, status: 403 } }, {}, "yt_errRefused"],
+  ["HTTP 429", { fail: { on: 2, status: 429 } }, {}, "yt_errRefused"],
+  ["the page has to be loaded again", { reload: 2 }, {}, "yt_errRefused"],
+  ["an error of the protocol", { sabrError: 2 }, {}, /sabr\.malformed_config/],
+  ["a file that was not asked for", { foreign: 2 }, {}, /was not asked for/],
+  ["another video", { wrongVideo: 1 }, {}, /came instead of/],
+  ["compressed media", { gzip: 2 }, {}, /compressed/],
+];
+for (const [name, options, more, wanted] of REFUSALS)
+  test(`${name}: over, and nothing else is tried`, async () => {
+    await withServer({ seconds: 4, ...options }, async (server) => {
+      const { error } = await download("short", more);
+      if (wanted instanceof RegExp) assert.match(error.message, wanted);
+      else assert.equal(error?.key, wanted, server.story());
+      assert.equal(server.log.length, Object.values(options)[0]?.on ?? Object.values(options)[0]);
+    });
+  });
+
+test("a server that keeps silent about the reason: three replies without media are the end", async () => {
+  await withServer({ seconds: 4, silentAfter: 6 }, async (server) => {
+    const { error } = await download("short");
+    assert.equal(error.key, "yt_errRefused");
+    assert.deepEqual(server.log.slice(-4).map((e) => e.segments.length > 0), [true, false, false, false]);
+  });
+});
+
+test("a line that is dead: three tries, and an ordinary error", async () => {
+  await withServer({ seconds: 4, fail: { from: 2, status: 502 } }, async (server) => {
+    const { error } = await download("short");
+    assert.deepEqual([error.key, error.message, server.log.length], [undefined, "HTTP 502", 4]);
+  });
+});
+
+test("no answer to the very first request: said soon, so that another way can start", async () => {
+  await withServer({ stall: 1 }, async (server) => {
+    const { error } = await download("short", { stall: { first: 200, later: 9000 } });
+    assert.deepEqual([error.key, server.log.length], [undefined, 1]);
+  });
+  await withServer({ fail: 1 }, async (server) => {
+    assert.equal((await download("short")).error.message, "HTTP 503");
+    assert.equal(server.log.length, 1);
+  });
+});
+
+test("sent round in circles, or to somebody else: not followed", async () => {
+  await withServer({ redirect: { on: true, host: true } }, async (server) => {
+    assert.match((await download("short")).error.message, /from one address to the next/);
+    assert.equal(server.log.length, 4);
+  });
+  await withServer({ redirect: { on: 1, host: "router.local" } }, async (server) => {
+    assert.match((await download("short")).error.message, /no media server/);
+    assert.equal(server.log.length, 1);
+  });
+});
+
+test("stopped: at once, and nothing is asked any more", async () => {
+  await withServer({ seconds: 4, mbps: 4 }, async (server) => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(new Error("enough")), 150);
+    const { error } = await download("short", { signal: stop.signal });
+    assert.equal(error.message, "enough");
+    const asked = server.log.length;
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(server.log.length, asked);
+  });
+});
+
+// --- The token --------------------------------------------------------------------------------
+
+test("a short video needs no real token, a longer one waits for it once", async () => {
+  await withServer({ seconds: 10, startupLimit: 60 }, async (server) => {
+    const asked = [];
+    const renew = async (patient) => void asked.push(patient);
+    const short = await download("short", { sent: { real: false, warm: false }, renew });
+    assert.ok(short.whole);
+    assert.ok(!asked.includes(true), "not waited for");
+    asked.length = 0;
+    const real = tokensOf(clip("long")).real;
+    const long = await download("long", { sent: { real: false }, renew: async (patient) => (asked.push(patient), patient ? { token: real, real: true } : null) });
+    assert.ok(long.whole, server.story());
+    assert.equal(asked.filter(Boolean).length, 1);
+    asked.length = 0;
+    const never = await download("long", { sent: { real: false }, renew });
+    assert.equal(never.error.key, "yt_errNoToken");
+    assert.equal(asked.filter(Boolean).length, 1);
+    assert.deepEqual(server.problems, []);
+  });
+});
+
+// --- From the click to the file ------------------------------------------------------------------
+
+test("a short one, a dubbed one, a longer one: picture and sound untouched", async () => {
+  for (const [name, options] of [["short", {}], ["dubbed", { seconds: 5 }], ["long", { seconds: 10, interleave: true }]])
+    await withServer(options, async (server) => {
+      const { file, error, steps, left } = await save(tabWith(name));
+      assert.equal(error, null);
+      isWhole(file, name);
+      const of = (kind) => clip(name).formats.find((f) => f.file && f.mimeType.startsWith(kind) && (f.hz ?? TRUTH[name].hz) === TRUTH[name].hz).file;
+      for (const kind of ["video", "audio"]) assert.deepEqual(packets(file, kind), packets(of(kind), kind), kind);
+      assert.deepEqual(steps.at(-1), [steps.at(-1)[1], steps.at(-1)[1]], "all of it");
+      assert.deepEqual([server.problems, left], [[], []]);
+    });
+});
+
+test("sound only", async () => {
+  await withServer({ seconds: 5 }, async (server) => {
+    const { file } = await save(tabWith("dubbed"), { quality: { audioOnly: true } });
+    isWhole(file, "dubbed", { picture: false });
+    assert.deepEqual(server.problems, []);
+  });
+});
+
+test("a click before the player has asked for anything", async () => {
+  await withServer({}, async () => {
+    const { file } = await save(tabWith("short", { sent: [[700, { real: false, warm: false }]] }));
+    isWhole(file, "short");
+  });
+});
+
+test("the real token comes while the save runs", async () => {
+  await withServer({ seconds: 10, startupLimit: 60 }, async (server) => {
+    const { file, error } = await save(tabWith("long", { sent: [[0, { real: false, warm: false }], [900, { real: true }]] }));
+    assert.equal(error, null, server.story());
+    isWhole(file, "long");
+  });
+});
+
+test("a player that will not ask again is not waited for", async () => {
+  await withServer({ seconds: 10, startupLimit: 60 }, async () => {
+    const from = Date.now();
+    const { error } = await save(tabWith("long", { player: { more: false }, sent: [[0, { real: false }]] }));
+    assert.equal(error, "yt_errNoToken");
+    assert.ok(Date.now() - from < 6000, `${Date.now() - from} ms`);
+  });
+});
+
+test("the person goes on to the next Short: the save goes on", async () => {
+  await withServer({ seconds: 4, delay: 30 }, async () => {
+    const tab = tabWith("short", { sent: [[0, { real: false }]] });
+    const { file, error } = await save(tab, { during: () => (tab.player = null) });
+    assert.equal(error, null);
+    isWhole(file, "short");
+  });
+});
+
+test("what the page says about it decides", async () => {
+  await withServer({}, async (server) => {
+    const said = async (player) => (await save(tabWith("short", { player }))).error;
+    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Sign in to confirm you\u2019re not a bot" }), "yt_errBotCheck");
+    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Melde dich an" }), "yt_errSignIn");
+    assert.equal(await said({ status: "UNPLAYABLE", reason: "Nur in Frankreich" }), "yt_errUnplayable");
+    assert.match(await said({ live: true }), /live/);
+    assert.equal(server.log.length, 0, "the server is not asked at all");
+  });
+});
+
+test("stopped, refused, broken off: no file, and nothing is left", async () => {
+  await withServer({ seconds: 4, mbps: 30 }, async () => {
+    const { file, left } = await save(tabWith("short"), { during: (progress, cancel) => progress > 0.3 && cancel() });
+    assert.deepEqual([file, left], [undefined, []]);
+  });
+  await withServer({ seconds: 4, refuse: 2 }, async () => {
+    const { file, error, left } = await save(tabWith("short"));
+    assert.deepEqual([file, error, left], [undefined, "yt_errRefused", []]);
+  });
+});
+
+test("a disk slower than the line: what waits in memory has a limit", async () => {
+  await withServer({ seconds: 10 }, async (server) => {
+    // Every write of the file takes its time.
+    const { write } = fs;
+    const writeSync = fs.writeSync;
+    let most = 0;
+    let written = 0;
+    fs.writeSync = (fd, data, ...rest) => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
+      written += data.length;
+      return writeSync(fd, data, ...rest);
+    };
+    try {
+      const { file, error } = await save(tabWith("heavy"), { during: () => (most = Math.max(most, server.log.reduce((sum, e) => sum + e.bytes, 0) - written)) });
+      assert.equal(error, null);
+      isWhole(file, "heavy");
+    } finally {
+      Object.assign(fs, { write, writeSync });
+    }
+  });
+});

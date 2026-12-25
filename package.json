@@ -7,12 +7,12 @@
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
     "package": "node scripts/build.mjs package",
-    "test": "node --test \"test/unit/**/*.test.mjs\"",
+    "test": "node --test --test-concurrency=4 \"test/unit/**/*.test.mjs\"",
     "bench": "node test/bench/smoke.mjs"
   },
   "dependencies": {
     "googlevideo": "^4.1.1",
-    "mediabunny": "^1.61.3",
+    "mediabunny": "^1.66.8",
     "mpd-parser": "^1.4.0",
     "mux.js": "^6.3.0",
     "youtubei.js": "^18.1.0"

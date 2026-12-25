@@ -29,6 +29,19 @@ const REASONS = {
   errServer: "network",
   errNoSound: "silent",
   errAborted: "stopped",
+  // #if youtube
+  yt_errRefused: "refused",
+  yt_errNoToken: "refused",
+  yt_errBotCheck: "refused",
+  yt_errPrivate: "refused",
+  yt_errAge: "refused",
+  yt_errSignIn: "refused",
+  yt_errMembers: "refused",
+  yt_errPaid: "refused",
+  yt_errCountry: "refused",
+  yt_errNotStarted: "notFound",
+  yt_errUnplayable: "gone",
+  // #endif
 };
 
 /** Any error as a UserError. */
@@ -37,7 +50,7 @@ export function userError(e) {
   const message = String(e?.message ?? e);
   if (e instanceof HttpError) {
     const { status } = e;
-    if (status === 404 || status === 410) return new UserError(e.part ? "errPartMissing" : "errGone", status);
+    if (status === 404 || status === 410 || status === 204) return new UserError(e.part ? "errPartMissing" : "errGone", status);
     return new UserError(status === 408 || status === 429 || status >= 500 ? "errServer" : "errRefused", status);
   }
   if (e instanceof StalledError) return new UserError("errStalled");

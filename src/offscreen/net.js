@@ -366,6 +366,7 @@ export class Net {
 
   /** The bytes themselves, at most `limit`. `onBytes(n)` hears how many more have come in. */
   async bytes(url, { from = 0, to = null, limit = MOST_BYTES, onBytes, tries } = {}) {
+    if (to != null && to + 1 - from > limit) throw new Error("too much for one piece");
     let buffer = new Uint8Array(to != null ? to + 1 - from : 0);
     let end = 0;
     let counted = 0;

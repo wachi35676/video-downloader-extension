@@ -72,6 +72,9 @@ function bundleOptions(outdir, { youtube, dev }) {
     entryPoints: {
       offscreen: "src/offscreen/main.js",
       button: "src/button/main.js",
+      capture: "src/page/capture.js",
+      "capture-any": "src/page/capture-any.js",
+      "capture-link": "src/page/capture/link.js",
       ...Object.fromEntries(siteScripts(youtube).map((name) => [`sites/${name}`, `src/page/sites/${name}.js`])),
       ...(youtube && { sandbox: "src/sandbox/main.js" }),
     },
@@ -131,7 +134,7 @@ function writeEdition(name, youtube) {
   fs.mkdirSync(out, { recursive: true });
   for (const entry of fs.readdirSync(extDir, { withFileTypes: true })) {
     if (entry.name === "dist" || entry.name.startsWith(".")) continue;
-    if (!youtube && entry.name === "sandbox.html") continue;
+    if (!youtube && ["sandbox.html", "youtube-token.js", "youtube-requests.js"].includes(entry.name)) continue;
     const from = path.join(extDir, entry.name);
     const to = path.join(out, entry.name);
     if (entry.name === "_locales") {

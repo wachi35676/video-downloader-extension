@@ -1,0 +1,52 @@
+{
+ "playbackMp4s": {
+  "duration": 17,
+  "permutations": [
+   {
+    "source": {
+     "url": "https://packaged-media.redd.it/abc123def45/pb/m2-res_426p.mp4?m=DASHPlaylist.mpd&v=1&e=1790000000&s=0000000000000000000000000000000000000000",
+     "dimensions": {
+      "width": 240,
+      "height": 426
+     }
+    }
+   },
+   {
+    "source": {
+     "url": "https://packaged-media.redd.it/abc123def45/pb/m2-vp9-res_854p.mp4?m=DASHPlaylist.mpd&v=1&e=1790000000&s=0000000000000000000000000000000000000000",
+     "dimensions": {
+      "width": 480,
+      "height": 854
+     }
+    }
+   },
+   {
+    "source": {
+     "url": "https://packaged-media.redd.it/abc123def45/pb/m2-res_854p.mp4?m=DASHPlaylist.mpd&v=1&e=1790000000&s=0000000000000000000000000000000000000000",
+     "dimensions": {
+      "width": 480,
+      "height": 854
+     }
+    }
+   },
+   {
+    "source": {
+     "url": "https://packaged-media.redd.it/abc123def45/pb/m2-vp9-res_1920p.mp4?m=DASHPlaylist.mpd&v=1&e=1790000000&s=0000000000000000000000000000000000000000",
+     "dimensions": {
+      "width": 1080,
+      "height": 1920
+     }
+    }
+   },
+   {
+    "source": {
+     "url": "https://packaged-media.redd.it/abc123def45/pb/m2-res_1920p.mp4?m=DASHPlaylist.mpd&v=1&e=1790000000&s=0000000000000000000000000000000000000000",
+     "dimensions": {
+      "width": 1080,
+      "height": 1920
+     }
+    }
+   }
+  ]
+ }
+}

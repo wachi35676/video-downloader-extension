@@ -54,7 +54,7 @@ get lost, and nothing may hang because of it.
 | `{ type: "save-check", id }`, when a running save has not been heard of for 10 s | the fields of `save-state`; `{ state: "cancelled" }` when the worker knows nothing of it (the browser was restarted) |
 | `{ type: "save-stop", id }` | ends a live recording and keeps its file; gives up any other save |
 
-`{ type: "save-state", id, state, progress, paused, live, silent, reason, text }`
+`{ type: "save-state", id, state, progress, paused, live, silent, lesser, reason, text }`
 goes to the frame of every button that waits for the save, at least every five
 seconds while it runs. The button answers `true` when the person can see that
 state now, and `false` when not; that decides whether a failure becomes a
@@ -66,7 +66,7 @@ shows finished downloads itself.)
 | `preparing` | |
 | `downloading` | `progress` 0..1, or null while the size is unknown. `paused: true`: in Edge's own list, or Edge asks something (then `text` says so) |
 | `recording` | the video has to play through to be saved (`progress`), or it is a live stream (`live: true`) |
-| `done` | the file is on the disk. `silent: true`: its sound could not be had |
+| `done` | the file is on the disk. `silent: true`: its sound could not be had. `lesser: 360`: it has only this many lines, and the site has better that could not be had; absent when there is nothing to say |
 | `failed` | `reason`: `offline`, `network`, `refused`, `gone`, `notVideo`, `protected`, `disk`, `diskFull`, `blocked` (the browser or Windows stopped the file), `notFound`, `other`. `text` only when it says more than that: "This video is private" |
 | `cancelled` | by the person, in Edge's list or with `save-stop`. Not an error |
 
@@ -92,6 +92,30 @@ It is never done without being asked for:
 
 For the test kit the button's element has `data-video-button` and `data-state`
 (`idle`, `preparing`, `downloading`, `recording`, `done`, `failed`).
+
+## The last resort: recording
+
+Some players have no address that leads to a whole file: pieces that load only
+once, or that the site's own script has to unscramble. What the browser is given
+to play is ordinary video again, so it can be kept there. The messages for it are
+above; this is what happens after the person has agreed.
+
+1. `whyNot(video)` (`src/button/record.js`) is behind `canRecord`: null, or why
+   there is nothing to offer. An address of its own, a camera, a live stream,
+   protected video; and never on YouTube, X, Instagram, Facebook, TikTok or Reddit.
+   `lookAt(video)` gives `look`, by which the video is recognised once the page is
+   there again: its length, the picture at that moment, its place.
+2. `extension/capture.js` registers the recorder for that site, loads the tab again
+   (or only the frame the video is in) and takes the registration away as soon as
+   the recorder has spoken. On no other page, and at no other time, is anything of
+   it there.
+3. The recorder (`src/page/capture/`) keeps what the player hands to the browser,
+   and has the video played through. `quick: true` mutes it and jumps along in it,
+   about as fast as its player can load; `false` lets it play as always. What the
+   person does to the video comes first, and in the end it is where it was.
+4. `src/offscreen/capture.js` makes one MP4 of it, in one quality and without
+   encoding anything, and compares it with what the browser says it has played. A
+   hole, or a doubt about which video it is: no file.
 
 ## Source (a site script's answer; plain JSON)
 
@@ -121,10 +145,13 @@ For the test kit the button's element has `data-video-button` and `data-state`
   also mean: this file is everything the site has, so if it has no sound, there is
   none. The button never says "no sound" about such a file. Without the mark, a
   file without sound is only kept when no other option of the site has the sound.
+- `lesser: 360` on an option that has only this many lines, when the site has the
+  same video in better H.264 that the extension cannot get: the button says so.
 - `duration` lets the worker reject a file of another length (off by more than 2 s
   and 2 %). Leave it out rather than guess.
 - Addresses are `http(s)`. A page of the internet cannot name one in the person's
-  own network.
+  own network. The person's cookies only go to addresses of the site that the
+  frame itself is on (`extension/address.js`).
 - `null` when the script cannot tell. Never guess: saving a neighbour's video is
   worse than failing.
 

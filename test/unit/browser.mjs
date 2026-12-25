@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import * as esbuild from "esbuild";
+import { cookiesFor } from "../../extension/address.js";
 
 const ID = "abcdefghijklmnopabcdefghijklmnop";
 const root = path.resolve(import.meta.dirname, "../..");
@@ -52,18 +53,27 @@ export function mp4({ duration = 10, sound = true, encrypted = false } = {}) {
 }
 
 /** A server's answer. `speed`: bytes per second; `stop`: bytes after which nothing more comes; `cut`: … after which the connection ends. */
-export const video = (size = 1_000_000, { speed = 5_000_000, type = "video/mp4", stop, cut, delay = 100, noRanges, live, silent, ...facts } = {}) => ({ status: 200, type, body: mp4({ sound: !silent, ...facts }), size, speed, stop, cut, delay, noRanges, live, silent });
+export const video = (size = 1_000_000, { speed = 5_000_000, type = "video/mp4", stop, cut, delay = 100, noRanges, live, silent, lesser, ...facts } = {}) => ({ status: 200, type, body: mp4({ sound: !silent, ...facts }), size, speed, stop, cut, delay, noRanges, live, silent, lesser });
 export const page = (html = "<!DOCTYPE html><h1>Please sign in</h1>", type = "text/html") => ({ status: 200, type, body: Buffer.from(html), size: html.length, speed: 1e6, delay: 100 });
 export const status = (code) => ({ status: code, type: "text/html", body: Buffer.from("<h1>no</h1>"), size: 11, speed: 1e6, delay: 100 });
 export const silence = { hangs: true };
 export const refused = { refuses: true };
+/** The same answer, after a redirect to `url`. */
+export const leadsTo = (url, answer) => ({ ...answer, url });
+/** What the offscreen document never gets done with: its only thread is busy from then on. */
+export const sticky = { ...video(), sticks: true };
+/** … and what crashes it, together with the worker: they share a process. */
+export const deadly = { ...video(), crashes: true };
 /** Only for requests with a Referer of this site. */
 export const guarded = (site, answer) => (request) => (request.referer?.startsWith(site) ? answer : status(403));
 
 // --- Time -------------------------------------------------------------------------------
 
+const MANY = 6;
+
 class Clock {
   now = Date.UTC(2026, 11, 25, 12);
+  turns = MANY; // see settle()
   #timers = new Map();
   #count = 0;
 
@@ -79,23 +89,26 @@ class Clock {
   }
   async run(ms) {
     const end = this.now + ms;
+    this.turns = MANY;
     for (;;) {
-      await settle();
+      await settle(this.turns);
+      this.turns = 1;
       let next = null;
       for (const [id, timer] of this.#timers) if (timer.at <= end && (!next || timer.at < next[1].at)) next = [id, timer];
       if (!next) break;
       const [id, timer] = next;
       this.now = Math.max(this.now, timer.at);
-      if (timer.every) timer.at += timer.every;
+      if (timer.every) timer.at = Math.max(timer.at, this.now - timer.every) + timer.every; // what was missed is not made up for
       else this.#timers.delete(id);
       timer.fn();
     }
     this.now = end;
   }
 }
-// Everything that can go on without time passing.
-const settle = async () => {
-  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+// Everything that can go on without time passing. One turn of Node's loop does
+// it, except for reading a server's answer; and each turn is slow under node:test.
+const settle = async (turns) => {
+  for (let i = 0; i < turns; i++) await new Promise((r) => setImmediate(r));
 };
 
 // --- Edge ---------------------------------------------------------------------------------
@@ -112,7 +125,8 @@ export class Browser {
   rules = new Map();
   downloads = new Map(); // id -> item with `file` when something is on the disk
   notifications = [];
-  document = null; // the offscreen document: { jobs: Map(key -> { last, blob, timer }) }
+  document = null; // the offscreen document: { jobs: Map(key -> { last, blob, timer }), stuck }
+  documents = 0; // how many there were
   blobs = new Map();
   disk = new Set(); // names of the offscreen document's files
   tabs = new Map(); // documentId -> button
@@ -185,7 +199,16 @@ export class Browser {
       Date: Time,
       AbortController,
       AbortSignal: {
-        any: (signals) => AbortSignal.any(signals),
+        // Node keeps a combined signal with a listener for ever when that listener
+        // holds one of its sources, and with it this whole browser.
+        any(signals) {
+          const controller = new AbortController();
+          for (const signal of signals) {
+            if (signal.aborted) controller.abort(signal.reason);
+            else signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+          }
+          return controller.signal;
+        },
         timeout(ms) {
           const controller = new AbortController();
           clock.set(() => controller.abort(new DOMException("too slow", "TimeoutError")), ms, { owner: life });
@@ -348,6 +371,7 @@ export class Browser {
         createDocument() {
           if (browser.document) throw new Error("Only a single offscreen document may be created.");
           browser.document = { jobs: new Map() };
+          browser.documents++;
         },
         closeDocument: () => browser.closeDocument(),
       }),
@@ -380,7 +404,7 @@ export class Browser {
   // --- Requests ---
 
   // The rules of the extension change what it fetches itself, not chrome.downloads.
-  #ask(address, by) {
+  #ask(address, by, cookies) {
     const url = new URL(address).href;
     const plain = url.replace(/#.*/s, "");
     let referer = null;
@@ -390,13 +414,13 @@ export class Browser {
         const fits = tag ? url.endsWith(tag) : condition.requestDomains?.some((d) => new URL(url).hostname.endsWith(d));
         if (fits) referer = action.requestHeaders.find((h) => h.header === "Referer").value;
       }
-    this.requests.push({ url: plain, referer, by });
+    this.requests.push({ url: plain, referer, by, cookies });
     const answer = this.servers[plain];
     if (!this.online || answer === undefined) return refused;
-    return typeof answer === "function" ? answer({ url: plain, referer, by, times: this.requests.filter((r) => r.url === plain).length }) : answer;
+    return typeof answer === "function" ? answer({ url: plain, referer, by, cookies, times: this.requests.filter((r) => r.url === plain).length }) : answer;
   }
 
-  #fetch(url, { headers = {}, signal } = {}, life) {
+  #fetch(url, { headers = {}, signal, credentials } = {}, life) {
     return new Promise((resolve, reject) => {
       if (!life.alive) return;
       if (String(url) === `chrome-extension://${ID}/dist/build.js`) {
@@ -404,17 +428,20 @@ export class Browser {
         const text = `export const BUILD = "${this.folder}";\n`;
         return void this.clock.set(() => (this.folder ? resolve(new Response(text)) : reject(new TypeError("Failed to fetch"))), 2, { owner: life });
       }
-      const answer = this.#ask(String(url), "look");
+      const answer = this.#ask(String(url), "look", credentials === "include");
       signal?.addEventListener("abort", () => life.alive && reject(signal.reason));
       if (answer.hangs) return;
       this.clock.set(
         () => {
           if (answer.refuses) return reject(new TypeError("Failed to fetch"));
+          this.clock.turns = MANY;
           const { status: code, type, body, size } = answer;
+          const at = answer.url ?? String(url).replace(/#.*/s, "");
+          const reply = (...parts) => resolve(Object.defineProperty(new Response(...parts), "url", { value: at }));
           const [, from, to] = /bytes=(\d+)-(\d+)/.exec(headers.Range ?? "") ?? [];
-          if (code !== 200 || from === undefined || answer.noRanges) return resolve(new Response(body, { status: code, headers: { "content-type": type, "content-length": String(size) } }));
+          if (code !== 200 || from === undefined || answer.noRanges) return reply(body, { status: code, headers: { "content-type": type, "content-length": String(size) } });
           const part = body.subarray(Number(from), Number(to) + 1);
-          resolve(new Response(part, { status: 206, headers: { "content-type": type, "content-range": `bytes ${from}-${Number(from) + part.length - 1}/${size}` } }));
+          reply(part, { status: 206, headers: { "content-type": type, "content-range": `bytes ${from}-${Number(from) + part.length - 1}/${size}` } });
         },
         answer.delay ?? 100,
         { owner: life }
@@ -426,7 +453,7 @@ export class Browser {
 
   #search({ id, url, state }) {
     const items = [...this.downloads.values()].filter((d) => (id === undefined || d.id === id) && (url === undefined || d.url === url) && (state === undefined || d.state === state));
-    return items.reverse().map((d) => ({ id: d.id, url: d.url, state: d.state, error: d.error, paused: d.paused, canResume: d.canResume, bytesReceived: Math.floor(d.bytes), totalBytes: d.total, fileSize: d.total, filename: d.name ? `C:\\Downloads\\${d.name}` : "", danger: d.danger, mime: d.mime, startTime: new Date(d.startedAt).toISOString(), exists: !!d.file, byExtensionId: ID }));
+    return items.reverse().map((d) => ({ id: d.id, url: d.url, finalUrl: d.answer.url ?? d.url, state: d.state, error: d.error, paused: d.paused, canResume: d.canResume, bytesReceived: Math.floor(d.bytes), totalBytes: d.total, fileSize: d.total, filename: d.name ? `C:\\Downloads\\${d.name}` : "", danger: d.danger, mime: d.mime, startTime: new Date(d.startedAt).toISOString(), exists: !!d.file, byExtensionId: ID }));
   }
 
   #download({ url: given, filename }) {
@@ -435,7 +462,7 @@ export class Browser {
       if (filename !== undefined && (INVALID_NAME.test(filename) || !filename || this.refuses?.test(filename))) return reject(new Error("Invalid filename"));
       const blob = this.blobs.get(url);
       if (url.startsWith("blob:") && !blob) return reject(new Error("Invalid URL"));
-      const answer = blob ? { status: 200, type: "video/mp4", size: blob.size, speed: 100_000_000 } : this.#ask(url, "download");
+      const answer = blob ? { status: 200, type: "video/mp4", size: blob.size, speed: 100_000_000 } : this.#ask(url, "download", true);
       if (answer.hangs) return;
       this.clock.set(() => {
         const id = (this.lastId = (this.lastId ?? 0) + 1);
@@ -549,6 +576,7 @@ export class Browser {
   #toOffscreen(m) {
     if (m.target !== "offscreen") return;
     if (!this.document) throw new Error("Could not establish connection. Receiving end does not exist.");
+    if (this.document.stuck) return new Promise(() => {});
     const { jobs } = this.document;
     if (m.type === "jobs") return [...jobs.values()].map((job) => job.last);
     if (m.type === "revoke") {
@@ -576,16 +604,26 @@ export class Browser {
       this.clock.clear(job.timer);
       say({ type: "stream-failed", reason, error: { key: `err-${reason}`, substitutions: [] } });
     };
-    job.finish = (size = 1_000_000, silent = false) => {
+    job.finish = (size = 1_000_000, { silent, lesser } = {}) => {
       this.clock.clear(job.timer);
       job.blob = `blob:chrome-extension://${ID}/${m.key}-${this.blobs.size}`;
       this.blobs.set(job.blob, { size });
-      say({ type: "stream-done", files: [{ url: job.blob, suffix: "", ext: m.ext ?? ".mp4", size }], ...(silent && { silent }) });
+      say({ type: "stream-done", files: [{ url: job.blob, suffix: "", ext: m.ext ?? ".mp4", size }], ...(silent && { silent }), ...(lesser && { lesser }) });
     };
     job.say = say;
-    const answers = (m.candidates ?? [m.url]).map((url) => this.#ask(url + (m.tag ?? ""), "offscreen"));
+    const answers = (m.candidates ?? [m.url]).map((url) => this.#ask(url + (m.tag ?? ""), "offscreen", cookiesFor(url, m.page) === "include"));
     const bad = answers.find((a) => a.hangs || a.refuses || a.status >= 400 || a.type.startsWith("text/"));
     const [answer] = answers;
+    if (answer.sticks)
+      return void (job.timer = this.clock.set(() => {
+        this.document.stuck = true;
+        for (const { timer } of jobs.values()) this.clock.clear(timer);
+      }, 300));
+    if (answer.crashes)
+      return void (job.timer = this.clock.set(() => {
+        this.closeDocument();
+        this.kill();
+      }, 300));
     if (bad) return void (job.timer = this.clock.set(() => job.fail(bad.hangs || bad.refuses ? "network" : bad.status >= 400 ? "refused" : "other"), bad.hangs ? 60_000 : 200));
     if (answer.silent && !m.silent) return void (job.timer = this.clock.set(() => job.fail("silent"), 300));
     if (answer.live) {
@@ -595,7 +633,7 @@ export class Browser {
     let bytes = 0;
     const step = () => {
       bytes += answer.speed / 4;
-      if (!answer.live && bytes >= answer.size) return job.finish(answer.size, answer.silent);
+      if (!answer.live && bytes >= answer.size) return job.finish(answer.size, answer);
       say({ type: "stream-progress", live: job.live, progress: job.live ? 0 : bytes / answer.size, bytes, total: job.live ? null : answer.size, seconds: 1 });
     };
     job.timer = this.clock.set(step, 250, { every: true });

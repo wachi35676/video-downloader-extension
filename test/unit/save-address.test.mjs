@@ -98,6 +98,11 @@ test("sent on to another site, the answer is the one that strangers get", async 
   assert.deepEqual([direct.status, direct.asked], [403, ["omit https://bank.example/private#vdl-1"]]);
 });
 
+test("a job that wants no cookies gets none", async () => {
+  const { asked } = await askFor("https://www.site.example/", "https://www.site.example/1.mp4", {}, { credentials: "omit" });
+  assert.deepEqual(asked, ["omit https://www.site.example/1.mp4#vdl-1"]);
+});
+
 test("one request is enough where a site keeps to itself", async () => {
   const servers = { "https://www.site.example/get/1": "https://media.site.example/1.mp4" };
   const { status, asked } = await askFor("https://www.site.example/", "https://www.site.example/get/1#t=3", servers);

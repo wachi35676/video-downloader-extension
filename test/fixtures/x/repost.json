@@ -1,0 +1,71 @@
+{
+ "data": {
+  "tweet_result_by_rest_id": {
+   "rest_id": "1695424220702888009",
+   "result": {
+    "__isTweetResult": "Tweet",
+    "__typename": "Tweet",
+    "card": {
+     "__typename": "Card"
+    },
+    "core": {
+     "user_results": {
+      "rest_id": "3836008983",
+      "result": {
+       "__typename": "User",
+       "core": {
+        "name": "PlayTheTrumpCard ⚡️ Trump 2028",
+        "screen_name": "PlaysTrumpCard"
+       },
+       "rest_id": "3836008983"
+      }
+     }
+    },
+    "details": {
+     "created_at_ms": 1693055608000,
+     "display_text_range": [
+      0,
+      144
+     ],
+     "full_text": "RT @bennyjohnson: Donald Trump driving through the urban, poor neighborhoods of Atlanta after his arrest &amp; mugshot.\n\nWhat happens next will…"
+    },
+    "legacy": {
+     "retweeted_status_results": {
+      "rest_id": "1695035013702500677",
+      "result": {
+       "__typename": "Tweet",
+       "card": {
+        "__typename": "Card"
+       },
+       "core": {
+        "user_results": {
+         "result": {
+          "__typename": "User",
+          "core": {
+           "name": "Benny Johnson",
+           "screen_name": "bennyjohnson"
+          },
+          "rest_id": "15212187"
+         }
+        }
+       },
+       "details": {
+        "created_at_ms": 1692962814000,
+        "display_text_range": [
+         0,
+         276
+        ],
+        "full_text": "Donald Trump driving through the urban, poor neighborhoods of Atlanta after his arrest &amp; mugshot.\n\nWhat happens next will shock you.\n\nTrump gives people hope.\n\nLibs want this video deleted.\n\nThe media want it censored.\n\nYou know what to do… 👊🏼 🇺🇸\n\n https://t.co/AcEkYykC1s"
+       },
+       "legacy": {},
+       "media_entities2": [],
+       "rest_id": "1695035013702500677"
+      }
+     }
+    },
+    "media_entities2": [],
+    "rest_id": "1695424220702888009"
+   }
+  }
+ }
+}
