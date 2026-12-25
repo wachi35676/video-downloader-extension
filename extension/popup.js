@@ -87,12 +87,11 @@ function readYouTubePlayer() {
   const playing = player?.getVideoData?.();
   // An advert in front is a video of its own.
   const id = player?.classList.contains("ad-showing") ? loaded?.videoId : (playing?.video_id ?? loaded?.videoId);
-  const live = playing?.isLive === true;
   // "1080p60" -> 1080. What the ordinary player shows can be had only in 360p
   // when it is longer than a minute (src/offscreen/youtube.js says why).
-  const isSmallOnly = !live && player?.id === "movie_player" && Number(loaded?.lengthSeconds) > 60;
+  const isSmallOnly = player?.id === "movie_player" && Number(loaded?.lengthSeconds) > 60;
   const levels = (player?.getAvailableQualityData?.() ?? []).map((q) => parseInt(q.qualityLabel, 10)).filter((n) => n > 0 && (n <= 360 || !isSmallOnly));
-  return id ? { id, live, dvr: loaded?.isLiveDvrEnabled === true, levels } : null;
+  return id ? { id, live: playing?.isLive === true, levels } : null;
 }
 // #endif
 
@@ -194,8 +193,9 @@ async function collectEntries() {
     const target = { tabId: tab.id, frameIds: [e.video.frameId] };
     const data = await withTimeout(chrome.scripting.executeScript({ target, world: "MAIN", func: readYouTubePlayer })).then(([r]) => r?.result, () => null);
     const id = data?.id || youtubeVideoId(e.video.frameUrl);
-    if (id) Object.assign(e, { url: `https://www.youtube.com/watch?v=${id}`, live: data?.live, dvr: data?.dvr, levels: levelsOf(data?.levels ?? []) });
-    else e.kind = "missing";
+    if (id) Object.assign(e, { url: `https://www.youtube.com/watch?v=${id}`, levels: levelsOf(data?.levels ?? []) });
+    if (data?.live) e.why = "yt_errLive";
+    if (!id || data?.live) e.kind = "missing";
   }
   // #endif
 
@@ -229,7 +229,7 @@ async function collectEntries() {
   // pre-roll the element reports the ad's duration.
   for (const e of entries) {
     const m = e.manifest;
-    e.duration = m?.live || e.live || e.video?.live ? Infinity : m?.duration || e.duration || e.video?.duration || null;
+    e.duration = m?.live || e.video?.live ? Infinity : m?.duration || e.duration || e.video?.duration || null;
   }
   // A pre-roll plays on top of the main player: a short video covering a much
   // longer one in the same frame. Short clips elsewhere on the page are not ads.
@@ -375,11 +375,6 @@ function renderEntry(entry) {
   const live = entry.duration === Infinity;
   // Live streams: record from now, or from the oldest part the stream still
   // keeps (its DVR window, which may not reach the very start).
-  let rewind = true;
-  // #if youtube
-  // YouTube streams without DVR can't be rewound.
-  rewind = entry.kind !== "youtube" || entry.dvr;
-  // #endif
   const buttons = live
     ? [
         el("button", { textContent: msg("btnRecordNow"), title: msg("btnRecordNowTip") }),
@@ -388,11 +383,14 @@ function renderEntry(entry) {
           textContent: msg("btnRecordRewind"),
           title: msg("btnRecordRewindTip"),
         }),
-      ].slice(0, rewind ? 2 : 1)
+      ]
     : [el("button", { textContent: msg("btnDownload") })];
   const note = el("span", { className: "note" });
   if (entry.kind === "missing") {
     note.textContent = msg(["seenProtected", "seenUnsure", "seenPieces", "seenCamera"].includes(entry.why) ? entry.why : "noteNoStream");
+    // #if youtube
+    if (entry.why === "yt_errLive") note.textContent = msg("yt_errLive");
+    // #endif
   }
   const quality = qualitySelect(entry);
   if (entry.kind === "missing") [...buttons, quality].forEach((b) => (b.disabled = true));

@@ -156,30 +156,6 @@
       }
     }
   },
-  "yt_errLiveTracks": {
-    "message": "The live stream's video/audio wasn't found"
-  },
-  "yt_errLiveSegment": {
-    "message": "Can't get live segment $p1$ (HTTP $p2$)",
-    "description": "$1: segment number, $2: HTTP status",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      },
-      "p2": {
-        "content": "$2"
-      }
-    }
-  },
-  "yt_errLivePosition": {
-    "message": "Can't get the live stream's position (HTTP $p1$)",
-    "description": "$1: HTTP status",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
   "yt_errSize": {
     "message": "Can't get the file size (HTTP $p1$)",
     "description": "$1: HTTP status",
@@ -234,14 +210,14 @@
   "yt_errCountry": {
     "message": "This video isn't available in your country"
   },
+  "yt_errLive": {
+    "message": "YouTube live streams can't be saved"
+  },
   "yt_errNotStarted": {
     "message": "This live stream or premiere hasn't started yet"
   },
   "yt_errNoToken": {
     "message": "YouTube hasn't cleared this video for download yet. Let it play for a few seconds, then try again"
-  },
-  "yt_errNoLiveManifest": {
-    "message": "The live stream has no manifest"
   },
   "tagVideo": {
     "message": "Video",

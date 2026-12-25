@@ -141,28 +141,6 @@
       }
     }
   },
-  "yt_errLiveTracks": {
-    "message": "ライブ配信の映像/音声が見つかりません"
-  },
-  "yt_errLiveSegment": {
-    "message": "ライブ配信のセグメント $p1$ を取得できません (HTTP $p2$)",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      },
-      "p2": {
-        "content": "$2"
-      }
-    }
-  },
-  "yt_errLivePosition": {
-    "message": "ライブ配信の位置を取得できません (HTTP $p1$)",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
   "yt_errSize": {
     "message": "ファイルサイズを取得できません (HTTP $p1$)",
     "placeholders": {
@@ -215,14 +193,14 @@
   "yt_errCountry": {
     "message": "この動画はお住まいの国では視聴できません"
   },
+  "yt_errLive": {
+    "message": "YouTubeのライブ配信は保存できません"
+  },
   "yt_errNotStarted": {
     "message": "このライブ配信またはプレミア公開はまだ始まっていません"
   },
   "yt_errNoToken": {
     "message": "YouTubeの準備がまだできていません。動画を数秒間再生してから、もう一度お試しください"
-  },
-  "yt_errNoLiveManifest": {
-    "message": "ライブ配信のマニフェストがありません"
   },
   "tagVideo": {
     "message": "動画"

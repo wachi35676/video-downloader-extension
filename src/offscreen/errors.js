@@ -43,6 +43,7 @@ const REASONS = {
   yt_errPaid: "refused",
   yt_errCountry: "refused",
   yt_errNotStarted: "notFound",
+  yt_errLive: "notFound",
   yt_errUnplayable: "gone",
   // #endif
 };

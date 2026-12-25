@@ -21,7 +21,7 @@ import { choose } from "./youtube-backup/formats.js";
 import { Pipe, roomIn } from "./youtube-backup/pipe.js";
 import { readRequest } from "./youtube-backup/request.js";
 import { pause, Session, Track, UNTRUSTED } from "./youtube-backup/session.js";
-import { NotThisWay, problemOf } from "./youtube-status.js";
+import { NotThisWay, problemOf, Unplayable } from "./youtube-status.js";
 
 // How long to wait for the player to ask for the video at all (a page that has
 // just been opened looks as if it were paused), and for its real token, which
@@ -90,7 +90,7 @@ export async function downloadBackup(request, { quality = {}, newFile, onProgres
   if (!player) throw new NotThisWay("the page's player doesn't know this video");
   const problem = problemOf(player);
   if (problem) throw problem;
-  if (player.live) throw new NotThisWay("a live stream");
+  if (player.live) throw new Unplayable("yt_errLive");
   if (!isForUs(player)) throw new NotThisWay("longer than a minute, and not a Short");
   const known = asked && readRequest(fromBase64(asked.body));
   if (!known) throw new NotThisWay("the page's player has not asked for this video");

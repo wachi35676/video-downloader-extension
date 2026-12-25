@@ -213,7 +213,7 @@ test("when another way may be tried: only if we can't, and nothing was hinted or
   const cold = { sent: [[0, { real: false }]] };
   assert.equal(await ends({ foreign: 2 }, tabWith("short"), /was not asked for/), true);
   assert.equal(await ends({ foreign: 2, distrusts: true }, tabWith("short"), /was not asked for/), false);
-  assert.equal(await ends({}, tabWith("short", { player: { live: true } }), /live/), true);
+  assert.equal(await ends({}, tabWith("short", { player: { live: true } }), /yt_errLive/), false);
   assert.equal(await ends({}, tabWith("short", { player: { more: false }, sent: [] }), /has not asked/), true);
   assert.equal(await ends({ refuse: 1 }, tabWith("short", cold), /yt_errNoToken/), false);
   assert.equal(await ends({ silentAfter: 0 }, tabWith("short"), /yt_errNotSent/), false);
@@ -267,7 +267,7 @@ test("what the page says about it decides", async () => {
     assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "" }), "yt_errSignIn");
     assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Dieses Video ist privat" }), "yt_errUnplayable"); // and why, in YouTube's words
     assert.equal(await said({ status: "UNPLAYABLE", reason: "Nur in Frankreich" }), "yt_errUnplayable");
-    assert.match(await said({ live: true }), /live/);
+    assert.equal(await said({ live: true }), "yt_errLive");
     assert.equal(server.log.length, 0, "the server is not asked at all");
   });
 });

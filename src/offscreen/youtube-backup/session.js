@@ -294,7 +294,7 @@ export class Session {
         throw new NotThisWay(`the server says ${said.type} (${said.code})`);
       case PART.LIVE:
       case PART.SEEK:
-        throw new NotThisWay("this is a live stream");
+        throw new Unplayable("yt_errLive");
       default:
         note.others.add(type);
     }

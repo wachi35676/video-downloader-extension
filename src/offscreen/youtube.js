@@ -16,8 +16,7 @@
 // The second way is for what we cannot do in the first, never for what YouTube
 // does not give: its "no" is the end of a save.
 //
-// Live streams use such a reply's HLS manifest instead, recorded like any
-// other live HLS stream; recording from the start goes through youtube-live.js.
+// Live streams are not saved: YouTube refuses their parts to such a reply.
 //
 // The page has everything a session needs (visitor id, player version), and
 // its player has the token for this video (extension/youtube-token.js). So the
@@ -40,7 +39,6 @@ import { BotCheck, NotThisWay, problemOf, Unplayable } from "./youtube-status.js
 Platform.shim.eval = (data) => callSandbox("eval", { code: data.output });
 
 const CLIENT = "MWEB";
-const LIVE_CLIENT = "ANDROID";
 const CONNECTIONS = 4;
 // The player shows its real token when it asks for more: after 5 seconds of
 // play, as its first answer holds 20 seconds and it keeps 15 in reserve. Until
@@ -88,7 +86,7 @@ function playerScript(id) {
 
 // The signatures in a reply are made for one version of the player script; the
 // request names it by this number.
-async function askPlayer(id, { page, token, version, client = CLIENT, signal }) {
+async function askPlayer(id, { page, token, version, signal }) {
   const own = page?.client ?? {};
   const yt = await Innertube.create({
     lang: "en", // youtube-status.js reads its reasons
@@ -103,7 +101,7 @@ async function askPlayer(id, { page, token, version, client = CLIENT, signal }) 
   });
   yt.session.player = { signature_timestamp: version ?? (await playerScript(page?.playerId)).signature_timestamp };
   try {
-    return await yt.getBasicInfo(id, { client, po_token: token });
+    return await yt.getBasicInfo(id, { client: CLIENT, po_token: token });
   } catch (e) {
     if (/status code 429/.test(e.message) || /unusual traffic|\/sorry\//i.test(String(e.info))) throw new BotCheck();
     throw e;
@@ -118,11 +116,7 @@ async function askPlayer(id, { page, token, version, client = CLIENT, signal }) 
  */
 const pageOf = ({ tabId, frameId }, id) => Promise.race([askWorker({ type: "youtube-page", tabId, frameId, id }), wait(2000)]).catch(() => null);
 
-/**
- * Looks up a video. For a live stream, `live` has its HLS `manifest`, `dash()`
- * (if the stream has one) for a fresh DASH manifest address, and `dvr`: can it
- * be recorded from its start?
- */
+/** Looks up a video: YouTube's reply about it (`info`), and what download() needs besides. */
 async function open(id, page, { tabId, signal, look }) {
   // The page knows the script's number, so the first save after YouTube changed
   // its player need not wait for the script to be loaded and taken apart.
@@ -134,32 +128,8 @@ async function open(id, page, { tabId, signal, look }) {
   const info = await ask();
   const problem = problemOf(info.playability_status);
   if (problem) throw problem;
-  const live = info.basic_info.is_live ? await openLive(info, ask, known?.token) : null;
-  return { page, look, info, tokenFor, live, version, ask };
-}
-
-async function openLive(info, ask, token) {
-  // The MWEB/WEB live manifests' segments are refused (403) or missing;
-  // ANDROID's are served.
-  const reply = async () => (await ask({ client: LIVE_CLIENT, token: undefined })).streaming_data;
-  const first = await reply();
-  if (!first?.hls_manifest_url) throw new UserError("yt_errNoLiveManifest");
-  let dash = null;
-  if (first.dash_manifest_url) {
-    let next = first.dash_manifest_url;
-    dash = async () => {
-      const url = next ?? (await reply())?.dash_manifest_url;
-      next = null;
-      if (!url) throw new UserError("yt_errNoLiveManifest");
-      return url;
-    };
-  }
-  return {
-    // Like yt-dlp: the PO token goes into the manifest address's path.
-    manifest: token ? `${first.hls_manifest_url.replace(/\/$/, "")}/pot/${token}` : first.hls_manifest_url,
-    dash,
-    dvr: !!info.page[0].video_details?.is_live_dvr_enabled,
-  };
+  if (info.basic_info.is_live) throw new Unplayable("yt_errLive");
+  return { page, look, info, tokenFor, version, ask };
 }
 
 /**
@@ -185,7 +155,7 @@ async function waitForToken({ page, look, tokenFor }, all, parts, signal) {
   }
 }
 
-/** Downloads an open()ed video (not live) for `job` and returns the finished file. */
+/** Downloads an open()ed video for `job` and returns the finished file. */
 async function download(job, video, quality) {
   const { signal } = job.net;
   const script = await playerScript(video.page?.playerId);
@@ -241,17 +211,12 @@ async function byReply(job, { url, tabId, frameId, quality }) {
   const { signal } = job.net;
   const id = new URL(url).searchParams.get("v");
   const look = () => pageOf({ tabId, frameId }, id);
-  const video = await open(id, await look(), { tabId, signal, look });
-  return video.live ? { live: video.live } : await download(job, video, quality);
+  return download(job, await open(id, await look(), { tabId, signal, look }), quality);
 }
 
 // --- Entry point --------------------------------------------------------------------
 
-/**
- * Saves the video of `request` ({ url, tabId, frameId, quality } from the
- * worker). Returns what perform() (jobs.js) wants to hear of a finished file,
- * or { live } for a live stream (see open()).
- */
+/** Saves the video of `request` ({ url, tabId, frameId, quality } from the worker) and returns the finished file, as perform() (jobs.js) wants it. */
 export async function saveYouTube(job, request) {
   if (!new URL(request.url).searchParams.get("v")) throw new UserError("yt_errNoId");
   const { signal } = job.net;
