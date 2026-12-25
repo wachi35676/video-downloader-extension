@@ -144,7 +144,7 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
             return out;
           })
           .catch(() => []);
-        for (const v of found) all.push({ ...v, x: v.x + off.x, y: v.y + off.y, frame });
+        for (const v of found) all.push({ ...v, x: v.x + off.x, y: v.y + off.y, frame, off: { x: off.x, y: off.y } });
       }
       const h = await page.evaluate(() => innerHeight);
       return all.filter((v) => v.width > 80 && v.height > 60 && v.y < h - 40 && v.y + v.height > 40).sort((a, b) => b.width * b.height - a.width * a.height);
