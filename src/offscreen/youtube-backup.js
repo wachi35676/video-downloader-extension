@@ -20,8 +20,8 @@ import { joinTracks } from "./join.js";
 import { choose } from "./youtube-backup/formats.js";
 import { Pipe, roomIn } from "./youtube-backup/pipe.js";
 import { readRequest } from "./youtube-backup/request.js";
-import { pause, Session, Track } from "./youtube-backup/session.js";
-import { problemOf } from "./youtube-status.js";
+import { pause, Session, Track, UNTRUSTED } from "./youtube-backup/session.js";
+import { NotThisWay, problemOf } from "./youtube-status.js";
 
 // How long to wait for the player to ask for the video at all (a page that has
 // just been opened looks as if it were paused), and for its real token, which
@@ -65,6 +65,11 @@ class Page {
 /** What the player's requests for a video can be known by. */
 const namesOf = ({ media, formats }) => ({ playback: URL.parse(media)?.searchParams.get("id"), files: formats.map((f) => fileName(f.itag, f.lastModified)) });
 
+// YouTube gives the Shorts player's videos to a second playback, too. For those
+// of the normal player it soon wants proof that its own player is asking: only
+// what is over by then is for this way, and nobody is asked for the rest.
+const isForUs = ({ short, seconds }) => short || seconds <= UNTRUSTED;
+
 /**
  * Saves the video of `request` ({ url, tabId, frameId }) as one file and
  * returns it as perform() (jobs.js) wants it: { blob, ext, silent }.
@@ -78,15 +83,16 @@ export async function downloadBackup(request, { quality = {}, newFile, onProgres
   if (!page.id) throw new UserError("yt_errNoId");
   await page.look(PATIENCE.request, (player, ms) => {
     if (player?.advert) onProgress(0, null);
-    return page.asked || (player && (player.status !== "OK" || (!player.more && ms > PATIENCE.paused)));
+    return page.asked || (player && (player.status !== "OK" || player.live || !isForUs(player) || (!player.more && ms > PATIENCE.paused)));
   });
   const { player, asked } = page;
-  if (!player) throw new Error("the page's player doesn't know this video");
+  if (!player) throw new NotThisWay("the page's player doesn't know this video");
   const problem = problemOf(player);
   if (problem) throw problem;
-  if (player.live) throw new Error("live streams are not for this way");
+  if (player.live) throw new NotThisWay("a live stream");
+  if (!isForUs(player)) throw new NotThisWay("longer than a minute, and not a Short");
   const known = asked && readRequest(fromBase64(asked.body));
-  if (!known) throw new UserError("yt_errNoToken"); // it has asked for nothing yet: it has to play first
+  if (!known) throw new NotThisWay("the page's player has not asked for this video");
 
   const files = choose(player.formats, quality, player.seconds);
   const total = files.reduce((sum, f) => sum + (f.size || (f.bitrate / 8) * player.seconds), 0);
@@ -120,7 +126,8 @@ export async function downloadBackup(request, { quality = {}, newFile, onProgres
     const [, file] = await Promise.all(work);
     return file;
   } catch (e) {
-    over.abort(e);
+    // After a hint that YouTube will ask for proof, nobody goes on in another way.
+    over.abort(e instanceof NotThisWay && session.hinted ? new Error(e.message) : e);
     for (const pipe of pipes) pipe.close(both.reason);
     await Promise.allSettled(work); // the temporary file is closed then
     console.warn(`YouTube, by the player's requests: ${both.reason}\n${session.story.join("\n")}`);
@@ -136,7 +143,7 @@ export async function downloadBackup(request, { quality = {}, newFile, onProgres
 async function join(pipes, { newFile, ...options }) {
   const inputs = pipes.map((pipe) => new Input({ formats: [MP4, WEBM], source: new ReadableStreamSource(pipe.readable) }));
   try {
-    const tracks = (await Promise.all(inputs.map((input) => input.getTracks()))).flat();
+    const tracks = (await Promise.all(inputs.map((input) => input.getTracks())).catch((e) => Promise.reject(new NotThisWay(`files that can't be read: ${e.message}`)))).flat();
     const picture = tracks.find((track) => track.isVideoTrack());
     const sound = tracks.find((track) => track.isAudioTrack());
     return await writeVideo({ newFile }, options, (writer, hooks) => joinTracks({ picture, sound }, writer, hooks));

@@ -5,26 +5,34 @@
 // Only what may be an accident of the line is tried again. When the server
 // says no, or falls silent about the video, that is the end: nothing here asks
 // once more in some other way, and an Unplayable tells the caller not to do so
-// either.
+// either. A reply that makes no sense to us is a NotThisWay.
 
-import { Unplayable } from "../youtube-status.js";
+import { UserError } from "../errors.js";
+import { HttpError, StalledError } from "../net.js";
+import { NotThisWay, Unplayable } from "../youtube-status.js";
 import { keyOf, PART, say, writeRequest } from "./request.js";
 import { Parts, readNumber } from "./ump.js";
 
-// For a request that breaks off, or meets a fault of the server's; and how long
-// without a byte (ms) until the line is dead. Before anything has come there is
-// only one try, and a short one: another way may still have an answer.
-const TRIES = 3;
-const STALL = { first: 6_000, later: 8_000 };
+const TRIES = 3; // for a request that breaks off, or meets a fault of the server's
+const STALL = 8_000; // ms without a byte: the line is dead
 const FRUITLESS = 3; // replies in a row without anything new: no more will come
 const REDIRECTS = 3;
 const LONGEST_WAIT = 90_000; // ms in all that an advert may keep us waiting
-// Until its real token is ready, some five seconds into the video, the player
-// uses a stand-in, which the server takes for about a minute of video.
-const STAND_IN = 55_000;
+/**
+ * Without a token that it trusts the server sends about this many seconds of a
+ * video (it did at 59, and no more at 62). Most Shorts are over by then. The
+ * player has its real token some five seconds into the video; before that it
+ * uses a stand-in.
+ */
+export const UNTRUSTED = 60;
 
-/** The line broke, or the server had a fault: worth another try. */
-class Broken extends Error {}
+/** The line broke, or the server had a fault: worth another try. `why` is for the person, if that doesn't help. */
+class Broken extends Error {
+  constructor(why, detail = why.message) {
+    super(detail);
+    this.why = why;
+  }
+}
 
 export function pause(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -66,10 +74,12 @@ export class Track {
 export class Session {
   /** What was asked and what came, a line per request, for whoever looks for a fault. */
   story = [];
+  /** Has the server hinted that it will ask for proof? */
+  hinted = false;
   #cookie = null;
   #contexts = new Map(); // of adverts, to be sent back: type -> bytes
   #sending = new Set(); // the types that the server wants to have back
-  #status = null; // 1: fine; 2: the token is not good enough, but go on for now; 3: no
+  #status = null; // 1: fine; 2: fine for now, but proof will be asked for; 3: no
   #waitMs = 0;
   #redirected = false;
   #arrived = 0; // segments
@@ -81,8 +91,8 @@ export class Session {
    * `renew(patient)` resolves to the player's newest token, { token, real };
    * when `patient`, it waits for the real one as long as that may come.
    * `room()` resolves when there is room for more. `onBytes(n)` hears what
-   * arrives; negative if it was for nothing, and 0 once a second while the
-   * server has us wait: that is no stall.
+   * arrives; negative if it was for nothing, and 0 while there is a reason to
+   * wait.
    * `stall` and `retryAfter` (ms) are shorter in tests.
    */
   constructor({ url, page, real, videoId, seconds, tracks, signal, renew = async () => null, room = async () => {}, onBytes = () => {}, stall = STALL, retryAfter = 1000 }) {
@@ -95,6 +105,10 @@ export class Session {
     return Math.min(...this.tracks.filter((t) => !t.whole).map((t) => t.haveMs));
   }
 
+  get #isLong() {
+    return this.seconds > UNTRUSTED;
+  }
+
   /** Resolves when all files are whole. */
   async run() {
     const { signal } = this;
@@ -104,7 +118,7 @@ export class Session {
     let redirects = 0;
     let waited = 0;
     for (let n = 1; !this.tracks.every((t) => t.whole); n++) {
-      if (n > most) throw new Error(`not done after ${n - 1} requests`);
+      if (n > most) throw new NotThisWay(`not done after ${n - 1} requests`);
       for (let left = this.#waitMs; left > 0; left -= 1000) {
         this.onBytes(0);
         await pause(Math.min(left, 1000), signal);
@@ -118,14 +132,18 @@ export class Session {
         signal.throwIfAborted();
         if (!(e instanceof Broken)) throw e;
         broken = this.#arrived > before ? 1 : broken + 1;
-        if (broken === TRIES || !this.#arrived) throw e;
+        if (broken === TRIES) throw e.why;
+        this.onBytes(0);
         await pause(this.retryAfter * 3 ** (broken - 1), signal);
         continue;
       }
       broken = 0;
+      // YouTube is about to ask for proof that its own player is asking. What
+      // is over within a minute comes all the same; more is not for us to have.
+      if (this.hinted && this.#isLong) throw this.#no("yt_errCheck");
       if (this.#arrived > before) fruitless = redirects = waited = 0;
       else if (this.#redirected) {
-        if (++redirects > REDIRECTS) throw new Error("sent from one address to the next");
+        if (++redirects > REDIRECTS) throw new NotThisWay("sent from one address to the next");
       } else if (this.#waitMs && this.#sending.size) {
         // An advert: the video comes when that would be over.
         waited += this.#waitMs;
@@ -142,7 +160,7 @@ export class Session {
   // the server sends no more of.
   async #freshToken(stuck) {
     if (this.real) return;
-    const needed = stuck || (this.seconds * 1000 > STAND_IN && this.#playerMs > STAND_IN / 2);
+    const needed = stuck || (this.#isLong && this.#playerMs > UNTRUSTED * 500);
     const newest = await this.renew(needed && this.#patient);
     if (needed) this.#patient = false;
     if (!newest?.token) return;
@@ -178,11 +196,11 @@ export class Session {
     let timer;
     const overLine = async (promise) => {
       clearTimeout(timer);
-      timer = setTimeout(() => line.abort(), this.#arrived ? this.stall.later : this.stall.first);
+      timer = setTimeout(() => line.abort(), this.stall);
       try {
         return await promise;
       } catch (e) {
-        throw new Broken(line.signal.aborted ? "nothing arrives any more" : (e?.message ?? String(e)));
+        throw line.signal.aborted ? new Broken(new StalledError()) : new Broken(new UserError("errNetwork"), e?.message);
       }
     };
     const open = new Map(); // header number -> the segment that is arriving
@@ -192,12 +210,12 @@ export class Session {
       const res = await overLine(fetch(url.href, { method: "POST", body, credentials: "omit", cache: "no-store", redirect: "manual", signal: AbortSignal.any([this.signal, line.signal]) }));
       reader = res.body?.getReader();
       // Another server is named in the reply itself (part 43). HTTP's way would ask there without the body.
-      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) throw new Error("sent on by HTTP");
-      if (res.status >= 500) throw new Broken(`HTTP ${res.status}`);
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) throw new NotThisWay("sent on by HTTP");
+      if (res.status >= 500) throw new Broken(new HttpError(res.status));
       if ([401, 403, 429].includes(res.status)) throw Object.assign(this.#no("yt_errRefused"), { cause: `HTTP ${res.status}` });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new NotThisWay(`HTTP ${res.status}`);
       const type = res.headers.get("content-type") ?? "nothing";
-      if (!type.startsWith("application/vnd.yt-ump")) throw new Error(`${type} came instead of video`);
+      if (!type.startsWith("application/vnd.yt-ump")) throw new NotThisWay(`${type} came instead of video`);
       const parts = new Parts();
       for (;;) {
         const { done, value } = await overLine(reader.read());
@@ -205,7 +223,7 @@ export class Session {
         note.bytes += value.length;
         for (const part of parts.add(value)) this.#take(part, open, note);
       }
-      if (parts.rest) throw new Broken("the reply broke off");
+      if (parts.rest) throw new Broken(new UserError("errNetwork"), "the reply broke off");
     } catch (e) {
       note.end = e.cause ?? e.message;
       throw e;
@@ -231,7 +249,7 @@ export class Session {
     switch (type) {
       case PART.HEADER: {
         const track = this.#trackOf(said);
-        if (said.compression) throw new Error(`the media is compressed (${said.compression})`);
+        if (said.compression) throw new NotThisWay(`the media is compressed (${said.compression})`);
         // Only what comes next. All else is there already, or lies behind a
         // gap: the next request says what is missing.
         const wanted = said.init ? !track.started : track.started && said.number === track.next;
@@ -250,11 +268,12 @@ export class Session {
         break;
       case PART.PROTECTION:
         this.#status = said.status;
+        this.hinted ||= said.status === 2;
         if (said.status === 3) throw this.#no("yt_errRefused");
         break;
       case PART.REDIRECT: {
         const to = URL.parse(said.url);
-        if (!to || !isMediaServer(to)) throw new Error("sent to an address that is no media server");
+        if (!to || !isMediaServer(to)) throw new NotThisWay("sent to an address that is no media server");
         this.url = to.href;
         this.#redirected = true;
         break;
@@ -272,10 +291,10 @@ export class Session {
       case PART.RELOAD: // this address is used up
         throw new Unplayable("yt_errReload");
       case PART.ERROR:
-        throw new Error(`the server says ${said.type} (${said.code})`);
+        throw new NotThisWay(`the server says ${said.type} (${said.code})`);
       case PART.LIVE:
       case PART.SEEK:
-        throw new Error("this is a live stream");
+        throw new NotThisWay("this is a live stream");
       default:
         note.others.add(type);
     }
@@ -284,9 +303,9 @@ export class Session {
   // Never another video's bytes, and nothing we did not ask for: that would
   // mean waiting for files that never come.
   #trackOf({ videoId, id }) {
-    if (videoId && videoId !== this.videoId) throw new Error(`video ${videoId} came instead of ${this.videoId}`);
+    if (videoId && videoId !== this.videoId) throw new NotThisWay(`video ${videoId} came instead of ${this.videoId}`);
     const track = this.tracks.find((t) => t.key === keyOf(id));
-    if (!track) throw new Error(`file ${keyOf(id)} came, which was not asked for`);
+    if (!track) throw new NotThisWay(`file ${keyOf(id)} came, which was not asked for`);
     return track;
   }
 
@@ -301,7 +320,7 @@ export class Session {
     if (!wanted) return;
     // Not all of it: it will be asked for again.
     if (size !== undefined && counted !== size) return this.onBytes(-counted);
-    if (start !== undefined && start !== track.got) throw new Error(`segment ${number} of ${track.key} belongs at ${start}, not at ${track.got}`);
+    if (start !== undefined && start !== track.got) throw new NotThisWay(`segment ${number} of ${track.key} belongs at ${start}, not at ${track.got}`);
     if (init) track.started = true;
     else {
       track.next = number + 1;
