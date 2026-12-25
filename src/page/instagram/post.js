@@ -51,13 +51,14 @@ export function readPost(media, around) {
   };
 }
 
-// The browser refuses a file name with any invisible character in it, even the
-// joiner inside 🤷‍♀️. Letters from the mathematical alphabets, popular for
-// "bold" captions, become ordinary ones, so the file can be searched for.
+// Letters from the mathematical alphabets, popular for "bold" captions, become
+// ordinary ones, so that the file can be searched for. The browser refuses a
+// file name with an invisible character in it, even the joiner inside 🤷‍♀️; the
+// one that keeps two Urdu or Persian letters apart (U+200C) becomes a space.
 const tidy = (text) =>
   (text ?? "")
     .replace(/[\u{1D400}-\u{1D7FF}]/gu, (letter) => letter.normalize("NFKC"))
-    .replace(/[\s\p{Cc}]+/gu, " ")
+    .replace(/[\s\p{Cc}\u200C]+/gu, " ")
     .replace(/\u200D[♀♂]\uFE0F?|[\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}]/gu, "")
     .trim();
 

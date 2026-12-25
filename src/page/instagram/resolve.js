@@ -66,24 +66,25 @@ function idFromFile(video, near) {
   return hit ? idOf(hit.media) : null;
 }
 
-const codeIn = (href) => new URL(href, location.href).pathname.match(/\/(?:p|reel|reels|tv|post)\/([\w-]{5,})/)?.[1] ?? null;
+/** What an address calls its post: by its code, or a story's item by its number. */
+const postIn = (href) => new URL(href, location.href).pathname.match(/\/(?:p|reel|reels|tv|post|stories\/(?!highlights\/)[^/]+)\/([\w-]{5,})/)?.[1] ?? null;
 
 /** The post that the page itself ties to this element: a link around it, the only post its article links to, or the address. */
-function codeAround(video) {
+function postAround(video) {
   const link = video.closest("a[href]");
   const around = video.closest("article")?.querySelectorAll("a[href]") ?? [];
-  const codes = new Set([...around].map((a) => codeIn(a.href)).filter(Boolean));
-  if (link && codeIn(link.href)) return codeIn(link.href);
-  if (codes.size) return codes.size === 1 ? [...codes][0] : null;
+  const linked = new Set([...around].map((a) => postIn(a.href)).filter(Boolean));
+  if (link && postIn(link.href)) return postIn(link.href);
+  if (linked.size) return linked.size === 1 ? [...linked][0] : null;
   const { top, bottom } = video.getBoundingClientRect();
-  return top < innerHeight / 2 && bottom > innerHeight / 2 ? codeIn(location.href) : null; // the address goes with the one in the middle
+  return top < innerHeight / 2 && bottom > innerHeight / 2 ? postIn(location.href) : null; // the address goes with the one in the middle
 }
 
 function idFromLink(video, near) {
-  const code = codeAround(video);
-  if (!code) return null;
+  const name = postAround(video);
+  if (!name) return null;
   const ids = new Set();
-  for (const { media, around } of posts(near, code, (m) => codeOf(m) === code)) {
+  for (const { media, around } of posts(near, name, (m) => codeOf(m) === name || idOf(m) === name)) {
     for (const part of partsOf(media) ?? [media]) {
       const { id, duration } = readPost(part, around);
       if (duration !== null && agrees(duration, video)) ids.add(id);

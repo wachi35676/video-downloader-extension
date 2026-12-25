@@ -110,6 +110,7 @@ test("titles: only what a file name can hold", () => {
   // The browser refuses names with invisible characters, the joiner in these emoji among them.
   assert.equal(title("no idea 🤷‍♀️ sorry"), "someone - no idea 🤷 sorry");
   assert.equal(title("on fire ❤️‍🔥"), "someone - on fire ❤️🔥");
+  assert.equal(title("می\u200Cخواهم"), "someone - می خواهم");
   assert.equal(title("left\u200Eright\u2060 \u2066x\u2069 \u00ADy"), "someone - leftright x y");
   assert.equal(title("one\n.\n.\ntwo\u2028three\u0085four"), "someone - one . . two three four");
   assert.equal(title("the end...~ "), "someone - the end");

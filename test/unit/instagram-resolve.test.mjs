@@ -154,6 +154,18 @@ test("signed in, a story: the reel around it has the name", async () => {
   assert.equal((await resolve(page({ address: "https://www.instagram.com/stories/433/1/", duration: lengthOf(reel), above: player(reel), scripts: [reply] }))).title, "433 - DhTZOV0RKxB");
 });
 
+test("signed in, a story without the player's data: its number is in the address", async () => {
+  const items = dig(fixture("highlight-page"), "items").filter((item) => item.video_versions);
+  assert.ok(items.length > 1);
+  for (const item of items) {
+    const story = { address: `https://www.instagram.com/stories/natgeo/${item.pk}/`, duration: lengthOf(item), scripts: [fixture("highlight-page")] };
+    assert.equal((await resolve(page(story))).id, `instagram:${item.pk}`);
+    assert.equal(await resolve(page({ ...story, duration: 7 })), null);
+    // A highlight's address has the number of the highlight, not of the item.
+    assert.equal(await resolve(page({ ...story, address: `https://www.instagram.com/stories/highlights/${item.pk}/` })), null);
+  }
+});
+
 test("signed in, the older Redux store", async () => {
   const state = { posts: { byId: new Map([[reel.pk, { id: reel.pk, code: reel.code, ownerId: "253625977", caption: "From the store" }]]) }, users: { users: new Map([["253625977", { username: "433" }]]) } };
   assert.equal((await resolve(page({ duration: lengthOf(reel), above: [...player(reel), { store: redux(state) }] }))).title, "433 - From the store");
