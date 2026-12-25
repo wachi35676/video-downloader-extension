@@ -95,6 +95,14 @@ export async function keepJobs(keys) {
   for (const key of (await ask())?.keys() ?? []) if (!keys.includes(key)) await revokeJob(key);
 }
 
+/** Files of a document that was closed together with the browser. (A new document clears them away as well.) */
+export const sweep = () =>
+  inTurn(async () => {
+    if (await exists()) return;
+    const folder = await navigator.storage.getDirectory();
+    for await (const name of folder.keys()) await folder.removeEntry(name).catch(() => {});
+  });
+
 /** The document takes tens of MB. */
 export const close = () =>
   inTurn(async () => {

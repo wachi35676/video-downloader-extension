@@ -26,27 +26,37 @@ const TEXTS = {
 const TELLING = ["offline", "diskFull", "disk", "blocked", "protected", "refused", "gone", "notVideo", "network", "other", "wrong", "silent", "lost"];
 
 /**
- * Why none of the options gave the video: { reason, text }. `text` only when
- * it says more than the reason does: "This video is private".
+ * Why none of the options gave the video: { reason, text, record }. `text` only
+ * when it says more than the reason does: "This video is private". `record`:
+ * the button may offer to record it.
  */
-export function verdict({ failures, why }) {
+export function verdict(save) {
+  const why = reasonOf(save);
+  return { ...why, ...(save.canRecord && RECORDABLE.includes(why.reason) && { record: true }) };
+}
+
+// With these, playing the video through can still work.
+const RECORDABLE = ["network", "refused", "gone", "notVideo", "notFound", "other"];
+
+function reasonOf({ failures, why }) {
   const [worst] = failures.toSorted((a, b) => TELLING.indexOf(a.reason) - TELLING.indexOf(b.reason));
   if (!worst) return why === "seenProtected" ? { reason: "protected" } : { reason: "notFound", text: why && why !== "seenNothing" ? chrome.i18n.getMessage(why) : null };
-  const special = failures.find(({ text }) => text?.key?.startsWith("yt_"));
+  const special = failures.find(({ text }) => /^(yt|rec)_/.test(text?.key));
   if (special) return { reason: special.reason, text: t(special.text) };
   return { reason: { wrong: "notFound", silent: "notFound", lost: "other" }[worst.reason] ?? (worst.reason in TEXTS ? worst.reason : "other") };
 }
 
-/** What a button may know of a save. */
-export const view = ({ show: { state, progress = null, paused = false, live = false, silent = false, reason = null, text = null } }) => ({ state, progress, paused, live, silent, reason, text });
+/** What a button may know of a save. `path` and `waiting` are of a recording: which player, and that the person has to start it. */
+export const view = ({ show: { state, progress = null, paused = false, live = false, silent = false, reason = null, text = null, record, path, waiting } }) => ({ state, progress, paused, live, silent, reason, text, record, path, waiting });
 
 /** To every button that waits for this save: "shown", "hidden" or "gone" for each. */
 export function tell(save) {
   const message = { type: "save-state", ...view(save) };
   return Promise.all(
     save.asked.map(({ id, tabId, documentId }) =>
-      // The button answers false when the person cannot see it now.
-      chrome.tabs.sendMessage(tabId, { ...message, id }, { documentId }).then((shown) => (shown === false ? "hidden" : "shown"), () => "gone")
+      // The button answers false when the person cannot see it now. For a
+      // recording the page is loaded again: its frame is another document then.
+      chrome.tabs.sendMessage(tabId, { ...message, id }, save.record ? { frameId: save.frameId } : { documentId }).then((shown) => (shown === false ? "hidden" : "shown"), () => "gone")
     )
   );
 }

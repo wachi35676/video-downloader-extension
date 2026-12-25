@@ -141,6 +141,9 @@
     "message": "The browser asks if you want to keep it",
     "description": "On-video button, while the browser asks about a file it finds unsafe. At most 40 characters"
   },
+  "noteWhere": {
+    "message": "The browser asks where to save it"
+  },
   "errMpdNoTracks": {
     "message": "The MPD has no playable tracks"
   },

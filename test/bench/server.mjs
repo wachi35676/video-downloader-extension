@@ -10,13 +10,16 @@
 //   /npm/<path>             files from node_modules (hls.js, dashjs)
 //   /delay/<ms>/<file> …    more servers that behave badly, and streams of every
 //                           kind in /media/streams: see streams.mjs
+//   /cookie/<file> …        servers of plain files that make trouble: see files.mjs
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { areas, makeStreams } from "./streams.mjs";
+import { fileAreas } from "./files.mjs";
+import { areas as streamAreas, makeStreams } from "./streams.mjs";
 
+const areas = { ...streamAreas, ...fileAreas };
 const here = import.meta.dirname;
 const root = path.resolve(here, "../..");
 export const MEDIA = path.join(root, ".test", "media");

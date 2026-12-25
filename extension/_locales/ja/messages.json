@@ -127,6 +127,9 @@
   "noteAsking": {
     "message": "ファイルを残すかブラウザが確認しています"
   },
+  "noteWhere": {
+    "message": "保存する場所をブラウザーが確認しています"
+  },
   "errMpdNoTracks": {
     "message": "MPDに再生可能なトラックがありません"
   },

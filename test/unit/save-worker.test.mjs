@@ -205,7 +205,7 @@ test("the site's options failed: never what else the tab has loaded", async () =
   };
   const result = await click({ source: { ...source(file(A)), duration: 13.37 }, video: clip });
   failed(result, "refused");
-  assert.ok(!result.edge.requests.some((r) => r.url === B || r.by !== "look"), JSON.stringify(result.edge.requests));
+  assert.deepEqual([...new Set(result.edge.requests.map((r) => r.url))], [A], "nothing else is even asked for");
 });
 
 test("the page itself knows more: its title, and why there is nothing", async () => {
@@ -386,6 +386,54 @@ test("a player that goes on to the next video under the same blob: address", asy
   assert.deepEqual(edge.files.toSorted(), ["First.mp4", "Second.mp4"]);
 });
 
+// --- Recording, the last resort -------------------------------------------------------------------------
+
+test("a failure offers to record only when that can help, and the button could", async () => {
+  const cases = [
+    [{ [A]: status(403) }, true, true],
+    [{ [A]: status(403) }, false, undefined],
+    [{ [A]: video(1e6, { encrypted: true }) }, true, undefined], // protected: nothing to be done
+  ];
+  for (const [servers, canRecord, offered] of cases) assert.equal((await save(servers, { source: source(file(A)), canRecord })).button.last.record, offered);
+  const edge = new Browser({ [A]: video() });
+  edge.diskFull = true;
+  const button = edge.button();
+  button.click({ source: source(file(A)), canRecord: true });
+  await edge.run(20_000);
+  assert.deepEqual([button.last.reason, button.last.record], ["diskFull", undefined]);
+});
+
+test("recording goes on in the page that was loaded again", async () => {
+  const edge = new Browser({ [SITE + "post/1"]: video(20e6, { speed: 1e6 }) });
+  const button = edge.button();
+  const id = button.click({ record: true, quick: true, look: { path: [0, "video"] }, source: null });
+  await edge.run(3_000);
+  const [job] = edge.document.jobs.values();
+  assert.equal(job.last.type, "stream-progress");
+  button.close();
+  const reloaded = edge.button({ documentId: "doc-7-again" });
+  await edge.run(60_000);
+  assert.deepEqual([reloaded.state, reloaded.last.id], ["done", id]);
+  assert.equal(edge.files.length, 1);
+  assert.deepEqual(edge.notifications, []);
+});
+
+test("a recording that cannot be made is not offered again, and says why", async () => {
+  failed(await save({}, { record: true, look: null, canRecord: true }), "notFound");
+  const { edge, button } = await save({ [SITE + "post/1"]: status(500) }, { record: true, look: {}, canRecord: true });
+  assert.deepEqual([button.state, button.last.record, edge.remains], ["failed", undefined, []]);
+});
+
+test("recordings take no place from other saves", async () => {
+  const pages = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`${SITE}r/${i}`, video(90e6, { speed: 1e6 })]));
+  const edge = new Browser({ ...pages, [M3U8]: video() });
+  for (let i = 0; i < 6; i++) edge.button({ tabId: 20 + i, url: `${SITE}r/${i}` }).click({ record: true, look: {} });
+  const button = edge.button();
+  button.click({ source: source({ kind: "stream", url: M3U8 }) });
+  await edge.run(10_000);
+  assert.equal(button.state, "done");
+});
+
 // --- The person ---------------------------------------------------------------------------------------
 
 test("cancelled in Edge's own list: no error, no other option", async () => {
@@ -397,6 +445,7 @@ test("cancelled in Edge's own list: no error, no other option", async () => {
     edge[act]();
     await edge.run(30_000);
     assert.equal(button.state, "cancelled", act);
+    assert.deepEqual(edge.list, act === "cancel" ? ["A clip.mp4 interrupted USER_CANCELED"] : [], "Edge's own entry stays, with its way to try again");
     assert.deepEqual(edge.files, []);
     assert.ok(!edge.requests.some((r) => r.url === B));
     assert.deepEqual(edge.notifications, []);
@@ -427,6 +476,42 @@ test("Edge asks whether to keep the file: it waits as long as the person does", 
   edge.current.danger = "accepted";
   await edge.run(5_000);
   saved({ edge, button });
+});
+
+test("cancelled while the finished file is copied from the offscreen document: no dead entry stays", async () => {
+  const edge = new Browser({ [A]: guarded(SITE, video(400e6, { speed: 400e6 })) });
+  const button = edge.button();
+  button.click({ source: source(file(A)) });
+  await edge.run(2_500);
+  edge.cancel();
+  await edge.run(5_000);
+  assert.deepEqual([button.state, edge.list, edge.remains], ["cancelled", [], []]);
+});
+
+test("Edge asks where to save each file: it waits, also over a stop of the worker", async () => {
+  const edge = new Browser({ [A]: video(3e6), [B]: video() });
+  const button = edge.button();
+  edge.nextItem = { asks: true };
+  button.click({ source: source(file(A), file(B)) });
+  await edge.run(300_000);
+  assert.deepEqual([button.states.at(-1), button.last.text], ["paused", "noteWhere"]);
+  edge.kill();
+  await edge.run(300_000);
+  assert.deepEqual([button.states.at(-1), button.last.text, edge.downloads.size], ["paused", "noteWhere", 1]);
+  edge.choose();
+  await edge.run(5_000);
+  saved({ edge, button });
+});
+
+test("… and gives up when the person does not want it", async () => {
+  const edge = new Browser({ [A]: video(3e6), [B]: video() });
+  const button = edge.button();
+  edge.nextItem = { asks: true };
+  button.click({ source: source(file(A), file(B)) });
+  await edge.run(10_000);
+  edge.cancel();
+  await edge.run(5_000);
+  assert.deepEqual([button.state, edge.list], ["cancelled", ["? interrupted USER_CANCELED"]]);
 });
 
 test("save-stop gives up a save that is running", async () => {
@@ -715,6 +800,21 @@ test("stopped over and over, every two seconds", async () => {
   }
 });
 
+test("stopped while Edge waits for the file's name: asked for again, with its name", async () => {
+  for (const ms of [120, 250, 600, 1_500]) {
+    const edge = new Browser({ [A]: video(3e6, { speed: 1e6 }) });
+    const button = edge.button();
+    edge.answersLate = 1_800;
+    button.click({ source: source(file(A)) });
+    await edge.run(ms);
+    edge.answersLate = 0;
+    edge.kill();
+    await edge.run(60_000);
+    saved({ edge, button });
+    assert.deepEqual(edge.problems, []);
+  }
+});
+
 test("the first answer is lost and the click is sent again: one file", async () => {
   const edge = new Browser({ [A]: video(3e6, { speed: 1e6 }) });
   const button = edge.button();
@@ -726,6 +826,21 @@ test("the first answer is lost and the click is sent again: one file", async () 
   button.click({ id, source: source(file(A)) }); // also when it has long ended
   await edge.run(20_000);
   assert.deepEqual(edge.files, ["A clip.mp4"]);
+});
+
+test("the browser was closed in the middle of a save, and opened again", async () => {
+  const edge = new Browser({ [A]: video(50e6, { speed: 1e6 }), [B]: guarded(SITE, video(400e6, { speed: 400e6 })) });
+  const button = edge.button();
+  button.click({ source: { ...source(file(A)), id: "site:1" } });
+  button.click({ source: { ...source(file(B)), id: "site:2", title: "Two" } });
+  await edge.run(2_500);
+  edge.disk.add("half.part");
+  // The first is being downloaded, the second is being copied from the offscreen document.
+  assert.deepEqual([...edge.downloads.values()].map((d) => [d.state, d.url.slice(0, 5)]), [["in_progress", "https"], ["in_progress", "blob:"]]);
+  edge.restart();
+  await edge.run(5_000);
+  assert.deepEqual(edge.list, ["A clip.mp4 interrupted USER_SHUTDOWN"], "the person can resume the first one in the list");
+  assert.deepEqual([[...edge.disk], edge.problems], [[], []]);
 });
 
 test("the browser was restarted: the button hears that nothing is running", async () => {
