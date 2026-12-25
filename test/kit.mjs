@@ -25,6 +25,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Whoever uses this PC comes first: the browsers and ffmpeg inherit this.
 os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
 
+// Edge signs a new profile in with the Windows account by itself
+// (msImplicitSignin). Tests must not carry anyone's account. A second
+// --disable-features replaces the first, so this repeats Playwright's own list.
+const OFF =
+  "AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding," +
+  "SuppressFullscreenFromUnfocusedView,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints," +
+  "NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion,msImplicitSignin";
+
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -78,7 +86,12 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
   const shots = path.join(home, "shots");
   for (const d of [downloads, shots]) fs.mkdirSync(d, { recursive: true });
   const prefsFile = path.join(home, "profile", "Default", "Preferences");
-  const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
+  let prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
+  if (prefs.account_info?.length) {
+    // From before msImplicitSignin was off: start over without the account.
+    fs.rmSync(path.join(home, "profile"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    prefs = {};
+  }
   prefs.download = { ...prefs.download, default_directory: downloads, prompt_for_download: false, directory_upgrade: true };
   fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
   fs.writeFileSync(prefsFile, JSON.stringify(prefs));
@@ -94,6 +107,7 @@ export async function start(profile = "default", { extension = path.join(ROOT, "
         `--window-position=${visible ? "80,40" : "-3000,20"}`,
         "--autoplay-policy=no-user-gesture-required",
         "--mute-audio",
+        `--disable-features=${OFF}`,
         ...args,
       ],
     })
