@@ -69,8 +69,9 @@ const css = (direction) => `
 @keyframes turn { to { transform: rotate(1turn); } }
 
 .text { display: grid; }
-.action { color: oklch(0.81 0.105 248); font-size: 12px; line-height: 16px; }
-.action:empty { display: none; }
+.action, .note { color: oklch(0.81 0.105 248); font-size: 12px; line-height: 16px; }
+.note { color: oklch(0.84 0.13 75); margin-top: 2px; }
+.action:empty, .note:empty { display: none; }
 .two .pill { align-items: flex-start; max-width: 270px; padding: 7px 13px 8px 9px; white-space: normal; text-wrap: balance; }
 
 .small .pill { min-height: 32px; width: 32px; padding: 0; justify-content: center; border-radius: 10px; }
@@ -94,7 +95,7 @@ const css = (direction) => `
 @media (forced-colors: active) {
   .pill, .hover .pill { background: Canvas; color: CanvasText; border-color: CanvasText; }
   .hover .pill { border-color: Highlight; }
-  .icon, .icon *, .action { color: CanvasText; }
+  .icon, .icon *, .action, .note { color: CanvasText; }
   .pill:focus-visible { outline-color: Highlight; }
 }
 `;
@@ -114,11 +115,12 @@ const line = (d, attributes) => make("path", { d, ...attributes });
 const circle = (r, attributes) => make("circle", { cx: 9, cy: 9, r, ...attributes });
 
 let host = null;
-let stage, pill, label, action, arc, quiet;
+let stage, pill, label, action, note, arc, quiet;
 let place; // the style of the `:host` rule: out of the page's reach, unlike the element's own
 let source = null; // what the button is tied to; null while it is not up
 let tied = false; // whether the browser can do that
-let stuck = {}; // see put()
+let tie = null; // how it was put the last time, see put()
+let seenAt = null; // … and where it was then
 let visible = false;
 let closing = 0; // the timer of a fade-out
 let drawn = "";
@@ -148,7 +150,8 @@ function build() {
   );
   label = make("span", { class: "label" });
   action = make("span", { class: "action" });
-  pill = make("button", { class: "pill", type: "button" }, icons, make("span", { class: "text" }, label, action));
+  note = make("span", { class: "note" });
+  pill = make("button", { class: "pill", type: "button" }, icons, make("span", { class: "text" }, label, action, note));
   quiet = make("div", { class: "quiet", role: "status" });
   stage = make("div", { class: "stage" }, pill, quiet);
   shadow.append(stage);
@@ -168,8 +171,11 @@ export function isOurs(target) {
 }
 export const boxNow = () => host.getBoundingClientRect();
 
+/** Where the person sees it. When its video is taken out of the page it is gone in the same moment; then: where it was. */
+export const boxSeen = () => (source?.isConnected ? (seenAt = boxNow()) : (seenAt ?? boxNow()));
+
 /** Is this point on the button, or so close that it was meant? */
-export const hit = (x, y) => visible && holds(boxNow(), x, y, 3);
+export const hit = (x, y) => visible && holds(boxSeen(), x, y, 3);
 
 function fade(to) {
   visible = to > 0;
@@ -190,6 +196,7 @@ export function draw(face, small, aloud) {
   host.dataset.state = face.state;
   label.textContent = face.label;
   action.textContent = face.action ?? "";
+  note.textContent = face.note ?? "";
   pill.setAttribute("aria-label", face.name);
   stage.classList.toggle("two", !!face.action);
   stage.classList.toggle("small", small && !face.full);
@@ -210,7 +217,7 @@ export function open(to, home = document.documentElement) {
   quiet.textContent = "";
   source = to;
   tied = false;
-  stuck = {};
+  tie = null;
   host.showPopover({
     get source() {
       tied = CSS.supports("top", "anchor(top)"); // this browser asks: it knows the option
@@ -229,27 +236,39 @@ export function raise() {
 /**
  * Puts the top right corner at a point of the window.
  * @param along { x, y }: does it move with what it is tied to, or stay where it is in the window?
+ * @param still nothing is being scrolled
  */
-export function put(right, top, along) {
+export function put(right, top, along, still) {
   const x = tied && along.x;
   const y = tied && along.y;
-  const isThere = (box) => Math.abs(box.right - right) < 0.75 && Math.abs(box.top - top) < 0.75;
-  if (stuck.x === x && stuck.y === y && isThere(boxNow())) return;
-  stuck = { x, y };
-  // A page that zooms itself (html { zoom }) does not zoom the button.
-  place.setProperty("zoom", 1 / (document.documentElement.currentCSSZoom ?? 1), "important");
   const from = source.getBoundingClientRect();
-  let dx = x ? from.right - right : document.documentElement.clientWidth - right;
-  let dy = y ? top - from.top : top;
+  // Whole pixels away from the video's edge, or the window's, and the same number until it is another one.
+  const steady = (old, exact) => (Math.abs(old - exact) < 0.9 ? old : Math.round(exact));
+  const old = tie?.x === x && tie.y === y ? tie : { dx: NaN, dy: NaN, addX: 0, addY: 0 };
+  const dx = steady(old.dx, x ? from.right - right : document.documentElement.clientWidth - right);
+  const dy = steady(old.dy, y ? top - from.top : top);
+  // The browser moves the button a moment later than its video: where it is
+  // says something only once the two have come to rest.
+  const isAtRest = !tie || (still && Math.abs(tie.from.right - from.right) < 0.5 && Math.abs(tie.from.top - from.top) < 0.5);
+  const isSame = dx === old.dx && dy === old.dy;
+  tie = { ...old, x, y, dx, dy, from };
+  if (isSame && !isAtRest) return;
+  // A page that zooms itself (html { zoom }) does not zoom the button.
+  if (!isSame) place.setProperty("zoom", 1 / (document.documentElement.currentCSSZoom ?? 1), "important");
   for (let tries = 0; tries < 2; tries++) {
-    // Far away when the video is taken out of the page, until main.js has noticed.
-    place.setProperty("right", x ? `calc(anchor(right, -9999px) + ${dx}px)` : `${dx}px`, "important");
-    place.setProperty("top", y ? `calc(anchor(top, -9999px) + ${dy}px)` : `${dy}px`, "important");
+    if (!isSame || tries) {
+      // Far away when the video is taken out of the page, until main.js has noticed.
+      place.setProperty("right", x ? `calc(anchor(right, -9999px) + ${dx + tie.addX}px)` : `${dx + tie.addX}px`, "important");
+      place.setProperty("top", y ? `calc(anchor(top, -9999px) + ${dy + tie.addY}px)` : `${dy + tie.addY}px`, "important");
+    }
+    if (!isAtRest) return;
+    // Something of the page's may be in the sum: a scroll bar on the left, a moved root.
     const now = boxNow();
-    if (isThere(now)) return;
-    // Something of the page's is in the sum: a scroll bar on the left, a moved root.
-    dx += now.right - right;
-    dy += top - now.top;
+    const missX = now.right - (x ? from.right : document.documentElement.clientWidth) + dx;
+    const missY = (y ? from.top : 0) + dy - now.top;
+    if (Math.abs(missX) < 0.75 && Math.abs(missY) < 0.75) return;
+    tie.addX += missX;
+    tie.addY += missY;
   }
 }
 

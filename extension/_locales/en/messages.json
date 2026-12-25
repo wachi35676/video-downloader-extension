@@ -275,8 +275,18 @@
     "description": "On-video button, second line under buttonWaiting"
   },
   "buttonRecord": {
-    "message": "Reload the page and record it",
-    "description": "On-video button, second line under the reason of a failure: what a click does. There is no file to download, but the video can be recorded while it plays; for that the page is loaded again"
+    "message": "Reload the page and record it, about $TIME$",
+    "description": "On-video button, second line under the reason of a failure: what a click does. There is no file to download, but the video can be recorded while it plays; for that the page is loaded again. TIME is how long that takes",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "3 min"
+      }
+    }
+  },
+  "buttonTyped": {
+    "message": "What you typed on this page will be lost",
+    "description": "On-video button, third line under buttonRecord, when there is text in a field of the page"
   },
   "buttonGone": {
     "message": "The site no longer has this video",

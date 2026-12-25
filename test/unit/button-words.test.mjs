@@ -14,7 +14,7 @@ function speak(lang) {
   globalThis.chrome = {
     i18n: {
       getUILanguage: () => lang,
-      getMessage: (key, values = []) => texts[lang][key]?.message.replace(/\$(PART|LINES)\$/, values[0]) ?? (missing.push(key), ""),
+      getMessage: (key, values = []) => texts[lang][key]?.message.replace(/\$(PART|LINES|TIME)\$/, values[0]) ?? (missing.push(key), ""),
     },
   };
 }
@@ -37,7 +37,8 @@ const ALL = [
   save("downloading", { paused: true }),
   save("recording", { waiting: "play" }),
   save("recording", { waiting: "advert" }),
-  save("failed", { reason: "notFound", record: true }),
+  save("failed", { reason: "notFound", record: true, takes: 100 }),
+  save("failed", { reason: "notFound", record: true, takes: 4000, typed: true }),
   save("done"),
   save("done", { silent: true }),
   save("done", { lesser: 360 }),
@@ -60,7 +61,7 @@ test("what can be read is in the name for screen readers", () => {
   for (const s of ALL) {
     const f = face(s);
     assert.ok(f.name.toLowerCase().includes(f.label.toLowerCase()), `${f.name} / ${f.label}`);
-    if (f.action) assert.ok(f.name.includes(f.action), `${f.name} / ${f.action}`);
+    for (const more of [f.action, f.note]) if (more) assert.ok(f.name.includes(more), `${f.name} / ${more}`);
   }
 });
 
@@ -69,7 +70,7 @@ test("the words fit a small button", () => {
     const f = face(s);
     assert.ok(f.label.length <= (f.action ? 34 : 13), f.label);
     assert.equal(!!f.action, !!f.full); // two lines are there to be read
-    assert.ok((f.action ?? "").length <= 38, f.action);
+    for (const more of [f.action, f.note]) assert.ok((more ?? "").length <= 48, more);
   }
 });
 
@@ -99,6 +100,17 @@ test("why a recording does not begin", () => {
   assert.equal(face(save("recording", { waiting: "advert" })).action, "Recording starts after the advert");
 });
 
+test("the offer to record says that the page is loaded again, how long it takes, and what that costs", () => {
+  const offer = (takes, more) => face(save("failed", { reason: "notFound", record: true, takes, ...more }));
+  assert.equal(offer(100).action, "Reload the page and record it, about 2 min");
+  assert.equal(offer(100).note, undefined);
+  assert.equal(offer(100, { typed: true }).note, "What you typed on this page will be lost");
+  assert.match(offer(100, { typed: true }).name, /about 2 min\. What you typed on this page will be lost$/);
+  for (const [seconds, words] of [[3, "10 sec"], [37.8, "40 sec"], [55, "1 min"], [61, "2 min"], [3000, "50 min"], [5400, "1.5 hr"], [7300, "2.5 hr"]]) assert.ok(offer(seconds).action.endsWith(`about ${words}`), offer(seconds).action);
+  speak("ja");
+  assert.equal(offer(100).action, "ページを再読み込みして録画（約2 分）");
+});
+
 test("what a click does", () => {
   assert.equal(face(null).does ?? "save", "save");
   assert.equal(face(save("downloading")).does, "nothing");
@@ -110,8 +122,9 @@ test("what a click does", () => {
   assert.equal(face(save("done")).does ?? "save", "save");
   assert.equal(face(save("failed", { reason: "network" })).does, "save");
   assert.equal(face(save("failed", { reason: "protected" })).does, "nothing");
-  assert.equal(face(save("failed", { reason: "notFound", record: true })).does, "record");
-  assert.equal(face(save("failed", { reason: "protected", record: true })).does, "nothing");
+  assert.equal(face(save("failed", { reason: "notFound", record: true, takes: 60 })).does, "record");
+  assert.equal(face(save("failed", { reason: "notFound", record: true })).does, "save"); // it could not say how long
+  assert.equal(face(save("failed", { reason: "protected", record: true, takes: 60 })).does, "nothing");
   assert.equal(face(save("failed", { reason: "stopped" })).does, "reload");
 });
 

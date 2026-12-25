@@ -30,6 +30,7 @@ const AGAIN = 250; // from one look to the next while the button is up
 const PACE = 80; // … and at the very least
 const SETTLE = 120; // since the last scrolling: nothing new shows while the page flies past
 const NOTICE = 250; // a click this soon after the button came up under the pointer was not meant for it
+const READ = 400; // … nor one this soon after it began to say something else, for that
 const SAVED = 4000; // "Downloaded" stays this long wherever the pointer is
 const FAILED = 12_000; // … and a failure, which has to be read
 const STALE = 60_000; // a failure this old is no news: offer the download again
@@ -130,8 +131,10 @@ function look() {
   const video = choose(t);
   if (video !== wanted) {
     wanted = video;
-    // No waiting where it was a moment ago, nor for the keyboard.
-    since = video && ((video === last && t - left < 1000) || video === keyboard?.video) ? -Infinity : t;
+    // No waiting where it was a moment ago, nor for the keyboard, nor when the
+    // page has put another player in the place of this one.
+    const isSwapped = !!current && !isHere(current);
+    since = video && (isSwapped || (video === last && t - left < 1000) || video === keyboard?.video) ? -Infinity : t;
   }
   let next = wanted || current || (pointer && t - pointer.at < REST && anyVideo()) ? AGAIN : Infinity;
   if (wanted && wanted === current) measure(wanted);
@@ -140,7 +143,7 @@ function look() {
     else if (t - since < ARRIVE) next = ARRIVE - (t - since);
     else measure(wanted);
   }
-  if (current && wanted !== current) {
+  if (current && wanted !== current && since > -Infinity) { // else it goes over to the next one at once
     if (!isHere(current) || t - since >= LEAVE) leave();
     else next = Math.min(next, LEAVE - (t - since));
   }
@@ -184,6 +187,8 @@ let checked = 0; // when that spot was last known to be free
 let wasOn = false; // the pointer was on the button
 let surprise = null; // { x, y, until }: the button has just come up under the pointer there
 let menuOf = null; // the video whose menu was opened, see hasMenuAt()
+let doing = "save"; // what a click on the button does …
+let turned = -Infinity; // … and since when, if that has changed before the person's eyes
 const spots = new Map(); // size -> the spot that was free for it: the next one of that size gets it at once
 
 /** The button belongs on `video`, of which `visible` is to be seen (a box; null: nothing). */
@@ -198,7 +203,7 @@ function arrange(video, visible) {
   const save = shown(video);
   if (save?.video && save.video.deref() !== video) save.video = new WeakRef(video);
   const moved = current !== video;
-  const looks = face(save);
+  const looks = facing(save, moved);
   const byKeyboard = !!keyboard && keyboard.video === video;
   if (moved || !view.isFocused()) {
     if (byKeyboard) view.open(keyboard.control, homeOf(keyboard.control, video));
@@ -233,7 +238,7 @@ function arrange(video, visible) {
   const box = view.boxNow();
   const right = Math.max(area.right - spot.right, wide(box) + 4); // a long message stays in the window
   const top = area.top + Math.max(4, Math.min(spot.top, high(area) - high(box) - 4));
-  view.put(Math.round(right), Math.round(top), whole);
+  view.put(right, top, whole, t - scrolled > SETTLE);
   if (resting) view.rest();
   else view.show(byKeyboard);
   if (pointer && !resting) {
@@ -255,8 +260,16 @@ function findRoom(video, area, margin, known, depth) {
 
 /** Shows at once what has changed about the current video's save. */
 function refresh() {
-  if (current) view.draw(face(shown(current)), small, true);
+  if (current) view.draw(facing(shown(current), false), small, true);
   soon(0);
+}
+
+function facing(save, moved) {
+  const looks = face(save);
+  const { does = "save" } = looks;
+  if (does !== doing && !moved) turned = now();
+  doing = does;
+  return looks;
 }
 
 // --- What happens on the page -----------------------------------------------------------------
@@ -405,8 +418,9 @@ function onPress(e) {
     tabbed = false;
     if (e.pointerType === "touch") onPointer(e);
     const { clientX: x, clientY: y } = e;
-    const isOurs = e.isTrusted && !!current && view.hit(x, y) && isMeant(e) && !isUnderPopover(x, y, current);
-    press = isOurs ? { video: underButton(), main: e.button === 0 } : null;
+    const isOn = e.isTrusted && !!current && view.hit(x, y) && isMeant(e);
+    const video = isOn ? underButton() : null;
+    press = isOn && !isUnderPopover(x, y, video ?? current) ? { video, main: e.button === 0 } : null;
     if (press?.main) view.press(true);
     if (!press && hasMenuAt(e)) menuOf = e.target;
   }
@@ -445,7 +459,7 @@ function hasMenuAt({ target, clientX, clientY }) {
 
 /** The video under the button at this moment: feeds swap their players while the pointer rests. */
 function underButton() {
-  const { left, right, top, bottom } = view.boxNow();
+  const { left, right, top, bottom } = view.boxSeen();
   const found = [right - 4, (left + right) / 2, left + 4].map((x) => videoAt(x, top + 4) ?? videoAt(x, bottom - 4));
   // A message may be wider than its video, and reach over the next one.
   return found.includes(current) ? current : (found.find(Boolean) ?? null);
@@ -455,6 +469,8 @@ let activated = { video: null, at: 0 };
 
 function activate(video) {
   if (!video) return;
+  // A click that was on its way while "99%" became "Reload the page …" was not meant for that.
+  if (now() - turned < READ) return;
   const save = shown(video);
   const { does = "save" } = face(save);
   if (does === "reload") return reload();
@@ -463,7 +479,7 @@ function activate(video) {
   if (does === "nothing") return;
   activated = { video: new WeakRef(video), at: now() };
   if (does === "stop") stop(save);
-  else start(video, does === "record");
+  else start(video, does === "record" ? save : null);
 }
 
 function reload() {
@@ -481,18 +497,19 @@ function reload() {
 
 const SILENT = 10_000; // no news of a running save for this long: ask
 
-/** @param record nothing else worked, and the person agreed to have the page loaded again for a recording */
-async function start(video, record) {
+/** @param offer the save that failed, when the person agreed to have the page loaded again for a recording */
+async function start(video, offer) {
   const save = addSave(video);
   refresh();
   setTimeout(watch, SILENT);
   try {
     if (!alive()) throw new Error("the extension is gone");
     const about = inspect(video); // now: soon the element may play another post
-    if (record) {
+    if (offer) {
       const look = lookAt(video);
       if (!look) return hear(save, { state: "failed", reason: "notFound" }); // it could be recorded a moment ago
-      return void (await send(save, "save", { video: about, record, quick: true, look }));
+      // `typed`: they have read that what they typed will be lost. The worker looks again, and rather asks once more.
+      return void (await send(save, "save", { video: about, record: true, typed: offer.typed, quick: true, look }));
     }
     const canRecord = whyNot(video) === null;
     const { source, error } = await askSite(video);
@@ -581,7 +598,8 @@ function hear(save, news) {
   const failed = state === "failed";
   Object.assign(save, { state, progress, text, reason: failed ? (reason ?? reasonFor(text)) : null, heard: now(), known: true });
   if (failed && !reason) save.text = null; // a technical one, no words for the button
-  for (const flag of ["paused", "live", "silent", "record"]) save[flag] = !!news[flag];
+  for (const flag of ["paused", "live", "silent", "record", "typed"]) save[flag] = !!news[flag];
+  save.takes = Number(news.takes) || save.length || save.marks.find((mark) => mark.duration)?.duration || 0; // the recording it offers, in seconds
   save.waiting = news.waiting || false; // "play" or "advert"
   save.lesser = news.lesser || 0; // so many lines, though the site has the video in better quality
   if (state !== "recording") save.stopping = false;

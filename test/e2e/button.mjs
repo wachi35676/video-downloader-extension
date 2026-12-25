@@ -199,9 +199,10 @@ const groups = {
     await page.mouse.move(3, 3);
     check("goes when the pointer leaves", await gone(2000));
     // Crosses it; on a busy PC that may take longer than a hand needs, and then the button is right to come.
-    await page.evaluate(() => ((window.times = []), addEventListener("pointermove", (e) => times.push(e.timeStamp))));
+    await page.evaluate(() => ((window.times = []), addEventListener("pointermove", () => times.push(performance.now()))));
     let took;
     for (let i = 0; i < 5; i++) {
+      await gone();
       await page.mouse.move(video.x + 100, video.y - 20);
       await page.evaluate(() => (times.length = 0));
       const flashes = watch(700);
@@ -528,13 +529,22 @@ const groups = {
     await over("#two");
     await press(await button());
     check("says whether the video could be recorded", (await until(async () => (await got())[0], 2000))?.canRecord === true);
+    // The person is about to click something else when the offer comes up under the pointer.
+    await wait(1100);
     await tell({ state: "failed", reason: "notFound", record: true });
+    await page.mouse.down();
+    await page.mouse.up();
+    await wait(300);
+    check("offers it; a click that was on its way does not agree to it", (await t.button())?.state === "failed" && (await got()).length === 1, (await t.button())?.state, (await got()).length);
+    const length = await page.evaluate(() => document.querySelector("#two").duration);
+    check("… says that the page is loaded again, and how long it takes", (await heard()).name === `Couldn't find the video file. Reload the page and record it, about ${Math.ceil(length / 10) * 10} sec`, await heard(), length);
+    await tell({ state: "failed", reason: "notFound", record: true, takes: 290, typed: true });
     await wait(200);
-    check("offers it, and says that the page is loaded again", (await heard()).name === "Couldn't find the video file. Reload the page and record it", await heard());
+    check("… and what is lost by that", (await heard()).name === "Couldn't find the video file. Reload the page and record it, about 5 min. What you typed on this page will be lost", await heard());
     await wait(1000);
     await press(await t.button());
     const save = await until(async () => (await got())[1], 2000);
-    check("a click asks for it", save?.record === true && save.look && save.id !== (await got())[0].id, save);
+    check("a click asks for it, and says what was read", save?.record === true && save.typed === true && save.look && save.id !== (await got())[0].id, save);
     await page.reload();
     await worker.evaluate(() => void (got.at(-1).documentId = undefined)); // this document is gone
     await over("#one", [0.3, 0.5]);
@@ -580,6 +590,7 @@ const groups = {
     let sent = await got();
     check("… after three tries with one id", sent.length === 3 && new Set(sent.map((m) => m.id)).size === 1, sent.map((m) => m.id));
     await answers({ ok: true });
+    await wait(500); // to read it
     await press(await t.button());
     check("which then works", (await state("preparing", 1500)) && (await until(async () => (await got()).length === 4, 2000)) && (await got())[3].id !== sent[0].id);
 
@@ -631,8 +642,9 @@ const groups = {
   // The extension is loaded again, as after an update, or is taken away, while the page is open.
   async updated() {
     let reloaded = Date.now();
+    const mayReload = () => wait(Math.max(0, reloaded + 11_100 - Date.now())); // the browser switches an extension off that does this too often
     const reload = async (refill) => {
-      await wait(Math.max(0, reloaded + 11_000 - Date.now())); // the browser switches an extension off that does this too often
+      await mayReload();
       reloaded = Date.now();
       if (refill != null) await worker.evaluate((refill) => chrome.storage.local.set({ refill }), refill);
       const old = worker;
@@ -649,7 +661,7 @@ const groups = {
         await page.mouse.move(...middle(b), { steps: 4 });
         await page.evaluate(() => ((window.clicks = 0), addEventListener("click", () => clicks++)));
         await answers(""); // the old worker gets nothing done any more
-        await wait(Math.max(0, reloaded + 11_100 - Date.now()));
+        await mayReload();
         const back = reload(refill);
         await wait(20 + tries * 30);
         await page.mouse.down();
@@ -665,7 +677,8 @@ const groups = {
     await open("plain");
     const near = () => worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ active: true }); return (await chrome.tabs.sendMessage(tab.id, { type: "save-near" }).catch(() => null)) ?? null; });
     check("nobody is near the button: it says nothing", (await near()) === null, await near());
-    const video = await over("video");
+    await mayReload();
+    await over("video");
     let b = await button();
     check("somebody is: it asks for a moment", (await near()) === true);
     await reload();
@@ -675,6 +688,7 @@ const groups = {
     check("… and the click there is the page's", (await page.evaluate(() => clicks)) === 1);
 
     await open("plain");
+    await mayReload();
     await over("video");
     b = await button();
     await reload(500);
@@ -777,12 +791,14 @@ const groups = {
     // The browser moves the two together, also while the page is busy.
     await page.evaluate(() => scrollTo(0, 0));
     await wait(900);
-    const apart = await page.evaluate(async () => {
+    const moving = (how) => page.evaluate(async (how) => {
       const host = document.querySelector("[data-video-button]");
       const video = document.querySelector("#link video");
       const seen = new Set();
-      for (let i = 0; i < 40; i++) {
-        scrollBy(0, i < 20 ? 1 : -1);
+      for (let i = 0; i < 60; i++) {
+        const step = i % 30 < 15 ? 1 : -1;
+        if (how === "transform") document.querySelector("#link").style.transform = `translateY(${(i % 30 < 15 ? i % 30 : 30 - (i % 30)) * 3}px)`;
+        else scrollBy(0, step * (how === "fast" ? 3 : 1)); // the video's top stays in the window
         for (const end = performance.now() + 12; performance.now() < end; );
         // Right after the next picture: before it, the browser has not moved the button yet.
         await new Promise((done) => requestAnimationFrame(() => {
@@ -792,9 +808,15 @@ const groups = {
         }));
         if (host.matches(":popover-open")) seen.add(Math.round(host.getBoundingClientRect().top - video.getBoundingClientRect().top));
       }
+      document.querySelector("#link").style.transform = "";
       return [...seen];
-    });
-    check("does not wobble while the page scrolls", apart.length <= 1, apart);
+    }, how);
+    for (const how of ["slow", "fast", "transform"]) {
+      await page.mouse.move(v.x + 300 + how.length, v.y + 100, { steps: 3 });
+      await wait(700);
+      const apart = await moving(how);
+      check(`does not wobble while ${how === "transform" ? "the page moves the player" : `the page scrolls (${how})`}`, apart.length === 1, apart);
+    }
   },
 
   async recycled() {
@@ -825,8 +847,19 @@ const groups = {
       const next = Object.assign(old.cloneNode(), { muted: true, src: "/media/b.mp4?swapped" });
       old.replaceWith(next);
     });
-    const save = await saveFrom(async () => (await page.mouse.down(), page.mouse.up()));
+    let save = await saveFrom(async () => (await page.mouse.down(), page.mouse.up()));
     check("a click is for the video that is under it now", save?.video.src.endsWith("swapped"), save?.video.src);
+    // … and that is how it was in the very moment of the swap, too.
+    await tell({ state: "cancelled" });
+    await wait(1100);
+    save = await saveFrom(() =>
+      page.evaluate(() => {
+        const old = [...document.querySelectorAll("video")].find((v) => v.src.endsWith("swapped"));
+        addEventListener("pointerdown", () => {}, true);
+        old.replaceWith(Object.assign(old.cloneNode(), { muted: true, src: "/media/a.mp4?again" }));
+      }).then(() => page.mouse.down()).then(() => page.mouse.up())
+    );
+    check("… also in the moment in which it comes", save?.video.src.endsWith("again"), save?.video.src);
     await page.evaluate(() => document.querySelectorAll("video").forEach((v) => v.remove()));
     check("no video, no button", await gone(6000));
 
@@ -845,6 +878,25 @@ const groups = {
       check(`… post ${post} is not marked${post === 2 ? ", in the element of the first" : ""}`, (await button(3000))?.state === "idle", await t.button());
       await until(() => page.evaluate(() => !busy), 4000);
     }
+
+    // An embedded player that has loaded nothing yet, only shows a poster.
+    await open("two");
+    await page.evaluate(() => {
+      const empty = Object.assign(document.createElement("video"), { id: "empty", poster: "/media/a.mp4.jpg", muted: true });
+      empty.style.cssText = "display:block;width:480px;height:270px;background:#345";
+      document.body.prepend(empty);
+      scrollTo(0, 0);
+    });
+    await over("#empty");
+    save = await saveFrom(async () => press(await button()));
+    check("a player that has loaded nothing: a click shows", save && (await state("preparing", 1500)), await t.button());
+    const loads = (src) => page.evaluate((src) => new Promise((done) => ((empty.onloadedmetadata = done), (empty.src = src))).then(() => empty.play()), src);
+    await loads("/media/a.mp4?first");
+    await tell({ state: "downloading", progress: 0.3 });
+    check("… also once it plays", await until(async () => (await heard()).name === "Downloading, 30%", 1500), await heard());
+    await page.evaluate(() => (empty.poster = "/media/b.mp4.jpg"));
+    await loads("/media/a.mp4?next");
+    check("… and not on what it plays next", await state("idle", 1500));
 
     // The state goes with the content.
     await open("two");

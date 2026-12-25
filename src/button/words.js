@@ -14,14 +14,20 @@ function say(key, ...values) {
   }
 }
 
-const percent = (part) => {
-  const whole = Math.min(99, Math.floor(part * 100)); // 100 % is only said by "Downloaded"
+function count(value, options) {
+  let language; // the browser's own will do when the extension is gone
   try {
-    return new Intl.NumberFormat(chrome.i18n.getUILanguage(), { style: "percent" }).format(whole / 100);
-  } catch {
-    return `${whole}%`;
-  }
-};
+    language = chrome.i18n.getUILanguage();
+  } catch {}
+  return new Intl.NumberFormat(language, options).format(value);
+}
+const percent = (part) => count(Math.min(99, Math.floor(part * 100)) / 100, { style: "percent" }); // 100 % is only said by "Downloaded"
+
+/** "40 sec", "3 min", "1.5 hr": rounded up. */
+function lasting(seconds) {
+  const [value, unit] = seconds < 55 ? [Math.ceil(seconds / 10) * 10, "second"] : seconds < 5400 ? [Math.ceil(seconds / 60), "minute"] : [Math.ceil(seconds / 1800) / 2, "hour"];
+  return count(value, { style: "unit", unit });
+}
 
 // Why it failed, for a person: message keys. The worker names the reason, and
 // sends a text when that says more ("This video is private").
@@ -68,8 +74,8 @@ export function reasonFor(text) {
 }
 
 /**
- * The button's face: { state, icon, label, action?, name, progress?, does?, full? }
- *   label   what it says; with `action`, what happened and what a click does
+ * The button's face: { state, icon, label, action?, note?, name, progress?, does?, full? }
+ *   label   what it says; with `action`, what happened and what a click does; `note`: what that costs
  *   name    the same for a screen reader, complete also when only the icon shows
  *   does    what a click does: "save" (when left out), "record", "stop", "reload" or "nothing"
  *   full    has to be read: not to be cut down to the icon on a small player
@@ -78,7 +84,7 @@ export function reasonFor(text) {
 export function face(save) {
   for (const key in kept) kept[key] ||= say(key);
   const { state } = save ?? {};
-  const lines = (label, action) => ({ label, action, name: `${label}. ${action}`, full: true });
+  const lines = (label, action, note) => ({ label, action, ...(note && { note }), name: [label, action, note].filter(Boolean).join(". "), full: true });
   const line = (label, name = label) => ({ label, name });
 
   if (running(save)) {
@@ -112,7 +118,8 @@ export function face(save) {
     if (save.reason === "stopped") return { state, icon: "again", does: "reload", ...lines(say("buttonStopped"), say("buttonReload")) };
     const what = save.text || say(REASONS[save.reason] ?? "buttonFailed");
     if (save.reason === "protected") return { state, icon: "alert", does: "nothing", ...lines(what, say("buttonCannot")) };
-    if (save.record) return { state, icon: "alert", does: "record", ...lines(what, say("buttonRecord")) };
+    // Nobody shall load a page again without knowing it, nor what it takes.
+    if (save.record && save.takes) return { state, icon: "alert", does: "record", ...lines(what, say("buttonRecord", lasting(save.takes)), save.typed && say("buttonTyped")) };
     const next = { notFound: "buttonPlayFirst", notVideo: "buttonPlayFirst" }[save.reason] ?? "buttonTryAgain";
     return { state, icon: "alert", does: "save", ...lines(what, say(next)) };
   }

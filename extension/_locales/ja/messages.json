@@ -236,7 +236,16 @@
     "message": "再生すると録画が始まります"
   },
   "buttonRecord": {
-    "message": "ページを再読み込みして録画"
+    "message": "ページを再読み込みして録画（約$TIME$）",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "3 min"
+      }
+    }
+  },
+  "buttonTyped": {
+    "message": "このページに入力した内容は失われます"
   },
   "buttonGone": {
     "message": "この動画はサイトから削除されています"

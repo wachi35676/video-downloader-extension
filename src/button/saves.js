@@ -78,7 +78,8 @@ function covers(save, video, mark) {
   const [clicked] = save.marks;
   const id = save.source?.split(":")[1];
   const wasAdvert = clicked.duration != null && !near(clicked.duration, save.length, 1);
-  return (wasAdvert || (!!id && mark.page.includes(id))) && near(save.length, mark.duration, 1) && clicked.page === mark.page;
+  const isItsPage = !!id && mark.page.split(/[^\w-]+/).includes(id);
+  return (wasAdvert || isItsPage) && near(save.length, mark.duration, 1) && clicked.page === mark.page;
 }
 
 /** The latest save of what this element plays now, if any. */

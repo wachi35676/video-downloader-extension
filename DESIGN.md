@@ -79,7 +79,7 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
 | recording a live stream | red dot | Stop and save | ends it and saves | yes |
 | saved | check | Downloaded (Without sound, or Only in 360p, when that is so) | saves it again | 4 s |
 | failed | exclamation mark | the reason, and Try again | tries again | 12 s |
-| failed, but it could be recorded | exclamation mark | the reason, and Reload the page and record it | does that | 12 s |
+| failed, but it could be recorded | exclamation mark | the reason, and Reload the page and record it, about 3 min; if so, on a third line in amber: What you typed on this page will be lost | does that | 12 s |
 | waiting for the page to play it | red dot | Waiting for the video, and Press play to record it, or Recording starts after the advert | nothing | yes |
 | being recorded | ring that fills | Recording 42%, Keep this page open, or click to stop | gives it up | yes |
 | clicked when the extension had just gone | round arrow | The extension was stopped, Reload the page, then try again | reloads the page | 12 s |
@@ -89,7 +89,10 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
   other posts into the same one. When in doubt the button is an ordinary one again.
 - The posts of a feed are often of one length, so a length alone proves nothing. "Downloaded" on a post that
   nobody saved is the worst thing the button could say: people believe it and scroll on.
-- A click that ends something says so first ("or click to stop").
+- A click that ends something says so first ("or click to stop"), and one that loads the page again says that,
+  how long it takes, and what is lost by it. These words are never cut down to an icon.
+- When the button begins to say something else, a click in the next 400 ms does nothing: it was on its way
+  before anybody could have read that.
 - A failure older than a minute is no news. The button offers the download again.
 - When the extension is updated, switched off or removed, its button leaves every open page at once. A click
   in that moment is handed over to the new one; when none comes within 3 s, the button says so.

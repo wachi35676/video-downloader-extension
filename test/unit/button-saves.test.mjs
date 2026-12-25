@@ -156,6 +156,13 @@ test("a player that loads its video anew on the video's own page still has it", 
   assert.equal(saveOf(video), save);
 });
 
+test("… but a page is not a video's own because its address happens to hold those digits", () => {
+  const video = player({ src: blob(), duration: 20, page: "http://localhost:52305/feed?page=10" });
+  named(addSave(video), { id: "bench:0", duration: 20 });
+  Object.assign(video, { src: blob(), duration: 20 });
+  assert.equal(saveOf(video), null);
+});
+
 test("a placeholder for a poster is no mark", () => {
   const poster = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
   addSave(player({ src: blob(), poster, duration: 15 }));
