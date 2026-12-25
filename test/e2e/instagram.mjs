@@ -3,9 +3,11 @@
 //
 //   node test/e2e/instagram.mjs [part…]
 //
-// Parts: feed reel post carousel story embed threads (all of them when none is
+// Parts: feed post carousel story embed reel threads (all of them when none is
 // named; "feed" may be given several times). Instagram is strict with visitors:
 // a part costs one to three page loads, and the run stops at a login page.
+// For the whole proof, 14 page loads and 31 saves:
+//   node test/e2e/instagram.mjs feed feed feed feed post carousel story embed reel threads
 //
 // Which video is the right one never comes from the extension: it is the code
 // in the address, or the post's data in the page's own HTML. The file has to be
@@ -19,7 +21,7 @@ import { probe, start } from "../kit.mjs";
 import { likeness } from "./instagram-picture.mjs";
 
 const WWW = "https://www.instagram.com";
-const parts = process.argv.slice(2).length ? process.argv.slice(2) : ["feed", "reel", "post", "carousel", "story", "embed", "threads"];
+const parts = process.argv.slice(2).length ? process.argv.slice(2) : ["feed", "post", "carousel", "story", "embed", "reel", "threads"];
 const results = [];
 const controls = [];
 let loads = 0; // of the site's pages
@@ -79,9 +81,17 @@ async function until(test, ms = 60_000) {
   return null;
 }
 
+class LoginPage extends Error {}
+
+/** The site has had enough of this visitor. Nothing else is to be loaded then. */
+function checkAddress() {
+  if (/(instagram|threads)\.(com|net)\/(accounts\/login|login|challenge|accounts\/suspended)/.test(t.page.url())) throw new LoginPage(`login page: ${t.page.url()}`);
+}
+
 async function open(url) {
+  checkAddress();
   await t.open(url, 1000);
-  if (/\/accounts\/login|\/challenge/.test(t.page.url())) throw new Error(`login page instead of ${url}: stopping`);
+  checkAddress();
 }
 
 /** The popup for visitors, closed with its own X. The one without an X stays. */
@@ -94,6 +104,7 @@ async function closePopup() {
 async function middle(not) {
   let last = null;
   return until(async () => {
+    checkAddress();
     await closePopup();
     const [width, height] = await t.page.evaluate(() => [innerWidth, innerHeight]);
     const over = (v) => v.y < height / 2 && v.y + v.height > height / 2 && v.x < width / 2 && v.x + v.width > width / 4;
@@ -119,13 +130,26 @@ async function control() {
   return download && { started: new Date(download.startTime) - asked, took: new Date(download.endTime) - new Date(download.startTime) };
 }
 
+/** From now on the server refuses this page's whole files: their signature is wrong. */
+const spoilFiles = () =>
+  t.page.evaluate(() => {
+    const dispatch = window.dispatchEvent;
+    window.dispatchEvent = function (event) {
+      if (event.type !== "vdl:answer") return dispatch.call(this, event);
+      const answer = JSON.parse(event.detail);
+      for (const option of answer.source?.options ?? []) if (option.kind === "file") option.url = option.url.replace(/\boh=[^&]+/, "oh=00_wrong");
+      return dispatch.call(this, new CustomEvent(event.type, { detail: JSON.stringify(answer) }));
+    };
+  });
+
 /**
  * Point, click, wait for the file.
  * @param {string} name for the table
  * @param {object} video from t.videos()
  * @param {{ id: string, sound: boolean }} expected
+ * @param {boolean} joined the separate picture and sound are to be used, not the whole file
  */
-async function save(name, video, expected) {
+async function save(name, video, expected, joined = false) {
   const row = { name, page: t.page.url(), expected, problems: [] };
   results.push(row);
   const { page } = t;
@@ -139,24 +163,38 @@ async function save(name, video, expected) {
   if (!button) return row.problems.push("no button");
   if (button.covered) return row.problems.push("something covers the button");
 
-  // Hold the picture still and keep it, to compare with the file later.
+  // Hold the picture still and keep it, to compare with the file later: what is
+  // on the screen, or the element's own picture where a dialog lies over it.
+  const box = { x: video.x, y: video.y, width: video.width, height: video.height };
   const shown = await video.frame.evaluate(async (size) => {
     const box = (e) => (({ x, y, width, height }) => ({ x, y, width, height }))(e.getBoundingClientRect());
     const player = [...document.querySelectorAll("video")].find((e) => Math.abs(box(e).width - size.width) < 2 && Math.abs(e.duration - size.duration) < 0.1 && box(e).y < innerHeight && box(e).y + box(e).height > 0);
     player.pause();
     await new Promise((r) => setTimeout(r, 300));
-    const dialogs = [...document.querySelectorAll('div[role="dialog"]')].filter((e) => !e.contains(player)).map(box);
-    return { time: player.currentTime, seconds: player.duration, dialogs };
+    const p = box(player);
+    const over = [...document.querySelectorAll('div[role="dialog"]')].filter((e) => !e.contains(player)).map(box).some((d) => d.width > 0 && d.x < p.x + p.width && d.x + d.width > p.x && d.y < p.y + p.height && d.y + d.height > p.y);
+    let own = null;
+    if (over) {
+      const canvas = Object.assign(document.createElement("canvas"), { width: player.videoWidth, height: player.videoHeight });
+      canvas.getContext("2d").drawImage(player, 0, 0);
+      try {
+        own = { png: canvas.toDataURL("image/png").split(",")[1], width: canvas.width, height: canvas.height };
+      } catch {} // a file from another server may not be read
+    }
+    return { time: player.currentTime, seconds: player.duration, own };
   }, { width: video.width, duration: video.duration });
-  const box = { x: video.x, y: video.y, width: video.width, height: video.height };
-  const playSign = { x: box.x + box.width / 2 - 45, y: box.y + box.height / 2 - 45, width: 90, height: 90 }; // the site's, on a paused player
-  const picture = {
-    shot: await t.shot(name.replace(/\W+/g, "-")),
-    time: shown.time,
-    box,
-    skip: [button, playSign, ...shown.dialogs].map(({ x, y, width, height }) => ({ x: x - 4, y: y - 4, width: width + 8, height: height + 8 })),
-    window: await page.evaluate(() => [innerWidth, innerHeight]),
-  };
+  const shot = await t.shot(`${String(results.length).padStart(2, "0")} ${name}`.replace(/\W+/g, "-"));
+  let picture;
+  if (shown.own) {
+    const { png, width, height } = shown.own;
+    const own = shot.replace(/\.png$/, "-player.png");
+    fs.writeFileSync(own, Buffer.from(png, "base64"));
+    picture = { shot: own, time: shown.time, box: { x: 0, y: 0, width, height }, skip: [], window: [width, height] };
+  } else {
+    const playSign = { x: box.x + box.width / 2 - 45, y: box.y + box.height / 2 - 45, width: 90, height: 90 }; // the site's, on a paused player
+    const skip = [button, playSign].map(({ x, y, width, height }) => ({ x: x - 4, y: y - 4, width: width + 8, height: height + 8 }));
+    picture = { shot, time: shown.time, box, skip, window: await page.evaluate(() => [innerWidth, innerHeight]) };
+  }
 
   const before = new Set(t.files());
   await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2, { steps: 4 });
@@ -174,7 +212,7 @@ async function save(name, video, expected) {
   }
   const download = await latestDownload();
   if (download) row.started = new Date(download.startTime) - clicked;
-  row.direct = !!download && !download.url.startsWith("blob:");
+  row.joined = download?.url.startsWith("blob:");
   const answer = (await video.frame.evaluate(() => window.__answers)).at(-1);
   row.answer = answer?.source && { ...answer.source, options: answer.source.options.map(({ kind, width, height }) => ({ kind, width, height })) };
   row.siteError = answer?.error;
@@ -183,10 +221,13 @@ async function save(name, video, expected) {
   row.file = probe(path.join(t.downloads, file));
   row.seconds = shown.seconds;
   row.picture = picture;
+  row.covered = !!shown.own;
   row.path = path.join(t.downloads, file);
+  if (!joined && !(row.started <= 1500)) row.problems.push(`started after ${row.started} ms (a file from this PC right after it: ${(await control())?.started} ms)`);
   if (!expected.id || expected.sound === undefined) row.problems.push("the page does not say what is right");
   if (row.answer?.id.split(":")[1] !== expected.id) row.problems.push(`wrong video: ${row.answer?.id}, not ${expected.id}`);
   if (Math.abs(row.file.seconds - shown.seconds) > 0.35) row.problems.push(`length ${row.file.seconds}, player ${shown.seconds}`);
+  if (row.joined !== joined) row.problems.push(row.joined ? "joined from separate picture and sound" : "the whole file, though it was to be refused");
   if (!row.file.video?.startsWith("h264")) row.problems.push(`picture: ${row.file.video}`);
   if (expected.sound !== false && row.file.audio !== "aac") row.problems.push(`sound: ${row.file.audio}`);
   if (expected.sound === false && (row.file.audio || !row.answer?.silent)) row.problems.push("should be known as silent");
@@ -195,29 +236,32 @@ async function save(name, video, expected) {
 
 // --- The parts ------------------------------------------------------------------------
 
+let rounds = 0; // loads of the feed
+
 const PARTS = {
-  /** Down three, back up one, then to the fourth: signed out, a sign-up box without an X ends it there. */
+  /** Three reels down and one back up. With the fourth reel comes a sign-up box without an X: that is where visitors stop. */
   async feed() {
     await open(`${WWW}/reels/`);
     const arrow = (which) => t.page.locator(`[aria-label="Navigate to ${which} Reel"]`).first();
-    const round = results.filter((r) => r.name.startsWith("feed")).length;
+    const round = ++rounds;
     let video = null;
-    for (const [i, move] of [null, "next", "next", "previous", "next", "next"].entries()) {
+    for (const [name, move] of [["first"], ["second", "next"], ["third", "next"], ["back up", "previous"]]) {
       const was = codeIn(t.page.url());
       if (move) await arrow(move).click({ timeout: 20_000 });
       if (move && !(await until(() => codeIn(t.page.url()) !== was))) throw new Error("the feed does not move on");
       video = await middle(video?.duration);
       if (!video) throw new Error("no reel in the feed");
-      if (i === 4) continue; // the third again, only passing by
-      await save(`feed ${round + i + 1}${move === "previous" ? " (back up)" : ""}`, video, await byCode(codeIn(t.page.url())));
+      await save(`feed ${round}: ${name}`, video, await byCode(codeIn(t.page.url())));
     }
   },
 
   async reel() {
-    for (const code of ["DhTZOV0RKxB", "DhVXif0gKQu", "Chunk8-jurw"]) {
+    for (const code of ["DhTZOV0RKxB", "Chunk8-jurw", "DhVXif0gKQu"]) {
       await open(`${WWW}/reel/${code}/`);
       await save(`reel ${code}`, await middle(), await byCode(code));
     }
+    await spoilFiles();
+    await save("reel DhVXif0gKQu, joined", await middle(), await byCode("DhVXif0gKQu"), true);
   },
 
   async post() {
@@ -266,35 +310,20 @@ const PARTS = {
     }
   },
 
-  /** A profile, from one video to the next. */
+  /** Single threads: on a profile a sign-up box without an X stops visitors before the first video. */
   async threads() {
-    await open("https://www.threads.com/@natgeo");
-    const done = [];
-    const next = () =>
-      t.page.evaluate((done) => {
-        for (const video of document.querySelectorAll("video")) {
-          const code = video.closest("[data-pressable-container]")?.querySelector('a[href*="/post/"]')?.href.match(/\/post\/([\w-]+)/)?.[1];
-          const { top, height } = video.getBoundingClientRect();
-          if (code && height > 100 && !done.includes(code)) return { code, away: top + height / 2 - innerHeight / 2 };
-        }
-        return null;
-      }, done);
-    await t.page.mouse.move(680, 500);
-    const end = Date.now() + 120_000;
-    while (done.length < 3 && Date.now() < end) {
-      const video = await next();
-      if (!video || Math.abs(video.away) > 60) {
-        await t.page.mouse.wheel(0, video ? video.away : 700);
-        await t.wait(700);
-        continue;
-      }
-      done.push(video.code);
-      const player = await middle();
-      if (!player) throw new Error(`${video.code} does not play`);
-      await save(`threads ${done.length}`, player, await byCode(video.code));
-      await t.page.mouse.move(680, 500);
+    for (const code of ["DhOTjWTnTAc", "DhIgUwBjbMr", "DhRMj9SnQXY"]) {
+      await open(`https://www.threads.com/@natgeo/post/${code}`);
+      // It may stand still for visitors, and then shows its cover, which need not be in the file.
+      await until(() =>
+        t.page.evaluate(() => {
+          const player = document.querySelector("video");
+          if (player?.duration > 0 && player.paused) player.play().catch(() => {});
+          return player?.currentTime > 0;
+        })
+      );
+      await save(`threads ${code}`, await middle(), await byCode(code));
     }
-    if (done.length < 3) throw new Error(`only ${done.length} videos found on the profile`);
   },
 };
 
@@ -315,11 +344,15 @@ try {
     sent.clear();
     try {
       await PARTS[part]();
+      checkAddress();
     } catch (e) {
-      console.log(`${part}: ${e.message.split("\n")[0]}`);
-      results.push({ name: part, problems: [e.message.split("\n")[0]] });
-      await t.shot(`${part}-problem`).catch(() => {});
-      if (/login page/.test(e.message)) break;
+      const text = e.message.split("\n")[0];
+      results.push({ name: part, problems: [text] });
+      console.log(`${part}: ${text}`);
+      await t.shot(`problem-${part}`).catch(() => {});
+      const players = () => [...document.querySelectorAll("video")].map((v) => [v.paused ? "paused" : "playing", v.readyState, v.duration, v.currentTime, JSON.stringify(v.getBoundingClientRect())].join(" "));
+      console.log(t.page.url(), await t.page.evaluate(players).catch(() => []));
+      if (e instanceof LoginPage) break;
     }
   }
   controls.push(await control());
@@ -328,6 +361,7 @@ try {
   await t.close();
 }
 
+for (const row of results) if (!row.file && !row.problems.length) row.problems.push("not finished");
 for (const row of results.filter((r) => r.picture)) {
   const [width, height] = row.file.video.split(" ")[1].split("x").map(Number);
   row.likeness = await likeness(row.picture, { path: row.path, width, height, seconds: row.file.seconds });
@@ -336,13 +370,13 @@ for (const row of results.filter((r) => r.picture)) {
 fs.writeFileSync(path.join(t.shots, `../results-${Date.now()}.json`), JSON.stringify(results, null, 1));
 
 const cell = (value, width) => String(value ?? "").padEnd(width);
-console.log(`\n${cell("", 22)}${cell("result", 8)}${cell("player s", 10)}${cell("file s", 8)}${cell("MB", 7)}${cell("codecs", 24)}${cell("handed ms", 11)}${cell("started ms", 12)}${cell("likeness", 10)}name`);
+console.log(`\n${cell("", 27)}${cell("result", 8)}${cell("player s", 10)}${cell("file s", 8)}${cell("MB", 7)}${cell("codecs", 24)}${cell("handed ms", 11)}${cell("started ms", 12)}${cell("likeness", 10)}name`);
 for (const r of results) {
   console.log(
-    cell(r.name, 22) + cell(r.problems.length ? "FAIL" : "ok", 8) + cell(r.seconds?.toFixed(2), 10) + cell(r.file?.seconds, 8) + cell(r.file?.mb, 7) +
-      cell(r.file && `${r.file.video} ${r.file.audio ?? "(silent)"}`, 24) + cell(r.handed, 11) + cell(r.started, 12) + cell(r.likeness?.toFixed(3), 10) + (r.file?.name ?? r.problems.join("; "))
+    cell(r.name, 27) + cell(r.problems.length ? "FAIL" : "ok", 8) + cell(r.seconds?.toFixed(2), 10) + cell(r.file?.seconds, 8) + cell(r.file?.mb, 7) +
+      cell(r.file && `${r.file.video} ${r.file.audio ?? "(silent)"}`, 24) + cell(r.handed, 11) + cell(r.started, 12) + cell(r.likeness?.toFixed(3), 10) + (r.covered ? "(a dialog lay over the player) " : "") + (r.file?.name ?? r.problems.join("; "))
   );
-  if (r.file && r.problems.length) console.log(`${" ".repeat(22)}${r.problems.join("; ")}`);
+  if (r.file && r.problems.length) console.log(`${" ".repeat(27)}${r.problems.join("; ")}`);
 }
 console.log(`\nThe browser's own time for a file from this PC: ${controls.map((c) => c && `started after ${c.started} ms, 1 MB in ${c.took} ms`).join("; ")}`);
 const good = results.filter((r) => !r.problems.length).length;
