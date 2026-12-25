@@ -151,7 +151,7 @@ export async function serveCapture(port = 0) {
     const url = new URL(req.url, "http://x");
     const parts = decodeURIComponent(url.pathname).split("/").slice(1);
     hits.push({ path: url.pathname, time: Date.now(), frame: req.headers["sec-fetch-dest"] === "iframe" });
-    const send = (status, type, body, more = {}) => res.writeHead(status, { "content-type": type, "cache-control": "no-store", "access-control-allow-origin": "*", ...more }).end(body);
+    const send = (status, type, body) => res.writeHead(status, { "content-type": type, "cache-control": "no-store", "access-control-allow-origin": "*" }).end(body);
     const file = (...names) => {
       const at = path.join(...names);
       return names.slice(1).some((n) => n.includes("..")) || !fs.existsSync(at) || !fs.statSync(at).isFile() ? null : fs.readFileSync(at);
@@ -159,7 +159,7 @@ export async function serveCapture(port = 0) {
     try {
       if (parts[0] === "pages") {
         const body = file(here, "pages", ...parts.slice(1));
-        return body ? send(200, TYPES[".html"], body, { "x-frame-options": url.searchParams.has("deny") ? "DENY" : "ALLOWALL" }) : send(404, "text/plain", "");
+        return body ? send(200, TYPES[".html"], body) : send(404, "text/plain", "");
       }
       if (parts[0] === "favicon.ico") return res.writeHead(204).end();
       if (parts[0] === "npm") {
