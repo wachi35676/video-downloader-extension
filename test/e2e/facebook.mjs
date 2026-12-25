@@ -3,13 +3,14 @@
 // video, whole, with sound where the original has it.
 //
 //   node test/e2e/facebook.mjs                all of the pages below
-//   node test/e2e/facebook.mjs reels post     only these (short, group, feed and site exist as well)
+//   node test/e2e/facebook.mjs reels post     only these (short and feed exist as well)
 //   node test/e2e/facebook.mjs <address>      any other page; every video in view is saved
 //
 // Facebook is strict with visitors who are not signed in: this loads each page
 // once, counts the loads in .test/facebook-loads.log, and stops as soon as a
 // login is asked for. Do not run it in a loop.
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { serve } from "../bench/server.mjs";
@@ -32,10 +33,8 @@ const PAGES = {
 };
 // Not part of the usual run: more kinds of pages, whose videos may be gone one day.
 const MORE = {
-  short: { url: "https://fb.watch/wx6IVNMKpy/", id: "974159357849080" }, // a short link
-  group: { url: "https://www.facebook.com/groups/1513990329015294/posts/d41d8cd9/2013209885760000/?app=fbl" },
+  short: { url: "https://fb.watch/a6Hq7Wq__5", id: "637638560246579" }, // a short link
   feed: { url: "https://www.facebook.com/watch/" },
-  site: { url: "http://www.unique-almeria.com/mini-hollywood.html", embedded: true }, // somebody's site with the embedded player
 };
 
 const args = process.argv.slice(2);
@@ -97,6 +96,22 @@ async function stopRecording(t) {
   return began;
 }
 
+/** Does a recording have the same moving pictures twice? Returns the seconds of both, or null. */
+function repeated(file) {
+  const [rate, size] = [4, 40 * 24];
+  const { stdout } = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-map", "0:v", "-vf", `fps=${rate},scale=40:24,format=gray`, "-f", "rawvideo", "-"], { maxBuffer: 1 << 28 });
+  const frames = Array.from({ length: Math.floor(stdout.length / size) }, (_, i) => stdout.subarray(i * size, (i + 1) * size));
+  const differ = (a, b) => a.reduce((sum, light, i) => sum + Math.abs(light - b[i]), 0) / size;
+  const moves = frames.map((frame, i) => i > 0 && differ(frame, frames[i - 1]) > 5);
+  for (let gap = rate; gap < frames.length; gap++)
+    for (let i = 0, same = 0, moved = 0; i + gap < frames.length; i++) {
+      if (differ(frames[i], frames[i + gap]) > 2) same = moved = 0;
+      else [same, moved] = [same + 1, moved + moves[i]];
+      if (same >= 2 * rate && moved >= 3) return [(i + 1 - same) / rate, (i + 1 - same + gap) / rate];
+    }
+  return null;
+}
+
 /**
  * Makes the page a tab that was left open for days: by its clock, no address
  * works any more. The script then asks once for the video's own page; from that
@@ -136,6 +151,7 @@ async function check(t, video, { id, seconds, live } = {}) {
   const likes = file && !file.error ? moments.map((time) => compare(seen && { ...seen, time }, path.join(t.downloads, file.name))).filter((l) => l != null) : [];
   const like = likes.length ? Math.max(...likes) : null;
   const length = seen?.duration || seconds;
+  const twice = file && live && repeated(path.join(t.downloads, file.name));
   const wrong = [
     saved.error,
     error,
@@ -145,6 +161,7 @@ async function check(t, video, { id, seconds, live } = {}) {
     expected && source && source.id !== `facebook:${expected}` && `video ${source.id} instead of ${expected}`,
     file && !live && !(Math.abs(file.seconds - length) <= Math.max(0.7, length * 0.01)) && `length ${file.seconds} instead of ${length}`,
     file && live && !(file.seconds > 10 && file.seconds < 90) && `${file.seconds} s of about 20 s`,
+    twice && `what is at ${twice[0]} s comes again at ${twice[1]} s`,
     file && !file.video && "no picture",
     file && !file.audio && (sound || !source?.silent) && "no sound",
     file?.video && !/^h264/.test(file.video) && file.video,
@@ -177,7 +194,6 @@ try {
     const url = new URL(page.url, bench.url).href;
     countLoad(url);
     await t.open(url, 3000);
-    if (page.embedded) await t.page.locator('iframe[src*="facebook.com/plugins/"]').first().scrollIntoViewIfNeeded({ timeout: 20_000 }).catch(() => {});
     for (let i = 0, last; i <= (page.next ?? 0); i++) {
       let videos;
       try {
