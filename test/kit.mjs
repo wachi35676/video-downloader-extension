@@ -31,9 +31,6 @@ const slots = () => {
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Whoever uses this PC comes first: the browsers and ffmpeg inherit this.
-os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
-
 // Edge signs a new profile in with the Windows account by itself
 // (msImplicitSignin). Tests must not carry anyone's account. A second
 // --disable-features replaces the first, so this repeats Playwright's own list.
