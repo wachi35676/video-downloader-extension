@@ -43,7 +43,7 @@ export function fromStore(store, key, post) {
     const record = store.get(id);
     if (!record) continue;
     if (typeof record.url === "string" && keyOf(record.url) === key) variants.push(record);
-    else if (typeof record.string_value === "string" && record.string_value.includes(key)) found.push(record.string_value); // a card
+    else if (record.key === "unified_card") found.push(whole(store, record));
     else if (post && record.rest_id === post && (record.details || record.legacy)) found.push(whole(store, record));
   }
   return found;
