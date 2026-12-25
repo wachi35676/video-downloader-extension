@@ -70,26 +70,27 @@ const reversed = (s) => [...s].reverse().join("");
 const N = "aBcD1234";
 const MOVED = `x${reversed(N)}`;
 const signature = (v, itag) => `sig-${itag}-${v.id}`;
+const VERSION = 20444; // base.js's own number; signatures are made for the number a request names
 
-/** The formats as the page's own player gets them (no addresses), or as the MWEB client does. */
-function formats(v, withAddresses, base) {
+/** The formats as the page's own player gets them (no addresses), or, given `forVersion`, as the MWEB client does. */
+function formats(v, base, forVersion) {
   return formatsOf({ seconds: v.seconds, stamp: v.stamp, tall: v.tall, dubs: v.dubs }).map(({ signatureCipher, ...f }) => {
     const kind = f.itag === 137 ? "video" : f.itag === 140 ? "audio" : null;
     const size = kind ? fs.statSync(file(kind, v)).size : Number(f.contentLength);
     const url = `${base}/videoplayback?expire=1&id=o-${v.id}&itag=${f.itag}&lmt=${f.lastModified}&c=MWEB&n=${N}&clen=${size}&video=${v.id}&track=${encodeURIComponent(f.audioTrack?.displayName.split(" ").at(-1) ?? "")}`;
     // What base.js turns back into the signature: reversed, and three letters too many.
-    const s = reversed(`abc${signature(v, f.itag)}`);
-    return { ...f, contentLength: String(size), ...(withAddresses && { signatureCipher: new URLSearchParams({ s, sp: "sig", url }).toString() }) };
+    const s = reversed(`${forVersion === VERSION ? "abc" : "other"}${signature(v, f.itag)}`);
+    return { ...f, contentLength: String(size), ...(forVersion && { signatureCipher: new URLSearchParams({ s, sp: "sig", url }).toString() }) };
   });
 }
 
 const details = (v) => ({ videoId: v.id, title: v.title, author: v.author, lengthSeconds: String(Math.round(v.seconds)), isLiveContent: false });
 
 /** What a page's own player knows about a video, and the requests it will send for it. */
-const known = (v) => ({ ...v, response: { videoDetails: details(v), playabilityStatus: { status: "OK" }, streamingData: { adaptiveFormats: formats(v, false, "") } }, requests: Object.fromEntries([false, true].map((real) => [real ? "real" : "cold", playerRequest({ stamp: v.stamp, token: tokenOf(v, real), video: v.tall ? 136 : 137, buffered: real })])) });
+const known = (v) => ({ ...v, response: { videoDetails: details(v), playabilityStatus: { status: "OK" }, streamingData: { adaptiveFormats: formats(v) } }, requests: Object.fromEntries([false, true].map((real) => [real ? "real" : "cold", playerRequest({ stamp: v.stamp, token: tokenOf(v, real), video: v.tall ? 136 : 137, buffered: real })])) });
 
 function page(kind, id, options) {
-  const config = { INNERTUBE_CONTEXT: { client: { clientName: "WEB", clientVersion: "2.0", hl: "en", gl: "PK", visitorData: VISITOR } }, STS: 20444, PLAYER_JS_URL: `/s/player/${PLAYER_ID}/player_ias.vflset/en_US/base.js`, LOGGED_IN: false };
+  const config = { INNERTUBE_CONTEXT: { client: { clientName: "WEB", clientVersion: "2.0", hl: "en", gl: "PK", visitorData: VISITOR } }, STS: "build" in options ? 20444001 : VERSION, PLAYER_JS_URL: `/s/player/${"build" in options ? "0dd8a11d" : PLAYER_ID}/player_ias.vflset/en_US/base.js`, LOGGED_IN: false };
   const at = SHORTS.findIndex((v) => v.id === id);
   const list = kind === "shorts" && at >= 0 ? SHORTS : [VIDEOS.get(id) ?? WATCH];
   const site = { kind, at: Math.max(at, 0), options, videos: list.map(known), advert: known(ADVERT), other: known(TINY) };
@@ -102,14 +103,16 @@ function page(kind, id, options) {
 function reply(body, base) {
   const v = VIDEOS.get(body.videoId);
   if (!v) return { playabilityStatus: { status: "ERROR", reason: "Video unavailable" } };
-  return { responseContext: {}, playabilityStatus: { status: "OK", playableInEmbed: true }, videoDetails: details(v), streamingData: { expiresInSeconds: "21540", formats: [], adaptiveFormats: formats(v, true, base) } };
+  const version = body.playbackContext?.contentPlaybackContext?.signatureTimestamp ?? -1;
+  return { responseContext: {}, playabilityStatus: { status: "OK", playableInEmbed: true }, videoDetails: details(v), streamingData: { expiresInSeconds: "21540", formats: [], adaptiveFormats: formats(v, base, version) } };
 }
 
 // --- The server --------------------------------------------------------------------
 
 /**
  * `delay`: ms before any answer; `mbps`: the line's speed, shared by all;
- * `answer(request)`: may answer something else (return true when it did).
+ * `answer(request)`: may answer something else (return true when it did), or
+ * keep it waiting (return a promise).
  */
 export async function serve({ delay = 30, mbps = 300 } = {}) {
   make();
@@ -140,7 +143,7 @@ export async function serve({ delay = 30, mbps = 300 } = {}) {
     await new Promise((r) => setTimeout(r, site.delay));
     const html = (text) => res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": ["VISITOR_INFO1_LIVE=secret; Path=/; Domain=youtube.com; Secure; SameSite=None", "SID=secret; Path=/; Domain=youtube.com; Secure"] }).end(text);
     const open = { "access-control-allow-origin": "*" };
-    if (site.answer?.({ url, host, req, res, body, entry })) return;
+    if (await site.answer?.({ url, host, req, res, body, entry })) return;
 
     if (host.endsWith(".googlevideo.com")) {
       if (req.method === "POST") return res.writeHead(200, open).end("media"); // the page's own player

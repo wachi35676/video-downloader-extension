@@ -28,7 +28,7 @@ const url = (path) => `https://www.youtube.com/${path}`;
 const own = (from) => site.log.slice(from).filter((e) => e.path === "/youtubei/v1/player" || e.path.startsWith("/s/player/") || (e.host.endsWith("googlevideo.com") && e.method === "GET"));
 
 /** Saves what is on screen and checks that it is `video`, whole, H.264 with AAC, without cookies. */
-async function saves(video, { options, title } = {}) {
+async function saves(video, { options, title, playerRequests = 1 } = {}) {
   const from = site.log.length;
   await said();
   const r = await t.save(undefined, options);
@@ -41,7 +41,7 @@ async function saves(video, { options, title } = {}) {
   const asked = own(from);
   assert.deepEqual(asked.filter((e) => e.cookies), [], "no cookies in the extension's requests");
   assert.deepEqual(asked.filter((e) => e.status >= 400), [], "nothing refused");
-  assert.equal(asked.filter((e) => e.path === "/youtubei/v1/player").length, 1, "one player request");
+  assert.equal(asked.filter((e) => e.path === "/youtubei/v1/player").length, playerRequests, "player requests");
   return { took: r.took, file: r.file, messages, asked };
 }
 
@@ -150,6 +150,16 @@ try {
     await t.open(url(`watch?v=${DUBBED.id}`), 2500);
     const { asked } = await saves(DUBBED);
     assert.deepEqual([...new Set(asked.filter((e) => e.itag === 140).map((e) => e.track))], ["original"]);
+  });
+
+  await check("the page runs another build of the player script", async () => {
+    await t.open(url(`shorts/${SHORTS[4].id}?build`), 2500);
+    // Not at hand yet, and slow: the page's number is tried first, and is wrong.
+    site.answer = ({ url }) => url.pathname.startsWith("/s/player/") && new Promise((r) => setTimeout(r, 1500));
+    await saves(SHORTS[4], { playerRequests: 2 });
+    await key("ArrowDown");
+    await t.wait(1200);
+    await saves(SHORTS[5]);
   });
 
   await check("only the stand-in token, and a file small enough for it", async () => {
