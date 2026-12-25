@@ -130,6 +130,16 @@ test("facts that do not fit the element are not used", async () => {
   assert.equal(saved(await answer(one({ duration: 10.01, mark: "70002" })))[0], "facebook:70001");
 });
 
+test("an element that plays a plain file says itself what it is", async () => {
+  const [video] = draw([], [{ props: [player("70001", 10)], duration: 10 }]);
+  video.currentSrc = `${address("sd70001")}&_nc_sc=1`;
+  assert.deepEqual(saved(await answer(video)), ["facebook:70001", "Facebook - 70001", "hd70001"]); // the same video, larger
+  video.currentSrc = address("something-else");
+  assert.equal((await answer(video)).source, null); // the worker then takes the element's own file
+  video.currentSrc = "blob:https://www.facebook.com/1";
+  assert.equal(saved(await answer(video))[0], "facebook:70001");
+});
+
 test("without the site's store, the name comes from the page's scripts", async () => {
   scripts = [script('{"unrelated":1}'), script(JSON.stringify({ data: { id: "70001", title: { text: "Launch" }, owner: { name: "NASA" } } }))];
   const [video] = draw([], [{ props: [player("70001", 10)], duration: 10 }]);

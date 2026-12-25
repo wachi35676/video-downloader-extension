@@ -90,9 +90,11 @@ const firstText = (record, store, ...paths) => {
 };
 // Reels shared from Instagram belong to an InstagramUserV2, which has a username.
 const ownerOf = (record, store) => firstText(record, store, "owner.name", "owner.owner_as_page.name", "video_owner.name", "owner.username", "video_owner.username");
-const authorOf = (story, store) => ownerOf(read(story, "short_form_video_context", store), store) ?? firstText(story, store, "actors.name");
-const textOf = (story, store) => firstText(story, store, "message", "comet_sections.message.story.message");
-const factsOfStory = (story, store) => ({ owner: authorOf(story, store), text: textOf(story, store) });
+// A post has actors and a message, a comment an author and a body, a day's stories their owner.
+const authorOf = (post, store) => ownerOf(read(post, "short_form_video_context", store), store) ?? firstText(post, store, "actors.name", "author.name", "story_bucket_owner.name");
+const textOf = (post, store) => firstText(post, store, "message", "comet_sections.message.story.message", "body");
+const isPost = (value) => isObject(value.message) || Array.isArray(value.actors) || isObject(value.author) || isObject(value.story_bucket_owner);
+const factsOfPost = (post, store) => ({ owner: authorOf(post, store), text: textOf(post, store) });
 
 /** Everything a record of a video says. */
 export function factsOf(record, store = plainJson) {
@@ -117,11 +119,11 @@ export function fromStore(source, id) {
   if (!record) return null;
   const facts = factsOf(record, source);
   if (!facts.text || !facts.owner) {
-    // Posts name their video, not always the other way round:
-    // client:<story>:attachments:0 { media: { __ref: <id> } }
+    // Posts and comments name their video, not always the other way round:
+    // client:<post>:attachments:0… { media: { __ref: <id> } }
     for (const key of source.getRecordIDs?.() ?? []) {
-      const [, story] = key.match(/^client:(.+):attachments(?:\([^)]*\))?:\d+$/) ?? [];
-      if (story && source.get(key)?.media?.__ref === id) merge(facts, factsOfStory(source.get(story), source));
+      const [, post] = key.match(/^client:(.+?):attachments\b/) ?? [];
+      if (post && source.get(key)?.media?.__ref === id) merge(facts, factsOfPost(source.get(post), source));
     }
   }
   return facts;
@@ -133,12 +135,12 @@ export function fromJson(json, id) {
   const stack = [[json, null]];
   while (stack.length) {
     const [value, around] = stack.pop();
-    let story = around;
+    let post = around;
     if (!Array.isArray(value)) {
-      if (isObject(value.message) || Array.isArray(value.actors)) story = value;
-      if ([value.id, value.video_id, value.videoId].includes(id)) merge(facts, merge(factsOf(value), story && factsOfStory(story, plainJson)));
+      if (isPost(value)) post = value;
+      if ([value.id, value.video_id, value.videoId].includes(id)) merge(facts, merge(factsOf(value), post && factsOfPost(post, plainJson)));
     }
-    for (const child of Object.values(value)) if (isObject(child)) stack.push([child, story]);
+    for (const child of Object.values(value)) if (isObject(child)) stack.push([child, post]);
   }
   return Object.keys(facts).length ? facts : null;
 }

@@ -219,6 +219,36 @@ test("the same feed as the site's replies have it: nested, the text in a section
   }
 });
 
+test("a video in a comment, one of several in a post, and a story: whose is it?", () => {
+  const video = (id) => ({ __typename: "Video", id, playable_url: address(`v${id}`) });
+  const records = store({
+    P: { actors: { __refs: ["1"] }, message: { __ref: "client:P:message" } },
+    "client:P:message": { text: "the post" },
+    "client:P:attachments:0": { all_subattachments: { __ref: "client:P:attachments:0:all_subattachments" } },
+    "client:P:attachments:0:all_subattachments:nodes:1": { media: { __ref: "81" } },
+    C: { author: { __ref: "2" }, body: { __ref: "client:C:body" } },
+    "client:C:body": { text: "the comment" },
+    "client:C:attachments:0:styles:attachment": { media: { __ref: "82" } },
+    1: { name: "Ann" },
+    2: { name: "Bob" },
+    81: video("81"),
+    82: video("82"),
+  });
+  assert.equal(nameOf(fromStore(records, "81")), "Ann - the post");
+  assert.equal(nameOf(fromStore(records, "82")), "Bob - the comment");
+
+  const nested = {
+    node: {
+      actors: [{ name: "Ann" }],
+      message: { text: "the post" },
+      feedback: { comments: [{ author: { name: "Bob" }, body: { text: "the comment" }, attachments: [{ media: video("82") }] }] },
+    },
+    bucket: { story_bucket_owner: { name: "Cid" }, unified_stories: { edges: [{ node: { attachments: [{ media: video("83") }] } }] } },
+  };
+  assert.equal(nameOf(fromJson(nested, "82")), "Bob - the comment");
+  assert.equal(nameOf({ id: "83", ...fromJson(nested, "83") }), "Cid - 83");
+});
+
 const DELIVERY = {
   progressive_urls: [
     { progressive_url: address("sd", { width: 640 }), failure_reason: null, metadata: { quality: "SD" } },

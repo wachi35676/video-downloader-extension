@@ -49,15 +49,20 @@ async function ownPage(id) {
   return reply.ok ? jsonIn(await reply.text()) : [];
 }
 
+const pathOf = (url) => (/^https?:/.test(url) ? new URL(url).pathname : null);
+
 /**
- * A second sign that the facts are about this very element: it is marked with
- * the same id, or what it plays is exactly as long.
+ * A second sign that the facts are about this very element, besides React's
+ * props: it plays one of their files, it is marked with the same id, or what
+ * it plays is exactly as long.
  */
-function belongs(video, id, seconds) {
+function belongs(video, facts, seconds) {
+  const plays = pathOf(video.currentSrc);
+  if (plays) return [facts.hd, facts.sd].some((url) => pathOf(url) === plays);
   const real = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null; // unknown until it loads, endless when live
   const off = real && seconds ? Math.abs(real - seconds) : null;
   const mark = markOf(video);
-  if (mark && id && mark !== id) return off !== null && off < 0.1;
+  if (mark && facts.id && mark !== facts.id) return off !== null && off < 0.1;
   return off === null || off <= Math.max(2, seconds * 0.03);
 }
 
@@ -75,7 +80,7 @@ async function resolve(video) {
     if (!sourceOf(facts)) add(fromTexts(await ownPage(id), id));
   }
   const source = sourceOf(facts);
-  return source && belongs(video, id, source.duration) ? source : null;
+  return source && belongs(video, facts, source.duration) ? source : null;
 }
 
 site({ name: "facebook", resolve });
