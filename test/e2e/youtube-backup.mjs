@@ -34,11 +34,11 @@ await t.worker.evaluate(() => {
 const said = () => t.worker.evaluate(() => said.splice(0));
 
 /** Saves what is on screen and checks that it is this clip, whole, and that no rule was broken on the way. */
-async function saves(name, { hz = clip(name).formats.find((f) => f.hz).hz, wide = clip(name).formats.find((f) => f.file).width, ...options } = {}) {
+async function saves(name, { hz = clip(name).formats.find((f) => f.hz).hz, wide = clip(name).formats.find((f) => f.file).width, state = "done", ...options } = {}) {
   await said();
   const from = site.log.length;
   const r = await t.save(undefined, options);
-  assert.equal(r.state, "done", `${r.state}: ${(await said()).at(-1)?.text} ${JSON.stringify(r)}\n${media.story()}`);
+  assert.equal(r.state, state, `${r.state}: ${(await said()).at(-1)?.text} ${JSON.stringify(r)}\n${media.story()}`);
   const file = look(path.join(t.downloads, r.file.name));
   const { seconds, title } = clip(name);
   assert.ok(Math.abs(file.seconds - seconds) < 0.15, `${file.seconds} s instead of ${seconds}`);
@@ -100,7 +100,9 @@ try {
     const from = site.log.length;
     assert.equal((await t.save()).state, "failed"); // It finds nothing here.
     assert.equal(media.log.length, 0);
-    assert.ok(site.log.slice(from).some((e) => e.path === "/youtubei/v1/player"), "the other way had its turn");
+    // The other way begins with YouTube's player script, which these pages don't name.
+    const asked = site.log.slice(from).map((e) => e.path);
+    assert.ok(asked.includes("/iframe_api"), `the other way had its turn: ${asked}`);
   });
 
   await check("dubbed: the original language", {}, async () => {
@@ -121,7 +123,7 @@ try {
 
   await check("feed: the next Short, and a swipe while it is saved", { seconds: 4, delay: 700 }, async () => {
     await t.open(url("shorts/", "short", `?then=${clip("dubbed").videoId}`), 2500);
-    const job = saves("short", { hz: 440 });
+    const job = saves("short", { hz: 440, state: "idle" }); // By then the button is the next Short's.
     await t.wait(2500);
     await t.page.keyboard.press("ArrowDown");
     const first = sum(await job);
