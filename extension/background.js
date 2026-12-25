@@ -5,11 +5,14 @@
 //                  has its file; everything about downloads hangs on it
 //   capture.js     loads a page once more with a recorder in it, when no other
 //                  way led to the video and the person has said yes
+//   fresh.js       a new build in the extension's folder, and pages that were
+//                  open before the extension was
 //   this file      what every tab loads: streams and media files, so that a
 //                  player that shows only a blob: address can be saved too
 
 import "./capture.js";
 import "./save.js";
+import "./fresh.js";
 import { isStreamType, isStreamUrl, sameStream } from "./seen.js"; // which stream is whose
 
 // --- Stream detection ---------------------------------------------------

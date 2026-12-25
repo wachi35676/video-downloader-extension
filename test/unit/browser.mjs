@@ -11,13 +11,23 @@
 //   await edge.run(60_000);
 //   edge.files, button.state
 
+import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import * as esbuild from "esbuild";
 
 const ID = "abcdefghijklmnopabcdefghijklmnop";
 const root = path.resolve(import.meta.dirname, "../..");
-const { outputFiles } = await esbuild.build({ entryPoints: [path.join(root, "extension/background.js")], bundle: true, format: "iife", write: false, logLevel: "error" });
+// The number of the build (scripts/build.mjs) is another one for every browser here.
+const number = {
+  name: "number",
+  setup(build) {
+    build.onResolve({ filter: /dist\/build\.js$/ }, () => ({ path: "build.js", namespace: "number" }));
+    build.onLoad({ filter: /./, namespace: "number" }, () => ({ contents: "export const BUILD = globalThis.BUILD;" }));
+  },
+};
+const { outputFiles } = await esbuild.build({ entryPoints: [path.join(root, "extension/background.js")], bundle: true, format: "iife", write: false, logLevel: "error", plugins: [number] });
+const manifest = JSON.parse(fs.readFileSync(path.join(root, "extension/manifest.json"), "utf8"));
 const script = new vm.Script(outputFiles[0].text, { filename: "worker.js" });
 
 // --- Servers --------------------------------------------------------------------------
@@ -93,6 +103,7 @@ const settle = async () => {
 const INVALID_NAME = /[\p{Cc}\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}"*:<>?|~]|^[\s.]|^(con|prn|aux|nul|clock\$|com\d|lpt\d)(\.|$)/iu;
 const ERRORS = { 401: "SERVER_UNAUTHORIZED", 403: "SERVER_FORBIDDEN", 404: "SERVER_BAD_CONTENT" };
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+const matches = (pattern, url) => new RegExp(`^${pattern.replace(/[.?+^$()|]/g, "\\$&").replace("*:", "https?:").replace("*\\.", "([^/]+\\.)?").replace(/\*/g, ".*")}$`).test(url);
 
 export class Browser {
   clock = new Clock();
@@ -116,6 +127,14 @@ export class Browser {
   diskFull = false;
   refuses = null; // names it does not take, beside the ones Edge does not
   inPage = {}; // what functions run inside a page answer, by name (extension/in-page.js)
+  code = "build 1"; // what the worker is made of …
+  folder = "build 1"; // … and what lies in the extension's folder; null: nothing
+  folderReads = 0;
+  sticks = false; // loading the extension again brings the old code all the same
+  reloads = 0;
+  local = {}; // chrome.storage.local
+  popupOpen = false;
+  injected = []; // files put into pages: "tab/frame world files"
   badge = "";
 
   /** @param servers address -> answer, or a function of the request */
@@ -175,6 +194,7 @@ export class Browser {
       },
       navigator: Object.defineProperty({ storage: { getDirectory: async () => ({ keys: async function* () { yield* [...browser.disk]; }, removeEntry: async (name) => void browser.disk.delete(name) }) } }, "onLine", { get: () => browser.online }),
       console: { log() {}, debug() {}, warn() {}, error: (...parts) => browser.problems.push(parts.map((p) => p?.stack ?? String(p)).join(" ")) },
+      BUILD: this.code,
       ...{ URL, URLSearchParams, TextEncoder, TextDecoder, Response, Headers, DOMException, performance, crypto, btoa, atob, structuredClone },
     };
     context.globalThis = context.self = context;
@@ -192,7 +212,20 @@ export class Browser {
   // An event starts the worker when it is not running.
   #emit(name, ...args) {
     if (!this.worker) this.start();
-    return (this.worker.listeners[name] ?? []).map((listener) => listener(...args));
+    return (this.worker?.listeners[name] ?? []).map((listener) => listener(...args));
+  }
+
+  /** chrome.runtime.reload(): everything of the extension ends, and is loaded from its folder. The pages and the downloads stay. */
+  reload() {
+    this.reloads++;
+    this.kill();
+    this.closeDocument();
+    this.storage = {};
+    this.rules.clear();
+    this.popupOpen = false;
+    if (!this.sticks) this.code = this.folder;
+    for (const button of this.tabs.values()) button.dead = true;
+    this.clock.set(() => this.#emit("installed", { reason: "update" }), 150);
   }
 
   /** Everything ends, and starts again: only the download list and the files are still there. */
@@ -241,12 +274,14 @@ export class Browser {
       runtime: {
         id: ID,
         getURL: (p) => `chrome-extension://${ID}/${p}`,
+        getManifest: () => copy(manifest),
         onMessage: event("message"),
         onMessageExternal: event("external"),
         onStartup: event("startup"),
         onInstalled: event("installed"),
         ...calls("runtime", {
-          getContexts: () => (browser.document ? [{}] : []),
+          getContexts: ({ contextTypes }) => [...(browser.document && contextTypes.includes("OFFSCREEN_DOCUMENT") ? [{}] : []), ...(browser.popupOpen && contextTypes.includes("POPUP") ? [{}] : [])],
+          reload: () => browser.reload(),
           sendMessage: (m) => browser.#toOffscreen(copy(m)),
         }),
       },
@@ -259,6 +294,11 @@ export class Browser {
             browser.storage = all;
           },
         }),
+        local: calls("local", {
+          get: (key) => copy(key in browser.local ? { [key]: browser.local[key] } : {}),
+          set: (values) => void Object.assign(browser.local, copy(values)),
+          remove: (key) => void delete browser.local[key],
+        }),
       },
       tabs: {
         TAB_ID_NONE: -1,
@@ -266,15 +306,32 @@ export class Browser {
         onRemoved: event("tabs.removed"),
         ...calls("tabs", {
           get: async () => ({}),
+          query: ({ url }) => [...new Map([...browser.tabs.values()].filter(({ sender }) => [url].flat().some((pattern) => matches(pattern, sender.url))).map(({ sender }) => [sender.tab.id, { ...sender.tab }])).values()],
           sendMessage(tabId, message, { documentId, frameId } = {}) {
-            const button = browser.tabs.get(documentId) ?? [...browser.tabs.values()].find(({ sender }) => sender.tab.id === tabId && sender.frameId === frameId);
-            if (!button) throw new Error("Could not establish connection. Receiving end does not exist.");
-            return button.hear(copy(message));
+            const frames = [...browser.tabs.values()].filter(({ sender, dead }) => !dead && sender.tab.id === tabId);
+            const heard = documentId || frameId !== undefined ? [frames.find(({ sender }) => sender.documentId === documentId) ?? frames.find(({ sender }) => sender.frameId === frameId)].filter(Boolean) : frames;
+            if (!heard.length) throw new Error("Could not establish connection. Receiving end does not exist.");
+            return heard.map((button) => button.hear(copy(message))).find((answer) => answer !== undefined);
           },
         }),
       },
       webRequest: { onHeadersReceived: event("wr1"), onBeforeRequest: event("wr2") },
-      scripting: calls("scripting", { executeScript: async ({ func, args = [] }) => [{ result: copy(await browser.inPage[func.name]?.(...copy(args))) ?? null }] }),
+      scripting: calls("scripting", {
+        async executeScript({ target: { tabId, frameIds, documentIds }, func, args = [], files, world = "ISOLATED" }) {
+          const frames = [...browser.tabs.values()].filter(({ sender }) => sender.tab.id === tabId && (frameIds ?? [sender.frameId]).includes(sender.frameId) && (documentIds ?? [sender.documentId]).includes(sender.documentId));
+          const results = (answer) => frames.map((button) => ({ frameId: button.sender.frameId, documentId: button.sender.documentId, result: answer(button) }));
+          if (func?.name === "whatIsHere") return results(({ dead, site, sender }) => ({ host: new URL(sender.url).hostname, button: !dead, site }));
+          if (func) return [{ result: copy(await browser.inPage[func.name]?.(...copy(args))) ?? null }];
+          if (!frames.length) throw new Error("No document with that id");
+          return results((button) => {
+            browser.injected.push(`${tabId}/${button.sender.frameId} ${world} ${files}`);
+            if (world === "MAIN") button.site = true;
+            if (!files.includes("dist/button.js")) return;
+            if (!button.dead) browser.problems.push(`two buttons in tab ${tabId}`);
+            button.dead = false;
+          });
+        },
+      }),
       i18n: { getMessage: (key, values) => (key ? [key, ...[values ?? []].flat()].join("|") : "") },
       action: calls("action", { setBadgeText: ({ text }) => void (browser.badge = text), setBadgeBackgroundColor() {}, setTitle() {} }),
       notifications: { onClicked: event("notification"), create: (id, options) => void browser.notifications.push({ id, message: options.message }), clear() {}, getAll: async () => ({}) },
@@ -343,6 +400,11 @@ export class Browser {
   #fetch(url, { headers = {}, signal } = {}, life) {
     return new Promise((resolve, reject) => {
       if (!life.alive) return;
+      if (String(url) === `chrome-extension://${ID}/dist/build.js`) {
+        this.folderReads++;
+        const text = `export const BUILD = "${this.folder}";\n`;
+        return void this.clock.set(() => (this.folder ? resolve(new Response(text)) : reject(new TypeError("Failed to fetch"))), 2, { owner: life });
+      }
       const answer = this.#ask(String(url), "look");
       signal?.addEventListener("abort", () => life.alive && reject(signal.reason));
       if (answer.hangs) return;
@@ -521,6 +583,7 @@ export class Browser {
       this.blobs.set(job.blob, { size });
       say({ type: "stream-done", files: [{ url: job.blob, suffix: "", ext: m.ext ?? ".mp4", size }], ...(silent && { silent }) });
     };
+    job.say = say;
     const answers = (m.candidates ?? [m.url]).map((url) => this.#ask(url + (m.tag ?? ""), "offscreen"));
     const bad = answers.find((a) => a.hangs || a.refuses || a.status >= 400 || a.type.startsWith("text/"));
     const [answer] = answers;
@@ -542,12 +605,15 @@ export class Browser {
   // --- A page with a button -----------------------------------------------------------------
 
   /** A tab (one frame) whose button behaves as src/button does. */
-  button({ tabId = 7, url = "https://www.site.example/post/1", documentId = `doc-${tabId}`, visible = true } = {}) {
+  button({ tabId = 7, frameId = 0, url = "https://www.site.example/post/1", documentId = `doc-${tabId}${frameId ? `-${frameId}` : ""}`, visible = true, dead = false } = {}) {
     const browser = this;
-    const sender = { id: ID, tab: { id: tabId, url }, frameId: 0, documentId, url, origin: new URL(url).origin };
+    const sender = { id: ID, tab: { id: tabId, url }, frameId, documentId, url, origin: new URL(url).origin };
     const button = {
       sender,
       visible,
+      dead, // there is none, or the extension was loaded again and it reaches nobody any more
+      site: !dead, // the site's own script, which goes on without an extension
+      near: false, // it is up, or a click is still with the site's own script
       states: [], // every state, once
       messages: [],
       clicks: 0,
@@ -562,6 +628,7 @@ export class Browser {
         return this.messages.findLast((m) => m.id === id);
       },
       hear(m) {
+        if (m.type === "save-near") return this.near || undefined;
         this.messages.push({ ...m, at: browser.clock.now });
         const word = m.live ? "live" : m.paused ? "paused" : m.state;
         if (this.states.at(-1) !== word) this.states.push(word);
@@ -569,6 +636,7 @@ export class Browser {
       },
       ask: (message) =>
         new Promise((resolve, reject) => {
+          if (button.dead) return reject(new Error("Extension context invalidated."));
           if (!browser.worker) browser.start();
           const life = browser.worker;
           const waits = life.listeners.message.map((listener) => listener(copy(message), sender, (answer) => resolve(copy(answer))));
