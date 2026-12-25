@@ -324,7 +324,9 @@ function shown(save, { asking, ...show }) {
   }
   const last = told.get(save.key) ?? { at: 0, progress: 0 };
   const moved = Math.abs((show.progress ?? 0) - (last.progress ?? 0)) >= 0.01;
-  if (moved || Date.now() - last.at > STILL_HERE || ["state", "paused", "live", "text"].some((name) => before[name] !== save.show[name])) say(save);
+  // Which player is recorded counts once, when that is known.
+  const news = !before.path !== !save.show.path || ["state", "paused", "live", "waiting", "text"].some((name) => before[name] !== save.show[name]);
+  if (news || moved || Date.now() - last.at > STILL_HERE) say(save);
 }
 
 function say(save) {

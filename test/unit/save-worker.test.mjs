@@ -453,6 +453,28 @@ test("a recording that cannot be made is not offered again, and says why", async
   assert.deepEqual([button.state, button.last.record, edge.remains], ["failed", undefined, []]);
 });
 
+test("the button hears at once which player is recorded, and that the person has to start it", async () => {
+  const edge = new Browser({ [SITE + "post/1"]: video(90e6, { speed: 1e6 }) });
+  const button = edge.button();
+  button.click({ record: true, look: {} });
+  await edge.run(5_000);
+  const [job] = edge.document.jobs.values();
+  edge.clock.clear(job.timer); // only what follows is said
+  const says = async (extra) => {
+    job.say({ type: "stream-progress", recording: true, progress: 0.05, total: null, ...extra });
+    await edge.run(100);
+    return [button.last.path, !!button.last.waiting];
+  };
+  const path = [0, "video"];
+  await says({});
+  assert.deepEqual(await says({ path }), [path, false]);
+  assert.deepEqual(await says({ path, waiting: true }), [path, true]);
+  assert.deepEqual(await says({ path, waiting: false }), [path, false]);
+  const { length } = button.messages;
+  await says({ path, waiting: false });
+  assert.equal(button.messages.length, length, "nothing new, nothing said");
+});
+
 test("recordings take no place from other saves", async () => {
   const pages = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`${SITE}r/${i}`, video(90e6, { speed: 1e6 })]));
   const edge = new Browser({ ...pages, [M3U8]: video() });
