@@ -111,6 +111,7 @@ try {
     rows.push({ id: String(id).slice(-40), ok: !why, why, took: r.took, like, sound, ...r.file });
     console.log(why ? "FAIL" : "ok  ", JSON.stringify(rows.at(-1)));
     if (why) await t.shot(`fail-${i}`);
+    if (why && process.env.VDL_STOP) break; // a site that says no is left alone
   }
 } finally {
   const took = rows.filter((r) => r.ok).map((r) => r.took).sort((a, b) => a - b);
