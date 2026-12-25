@@ -1,22 +1,9 @@
 // Live streams, recorded until the worker says stop. Here Mediabunny follows
-// the playlists (HLS; DASH through dash.js). It only gets to see the version
-// that plan.js has chosen.
+// the playlists; live-source.js gives it what it reads.
 
-import {
-  ALL_FORMATS,
-  BufferSource,
-  Conversion,
-  ConversionCanceledError,
-  CustomPathedSource,
-  Input,
-  Logging,
-  LogLevel,
-  UrlSource,
-} from "mediabunny";
+import { ALL_FORMATS, Conversion, ConversionCanceledError, Input, Logging, LogLevel } from "mediabunny";
 import { linesOf } from "./choose.js";
-import { dashSource } from "./dash.js";
 import { UserError } from "./errors.js";
-import { onOneClock } from "./live-clock.js";
 import { StalledError } from "./net.js";
 import { newVideo } from "./output.js";
 
@@ -30,46 +17,7 @@ globalThis.addEventListener?.("unhandledrejection", (e) => {
   if (/ref has already been freed/.test(e.reason?.message)) e.preventDefault();
 });
 
-const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
-const REQUEST_MS = 60_000; // a live segment that takes longer is lost anyway
 const QUIET_MS = 60_000; // nothing new for this long: the stream is over, though nobody said so
-const MASTER = "https://bvdl.invalid/master.m3u8";
-
-// Mediabunny retries only network errors, and none at all for cross-origin
-// requests (it suspects CORS). Retry flaky servers too: network errors and
-// the statuses above, a few times with backoff.
-const sourceOptions = (net) => ({
-  fetchFn: async (url, request) => {
-    const signal = AbortSignal.any([request?.signal, AbortSignal.timeout(REQUEST_MS)].filter(Boolean));
-    const res = await net.fetch(String(url), { ...request, signal });
-    if (RETRY_STATUS.has(res.status)) throw new Error(`HTTP ${res.status}`);
-    return res;
-  },
-  getRetryDelay: (attempts) => (attempts <= 5 && !net.signal.aborted ? Math.min(2 ** (attempts - 1), 16) : null),
-});
-
-/** The Mediabunny source of a live stream, `live` being the plan's (plan.js). */
-export function liveSource(net, { picture, sound, variables = new Map(), mpd }, quality) {
-  const options = sourceOptions(net);
-  if (mpd) return dashSource(net, mpd, { sourceOptions: options, quality });
-  if (!sound) return new UrlSource(picture.url, options);
-  const master = [
-    "#EXTM3U",
-    ...[...variables].map(([name, value]) => `#EXT-X-DEFINE:NAME="${name}",VALUE="${value}"`),
-    `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",DEFAULT=YES,AUTOSELECT=YES,URI="${sound.url}"`,
-    `#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="sound"`,
-    picture.url,
-  ].join("\n");
-  const playlist = onOneClock(net, { picture, sound }, variables);
-  const texts = new Map([
-    [MASTER, () => master],
-    [picture.url, () => playlist("picture")],
-    [sound.url, () => playlist("sound")],
-  ]);
-  return new CustomPathedSource(MASTER, async ({ path }) =>
-    texts.has(path) ? new BufferSource(new TextEncoder().encode(await texts.get(path)())) : new UrlSource(path, options)
-  );
-}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
