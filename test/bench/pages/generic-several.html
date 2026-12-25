@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Three films</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- Loaded in another order than they stand on the page. Lengths: 16, 10 and 5 seconds. -->
+<video id="a" muted loop></video><video id="b" muted loop></video><video id="c" muted loop></video>
+<script type="module">
+  import { $, hls, ready } from "./generic-play.js";
+  hls($("#c"), "/m/advert/master.m3u8");
+  hls($("#b"), "/m/red/master.m3u8");
+  hls($("#a"), "/m/film/master.m3u8");
+  ready($("#a"), $("#b"), $("#c"));
+</script>
