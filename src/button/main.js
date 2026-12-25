@@ -710,8 +710,11 @@ function arrive() {
   addEventListener(CLICKED, hearing);
   dispatchEvent(new CustomEvent(HERE));
   removeEventListener(CLICKED, hearing);
-  // Only what follows a click of the person's own, which no page can pretend.
-  if (!point || !navigator.userActivation.isActive) return;
+  // Only after a click of the person's own, and only when the worker has put this
+  // script into a page that was open already (extension/fresh.js). A page can be
+  // waiting in a frame of its own before any script comes with that, and would
+  // pass off a click on anything as one on the button.
+  if (!point || !globalThis.comesLater || !navigator.userActivation.isActive) return;
   searchRoots(...point);
   activate(videoAt(...point));
 }
