@@ -11,7 +11,7 @@ export function offerOnlyH264(tell) {
   let on = true;
   let said = false;
   const refused = (type) => {
-    if (!on || !/\b(vp0?[89]\b|vp09|av01|hev1|hvc1|dvh1|dvhe|dvav|dva1|opus|vorbis|flac|ec-3|ac-3|ac-4)/i.test(String(type))) return false;
+    if (!on || !/\b(vp0?[89]\b|vp09|av01|hev1|hvc1|dvh1|dvhe|dvav|dva1|opus|vorbis|flac|ec-3|ac-3|ac-4|mp4a\.a[56])/i.test(String(type))) return false;
     if (!said) tell({ type: "codec" });
     return (said = true);
   };

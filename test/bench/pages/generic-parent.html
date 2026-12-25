@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Fetched by the page around it</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<h1>Fetched by the page around it</h1>
+<style>iframe{width:560px;height:315px;border:0}</style><iframe allow="autoplay"></iframe>
+<script type="module">
+  import { $ } from "./generic-play.js";
+  const other = new URLSearchParams(location.search).get("other");
+  const text = (await (await fetch(`${other}/play/film`)).text());
+  $("iframe").onload = () => $("iframe").contentWindow.postMessage(text, "*");
+  $("iframe").src = `${other}/pages/generic-frame.html`;
+</script>
