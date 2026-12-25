@@ -20,9 +20,11 @@ function isLive(video) {
 
 /**
  * The instant answer: null when the last resort could save this video, else why not:
- * "site", "file" (it has an address of its own), "camera", "protected", "live" or "empty" (nothing loaded yet).
+ * "site", "file" (it has an address of its own), "camera", "protected", "live", "empty" (nothing loaded yet) or
+ * "old" (a browser before version 140, without what link.js needs).
  */
 export function whyNot(video) {
+  if (!Uint8Array.prototype.toBase64) return "old";
   if (NOT_HERE.test(location.hostname) || !/^https?:$/.test(location.protocol)) return "site";
   if (video.mediaKeys) return "protected";
   if (video.srcObject instanceof MediaStream) return "camera";

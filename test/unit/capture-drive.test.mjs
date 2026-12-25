@@ -142,6 +142,7 @@ const { drive } = await import("../../src/page/capture/drive.js");
 const { lookAt, whyNot } = await import("../../src/page/capture/look.js");
 
 globalThis.MediaStream = class {};
+Uint8Array.prototype.toBase64 ??= () => ""; // Node 22 does not have it
 globalThis.location = new URL("https://example.com/watch");
 const seen = (film, { time = 11.3, duration = 60, y = 0 } = {}) => {
   const video = { film, duration, currentTime: time, videoWidth: 640, readyState: 4, currentSrc: "blob:x", src: "blob:x", seekable: { length: 0 }, getBoundingClientRect: () => ({ x: 0, y, width: 640, height: 360 }) };
