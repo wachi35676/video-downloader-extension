@@ -73,12 +73,20 @@ globalThis.devLog = (...parts) => send({ type: "dev-log", text: parts.map((p) =>
 // #endif
 
 // `plain`: a single media file rather than a manifest (audio-only extraction).
-async function openInput(url, quality, plain) {
+// `texts`: manifests as the page itself got them, by address, for those that
+// cannot be asked for a second time.
+async function openInput(url, quality, plain, texts = {}) {
   if (plain) return new Input({ source: new UrlSource(url, SOURCE_OPTIONS), formats: ALL_FORMATS });
-  const res = await fetch(url, FETCH_INIT);
+  const fetchFn = async (address, init) => {
+    const text = texts[String(address?.url ?? address)];
+    return text == null ? SOURCE_OPTIONS.fetchFn(address, init) : new Response(text);
+  };
+  const options = { ...SOURCE_OPTIONS, fetchFn };
+  const res = texts[url] == null ? await fetch(url, FETCH_INIT) : new Response(texts[url]);
   if (!res.ok) throw new UserError("errManifest", res.status);
   const text = await res.text();
-  const source = isMpd(text) ? dashSource(res.url, text, FETCH_INIT, SOURCE_OPTIONS, quality) : new UrlSource(res.url, SOURCE_OPTIONS);
+  const from = res.url || url;
+  const source = isMpd(text) ? dashSource(from, text, FETCH_INIT, options, quality) : new UrlSource(from, options);
   return new Input({ source, formats: ALL_FORMATS });
 }
 
@@ -112,7 +120,7 @@ function userError(e) {
 }
 
 // `openSource`, if given, supplies the input in place of fetching `url`.
-async function run(key, url, { liveFrom = "now", quality, plain = false, openSource = null } = {}) {
+async function run(key, url, { liveFrom = "now", quality, plain = false, texts, openSource = null } = {}) {
   const pause = new AbortController();
   const audioOnly = !!quality?.audioOnly;
   const fileName = `${crypto.randomUUID()}.mp4`;
@@ -130,7 +138,7 @@ async function run(key, url, { liveFrom = "now", quality, plain = false, openSou
   const dir = await opfs;
   try {
     const handle = await dir.getFileHandle(fileName, { create: true });
-    const input = openSource ? new Input({ source: await openSource(), formats: ALL_FORMATS }) : await openInput(url, quality, plain);
+    const input = openSource ? new Input({ source: await openSource(), formats: ALL_FORMATS }) : await openInput(url, quality, plain, texts);
     const target = new StreamTarget(await handle.createWritable(), { chunked: true });
     let bytes = 0;
     target.on("write", ({ end }) => (bytes = Math.max(bytes, end)));
@@ -322,7 +330,7 @@ async function cleanup(key) {
 
 chrome.runtime.onMessage.addListener((message) => {
   if (message.target !== "offscreen") return;
-  if (message.type === "stream") run(message.key, message.url, { liveFrom: message.liveFrom, quality: message.quality, plain: message.plain });
+  if (message.type === "stream") run(message.key, message.url, { liveFrom: message.liveFrom, quality: message.quality, plain: message.plain, texts: message.texts });
   // #if youtube
   if (message.type === "youtube") runYouTube(message.key, message.url, message.poBodies, message.liveFrom, message.quality);
   // #endif
