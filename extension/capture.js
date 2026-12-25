@@ -16,12 +16,16 @@ export async function typedIn({ tabId, frameId }) {
     chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: whatIsTyped, injectImmediately: true }),
     new Promise((resolve) => setTimeout(resolve, 3000)),
   ]).catch(() => null);
-  // No answer: a warning too many is better than one too few.
-  return !frames || frames.some(({ result }) => result?.typed && (!frameId || result.frames.includes(frameId)));
+  const place = frames?.find((frame) => frame.frameId === frameId)?.result?.place;
+  // No answer, or one frame could not be looked at: a warning too many is better than one too few.
+  if (!place) return true;
+  const isLoadedAgain = (frame) => place.every((n, i) => frame.place[i] === n); // this one, or inside it
+  return frames.some(({ result }) => !result || (result.typed && isLoadedAgain(result)));
 }
 
 // Runs in every frame of the page, in the extension's own world. It says whether
-// there is something, never what, and in which frames it is itself.
+// there is something, never what, and its place in the page: [] is the page
+// itself, [2, 0] the first frame in its third one.
 function whatIsTyped() {
   // Changed by hand, then left again, as the browser itself remembers; the page's
   // scripts fill in fields, too, and React copies what is typed into `defaultValue`.
@@ -42,9 +46,9 @@ function whatIsTyped() {
       const inner = element.shadowRoot ?? (element instanceof HTMLElement && element.localName.includes("-") ? chrome.dom.openOrClosedShadowRoot(element) : null);
       if (inner) roots.push(inner);
     }
-  const frames = [chrome.runtime.getFrameId(window)];
-  for (let around = window; around !== around.parent; around = around.parent) frames.push(chrome.runtime.getFrameId(around.parent));
-  return { typed: roots.some((root) => [...root.querySelectorAll("input, textarea, select, [contenteditable]")].some(isTyped)), frames };
+  const place = [];
+  for (let frame = window; frame !== frame.parent; frame = frame.parent) place.unshift(Array.from({ length: frame.parent.length }, (_, i) => frame.parent[i]).indexOf(frame));
+  return { typed: roots.some((root) => [...root.querySelectorAll("input, textarea, select, [contenteditable]")].some(isTyped)), place };
 }
 
 // --- Loading it again -----------------------------------------------------------------

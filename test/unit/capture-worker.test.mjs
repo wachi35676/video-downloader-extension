@@ -11,15 +11,15 @@ const PAGE = "https://www.site.example/post/1"; // where the stand-in's button i
 const source = { id: "site:1", title: "A clip", duration: 10, options: [{ kind: "file", url: A }] };
 const noWay = { [A]: status(403), [PAGE]: video() };
 
-/** A page whose frames say this about what is typed in them. */
+/** A page whose frames say this about what is typed in them: { frameId, result } for each. */
 function open(answer, { servers = noWay, ...tab } = {}) {
   const edge = new Browser(servers);
   edge.asked = 0;
   edge.inPage.whatIsTyped = () => (edge.asked++, typeof answer === "function" ? answer() : answer);
   return { edge, button: edge.button(tab) };
 }
-const typed = { typed: true, frames: [0] };
-const nothing = { typed: false, frames: [0] };
+const typed = [{ frameId: 0, result: { typed: true, place: [] } }];
+const nothing = [{ frameId: 0, result: { typed: false, place: [] } }];
 const offer = ({ last }) => [last.state, last.record, last.typed];
 
 test("the offer says how long it takes, and whether something typed is lost", async () => {
@@ -55,6 +55,7 @@ test("a page that does not answer: better one warning too many, and nobody waits
     () => {
       throw new Error("Cannot access contents of the page");
     },
+    [...nothing, { frameId: 5, result: null }], // it failed in one frame
   ]) {
     const { edge, button } = open(answer);
     button.click({ source, canRecord: true });
@@ -65,16 +66,19 @@ test("a page that does not answer: better one warning too many, and nobody waits
 });
 
 test("only the frame with the video is loaded again: what is typed around it stays", async () => {
-  for (const [frames, lost] of [
-    [[0], undefined], // the page around it
-    [[7, 0], undefined], // another frame
-    [[3, 0], true], // the frame itself
-    [[9, 3, 0], true], // a frame in it
+  // The page, a frame, a frame in that one, and a frame beside it.
+  const places = { 0: [], 3: [1], 9: [1, 0], 7: [0] };
+  for (const [where, lost] of [
+    [0, undefined],
+    [7, undefined],
+    [3, true],
+    [9, true],
   ]) {
-    const { edge, button } = open({ typed: true, frames }, { frameId: 3 });
+    const frames = Object.entries(places).map(([id, place]) => ({ frameId: Number(id), result: { typed: Number(id) === where, place } }));
+    const { edge, button } = open(frames, { frameId: 3 });
     button.click({ source, canRecord: true });
     await edge.run(20_000);
-    assert.deepEqual(offer(button), ["failed", true, lost], String(frames));
+    assert.deepEqual(offer(button), ["failed", true, lost], `typed in frame ${where}`);
   }
 });
 

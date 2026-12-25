@@ -123,7 +123,7 @@ const press = async (nth) => {
   await t.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
 };
 const state = async () => (await t.button())?.state;
-/** What the offscreen document had to say since the last call (devLog), and whether it has been recording. */
+/** What the offscreen document had to say since the last call (devLog), whether it has been recording, and what the button was told to offer. */
 const story = () =>
   t.worker.evaluate(() => {
     if (!globalThis.heard) {
@@ -133,6 +133,11 @@ const story = () =>
         if (m?.type === "stream-failed") heard.push(`failed: ${JSON.stringify(m.error)}`);
         if (m?.recording) heard.push("recording");
       });
+      const { sendMessage } = chrome.tabs;
+      chrome.tabs.sendMessage = (tabId, m, ...rest) => {
+        if (m?.record) heard.push(`offer: ${m.takes} s${m.typed ? ", typed" : ""}`);
+        return sendMessage.call(chrome.tabs, tabId, m, ...rest);
+      };
     }
     return heard.splice(0);
   });
@@ -240,6 +245,9 @@ try {
       if (!(await until(async () => (await state()) === "failed", 60_000))) throw new Error(`no failure to begin with, but ${await state()}`);
       await t.wait(1000); // it takes no click that was on its way already
       const says = page.inFrame ? "" : await words();
+      const offer = (await story()).findLast((line) => line.startsWith("offer"));
+      // Around the frame something is typed, but that is not loaded again.
+      if (page.offer !== false && (!offer || /typed/.test(offer))) throw new Error(`nothing is lost here, and the worker says: ${offer}`);
       if (page.offer !== false && !page.inFrame && !/reload/i.test(says)) throw new Error(`the offer does not say that the page is loaded again: "${says}"`);
       if (page.typed) {
         // Typed after the offer was made: it has to say first what gets lost.

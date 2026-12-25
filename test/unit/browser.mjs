@@ -340,11 +340,12 @@ export class Browser {
       },
       webRequest: { onHeadersReceived: event("wr1"), onBeforeRequest: event("wr2") },
       scripting: calls("scripting", {
-        async executeScript({ target: { tabId, frameIds, documentIds }, func, args = [], files, world = "ISOLATED" }) {
+        async executeScript({ target: { tabId, frameIds, documentIds, allFrames }, func, args = [], files, world = "ISOLATED" }) {
           const frames = [...browser.tabs.values()].filter(({ sender }) => sender.tab.id === tabId && (frameIds ?? [sender.frameId]).includes(sender.frameId) && (documentIds ?? [sender.documentId]).includes(sender.documentId));
           const results = (answer) => frames.map((button) => ({ frameId: button.sender.frameId, documentId: button.sender.documentId, result: answer(button) }));
           if (func?.name === "whatIsHere") return results(({ dead, site, sender }) => ({ host: new URL(sender.url).hostname, button: !dead, site }));
-          if (func) return [{ result: copy(await browser.inPage[func.name]?.(...copy(args))) ?? null }];
+          const answer = func && copy(await browser.inPage[func.name]?.(...copy(args)));
+          if (func) return allFrames ? (answer ?? []) : [{ result: answer ?? null }]; // of all frames: { frameId, result } for each
           if (!frames.length) throw new Error("No document with that id");
           return results((button) => {
             browser.injected.push(`${tabId}/${button.sender.frameId} ${world} ${files}`);
