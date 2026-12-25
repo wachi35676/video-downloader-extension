@@ -1,7 +1,7 @@
 // The sites that are not one of the big ones: Reddit, Bluesky, Vimeo, Twitch …
 //
-//   node test/e2e/others.mjs [reddit] [vimeo]    pages of our own at the addresses of these (no network)
-//   node test/e2e/others.mjs live [name…]        the real pages below, one load each
+//   node test/e2e/others.mjs [reddit] [vimeo] [pinterest]    pages of our own at the addresses of these (no network)
+//   node test/e2e/others.mjs live [name…]                    the real pages below, one load each
 //
 // Prints one line per video: what was expected, what was saved.
 // VDL_EXTENSION=<folder> tries another build of the extension.
@@ -153,8 +153,34 @@ async function vimeo(t) {
   await save("vimeo elsewhere, not started", first, (v) => !v.time);
 }
 
+/**
+ * A pin the way it was recorded on 25 December 2026: the player loads an HLS
+ * stream, the page's description for search engines has the film as one MP4.
+ */
+function pinterestHosts() {
+  const film = "12/83/f0/1283f06c1c8fa040011cd7231f33f069";
+  const about = { "@context": "http://schema.org/", "@type": "VideoObject", "@id": "https://www.pinterest.com/pin/664281013778109217/", name: "Origami", description: "| Бумажные поделки", duration: "PT12S", width: "1080 px", height: "1920 px", contentUrl: `https://v1.pinimg.com/videos/mc/720p/${film}.mp4` };
+  const body = `<!doctype html><title>Origami</title>
+    <meta property="og:site_name" content="Pinterest"><meta property="og:title" content="[Видео] «Origami» | Автомат из бумаги своими руками тутор"><meta property="og:url" content="${about["@id"]}">
+    <script type="application/ld+json">${JSON.stringify(about)}</script>
+    <video data-test-id="web-video-player" autoplay muted playsinline preload="auto" poster="https://i.pinimg.com/736x/51/22/2f/51222f3f14989389747aacf6db955563.jpg" style="width:640px;height:480px;background:#000"></video>
+    <h1>Origami</h1>
+    <script src="/npm/hls.js/dist/hls.min.js"></script>
+    <script>const hls = new Hls(); hls.loadSource("https://v1.pinimg.com/videos/mc/hls/${film}.m3u8"); hls.attachMedia(document.querySelector("video"));</script>`;
+  return {
+    "www.pinterest.com": (at) => (at.startsWith("/npm/") ? npm(at) : { type: "text/html; charset=utf-8", body }),
+    "v1.pinimg.com": (at) => (at.includes("/720p/") ? path.join(MEDIA, "b.mp4") : path.join(MEDIA, "hls", at.endsWith(`${film}.m3u8`) ? "master.m3u8" : path.basename(at))),
+  };
+}
+
+async function pinterest(t, { hits }) {
+  await t.open("https://www.pinterest.com/pin/664281013778109217/", 2500);
+  await check(t, "pinterest", { name: "Origami.mp4", seconds: 12, video: "h264 854x480", audio: "aac" });
+  console.log("     the last thing it asked for:", hits.findLast((hit) => hit.host === "v1.pinimg.com")?.path); // the MP4, not a piece of the stream
+}
+
 /** Pages of our own at the addresses of these sites, for one browser. */
-export const OWN = { reddit: [redditHosts, reddit], vimeo: [vimeoHosts, vimeo] };
+export const OWN = { reddit: [redditHosts, reddit], vimeo: [vimeoHosts, vimeo], pinterest: [pinterestHosts, pinterest] };
 export const standInFor = (names, options) => standIn(Object.assign({}, ...names.map((name) => OWN[name][0]())), options);
 
 const playing = (t, i) => t.page.evaluate((i) => document.querySelectorAll("shreddit-player")[i].shadowRoot.querySelector("video").readyState > 2, i);
@@ -204,7 +230,7 @@ if (process.argv[1] === import.meta.filename) {
   const t = await start("others", { args: stand?.args ?? [], ...extension });
   try {
     if (real) await live(t, names);
-    for (const name of own) await OWN[name][1](t);
+    for (const name of own) await OWN[name][1](t, stand);
     if (t.logs.length) console.log(t.logs.join("\n"));
   } finally {
     await t.close();
