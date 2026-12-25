@@ -49,3 +49,21 @@ export function fromStore(store, key, post) {
   }
   return found;
 }
+
+/**
+ * Who is signed in still gets X's app of before, which keeps its posts in a
+ * Redux store: flat, with the number of the author in place of the author.
+ * Every post in it, for library.add(); empty when this page has no such store.
+ */
+export function postsFromState(element) {
+  const entities = fromReact(
+    element,
+    (props) => {
+      const store = props.store ?? props.value?.store;
+      return typeof store?.getState === "function" ? store.getState()?.entities : null;
+    },
+    Infinity
+  );
+  const users = entities?.users?.entities;
+  return Object.values(entities?.tweets?.entities ?? {}).map((post) => post && { ...post, user: users?.[post.user] ?? post.user });
+}

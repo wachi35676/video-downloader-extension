@@ -2,12 +2,17 @@
 
 import { keyOf, optionsFrom } from "./addresses.js";
 import { identify, postAround } from "./player.js";
-import { fromStore, storeAround } from "./store.js";
+import { fromStore, postsFromState, storeAround } from "./store.js";
 import { titleFrom } from "./title.js";
 
 /** The Source (docs/on-video-button.md) of a <video>, or null when it is not certain. */
 export function sourceFor(video, library) {
-  const found = identify(video, library);
+  let found = identify(video, library);
+  if (!found || !library.video(found.key)) {
+    // Also for a still picture of the author's own: only the post says whose it is.
+    library.add(postsFromState(video));
+    found = identify(video, library);
+  }
   if (!found) return null;
   const { key, player } = found;
 
