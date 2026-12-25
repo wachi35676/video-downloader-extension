@@ -1,0 +1,159 @@
+// Which post is in this player? The page around it is built here the way
+// TikTok's was in December 2026: the names of the elements, and which
+// component above the player holds what.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { afterEach, beforeEach, test } from "node:test";
+import { findPost } from "../../src/page/tiktok/find.js";
+
+const posts = JSON.parse(fs.readFileSync(new URL("../fixtures/tiktok/posts.json", import.meta.url), "utf8"));
+const { feed, twoH264: other, h264Last: explore, single, photo } = posts;
+const NOW = 1798185600_000; // the fixtures' addresses still work
+const LATER = NOW + 7 * 86400_000;
+
+// --- A small stand-in for the page ---
+
+const matches = (el, selector) =>
+  selector.split(", ").some((one) => {
+    const [, name, value] = one.match(/^\[([\w-]+)(?:\^="(.*)")?\]$/);
+    if (name === "id") return el.id.startsWith(value);
+    return name.replace(/^data-/, "").replace(/-(\w)/g, (_, c) => c.toUpperCase()) in el.dataset;
+  });
+
+class El {
+  constructor(parentElement, { id = "", ...dataset } = {}) {
+    Object.assign(this, { id, dataset, parentElement, parentNode: parentElement });
+  }
+  closest(selector) {
+    for (let el = this; el; el = el.parentElement) if (matches(el, selector)) return el;
+    return null;
+  }
+}
+
+/** Elements inside one another, drawn by components with these props, outermost first. The <video> is TikTok's own. */
+function player(elements, components, duration) {
+  const root = {};
+  let el = null;
+  let up = (root.current = { stateNode: root, memoizedProps: null, return: null });
+  for (const memoizedProps of components) up = up.child = { memoizedProps, stateNode: null, return: up };
+  for (const names of elements) {
+    el = new El(el, names);
+    up = up.child = { memoizedProps: names, stateNode: el, return: up };
+    el.__reactFiber$x = up;
+  }
+  return Object.assign(new El(new El(el)), { duration });
+}
+
+const box = (n, id) => ({ id: `xgwrapper-${n}-${id}` });
+const playerParts = ({ id, desc, video }) => {
+  const { PlayAddrStruct: play, bitrateInfo, duration, codecType, bitrate } = video;
+  const videoSource = { id, duration, width: play?.Width, height: play?.Height, url: play?.UrlList, urlKey: play?.UrlKey, codecType, bitrate, format: "MP4" };
+  return [{ bitrateInfo, id, desc, playUrl: play?.UrlList[0], duration }, { videoSource, bitrateInfo, id, urlList: play?.UrlList, duration }, { bitrateInfo, id, containerId: `xgwrapper-0-${id}` }];
+};
+const inFeed = (post, duration) =>
+  player([{ playerItemId: post.id }, box(0, post.id)], [{ currentItemId: other.id, items: [other, post] }, { item: post }, ...playerParts(post)], duration);
+
+let page;
+beforeEach((t) => {
+  page = { json: null, links: [], requests: [], replies: {} };
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  globalThis.document = {
+    getElementById: (id) => (id === "__UNIVERSAL_DATA_FOR_REHYDRATION__" && page.json ? { textContent: JSON.stringify(page.json) } : null),
+    querySelector: (selector) => page.links.find(({ href }) => href.includes(selector.match(/\*="(.*)"/)[1])) ?? null,
+    querySelectorAll: () => [],
+  };
+  globalThis.location = new URL("https://www.tiktok.com/foryou");
+  globalThis.fetch = async (url) => {
+    page.requests.push(url);
+    if (!page.replies[url]) throw new TypeError("Failed to fetch");
+    return { text: async () => `<!doctype html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(page.replies[url])}</script>` };
+  };
+});
+afterEach(() => {
+  assert.ok(page.requests.length <= 1, "one request at most");
+  for (const name of ["document", "location", "fetch"]) delete globalThis[name];
+});
+const pageOf = (post) => ({ __DEFAULT_SCOPE__: { "webapp.video-detail": { itemInfo: { itemStruct: post } } } });
+
+// --- Tests ---
+
+test("a feed: the post of this very player, without a request", async () => {
+  assert.equal(await findPost(inFeed(feed, 13.27)), feed);
+  assert.equal(await findPost(inFeed(other)), other); // still loading: no length yet
+  assert.deepEqual(page.requests, []);
+});
+
+test("the full-window viewer names the post differently, and knows which one is current", async () => {
+  const neighbour = player([{ cinemaModeSnapRow: feed.id }, box(10, feed.id)], [{ currentItemId: other.id, currentItem: other }, { itemSnapshot: feed }, ...playerParts(feed)], 13.27);
+  assert.equal(await findPost(neighbour), feed);
+});
+
+test("a small card: put together from what its player got, the user from its link", async () => {
+  page.links = [{ href: `https://www.tiktok.com/@someone.else/video/${other.id}` }, { href: `https://www.tiktok.com/@explore_user_1/video/${explore.id}?q=1` }];
+  const post = await findPost(player([{}, box(1, explore.id)], [{ items: [other] }, ...playerParts(explore)], explore.video.duration + 0.4));
+  assert.deepEqual([post.id, post.author, post.desc], [explore.id, "explore_user_1", explore.desc]);
+  assert.deepEqual(post.video.bitrateInfo, explore.video.bitrateInfo);
+  assert.deepEqual(post.video.PlayAddrStruct.UrlList, explore.video.PlayAddrStruct.UrlList);
+  assert.deepEqual(page.requests, []);
+});
+
+test("a box that has moved on is asked for its new post only", async () => {
+  // The box already says `feed`, the components around it still hold `other`.
+  const between = player([box(0, feed.id)], [{ item: other }, ...playerParts(other)], 5);
+  assert.equal(await findPost(between), null);
+  assert.deepEqual(page.requests, [`https://www.tiktok.com/@/video/${feed.id}`]);
+});
+
+test("a player without a name is nobody's", async () => {
+  page.json = pageOf(single);
+  assert.equal(await findPost(player([{}], [{ item: feed }], 13)), null);
+  assert.deepEqual(page.requests, []);
+});
+
+test("should the box lose its name, the elements around it have others", async () => {
+  assert.equal(await findPost(player([{ playerItemId: feed.id }, { id: "renamed" }], [{ item: feed }], 13.27)), feed);
+  assert.equal(await findPost(player([{ cinemaModeSnapRow: feed.id }, {}], [{ itemSnapshot: feed }], 13.27)), feed);
+});
+
+test("without React's data, the page's own JSON", async () => {
+  page.json = pageOf(single);
+  assert.deepEqual(await findPost(player([box(0, single.id)], [], 10.61)), single);
+  assert.deepEqual(page.requests, []);
+});
+
+test("without either, the post's own page, once", async () => {
+  const url = `https://www.tiktok.com/@feed_user_1/video/${feed.id}`;
+  page.links = [{ href: url }];
+  page.replies[url] = pageOf(feed);
+  assert.deepEqual(await findPost(player([box(0, feed.id)], [], 13.27)), feed);
+  assert.deepEqual(page.requests, [url]);
+});
+
+test("a tab older than its addresses gets new ones", async (t) => {
+  t.mock.timers.setTime(LATER);
+  const fresh = structuredClone(single);
+  fresh.video.PlayAddrStruct.UrlList = ["https://v19-webapp-prime.tiktok.com/new"];
+  page.replies[`https://www.tiktok.com/@/video/${single.id}`] = pageOf(fresh);
+  assert.deepEqual(await findPost(inFeed(single, 10.61)), fresh);
+  page.requests = [];
+  page.replies = {};
+  assert.equal(await findPost(inFeed(explore)), explore); // no luck: the old ones are still worth a try
+  assert.equal(page.requests.length, 1);
+});
+
+test("an embedded player is named by its address", async () => {
+  page.json = pageOf(single);
+  for (const path of [`/embed/v2/${single.id}`, `/embed/${single.id}?lang=en`, `/player/v1/${single.id}?autoplay=1`]) {
+    globalThis.location = new URL(path, "https://www.tiktok.com");
+    assert.deepEqual(await findPost(player([{}], [], 10.61)), single, path);
+  }
+});
+
+test("a length that cannot be right is an error, not a guess", async () => {
+  await assert.rejects(findPost(inFeed(feed, 61.5)), /the player shows 61.5 s, post \d+ has 13 s/);
+});
+
+test("photos keep their post, live rooms have none", async () => {
+  assert.equal(await findPost(inFeed(photo)), photo);
+  assert.equal(await findPost(inFeed(feed, Infinity)), null);
+});
