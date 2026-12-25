@@ -19,6 +19,7 @@ import { gaps, join } from "./ranges.js";
 
 const TICK = 100; // ms
 const SAME_LENGTH = 0.6; // s: the same film in another quality can differ a little
+const VERY_SAME = 0.1; // s: … when its length is all there is to go by
 const ALIKE = 0.8; // see likeness()
 const PLAIN = 6; // pictures with less detail than this say nothing
 const HOLE = 0.25; // s; shorter ones are in the film itself, players skip them
@@ -50,7 +51,7 @@ function players(root = document, found = []) {
  *   waiting   { why } "play", the person has to start it, or to let it go on; "advert", something else is playing first
  *   nothing   … they did, and still no player has asked for anything
  *   other     { likeness } a video of the same length, with other pictures
- *   unsure    there are several of that length, and the picture does not tell which
+ *   unsure    the picture does not tell, and there are several of about that length
  *   protected
  *   found     { source, duration, likeness, path }
  *   anew      { source }  its player has begun from scratch: what was there before does not count
@@ -110,7 +111,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
     if (same === null) {
       await wait(2000); // for others that come a little later
       // Saving a neighbour's video would be worse than saving none.
-      if (fitting(players()).length > 1) {
+      if (fitting(players()).length > 1 || Math.abs(video.duration - look.duration) > VERY_SAME) {
         tell({ type: "unsure" });
         return "end";
       }

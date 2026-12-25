@@ -241,6 +241,7 @@ test("of two videos of the same length the one that was clicked", async () => {
 test("two of the same length and a black picture: nobody guesses", async () => {
   const look = { ...seen(1), picture: Array(32 * 18).fill(16) };
   await run([new Video({ film: 1 }), new Video({ film: 2, y: 400 })], look, { until: "unsure" });
+  await run([new Video({ film: 1, duration: 60.3 })], look, { until: "unsure" });
   const { end } = await run([new Video({ film: 1 })], look);
   await end();
 });
