@@ -1,0 +1,643 @@
+{
+ "data": {
+  "user_result_by_screen_name": {
+   "result": {
+    "__typename": "User",
+    "profile_timeline": {
+     "timeline": {
+      "instructions": [
+       {
+        "__typename": "TimelineAddEntries",
+        "entries": [
+         {
+          "content": {
+           "__typename": "TimelineTimelineItem",
+           "content": {
+            "__typename": "TimelineTweet",
+            "tweet_results": {
+             "rest_id": "2136273221947367699",
+             "result": {
+              "__isTweetResult": "Tweet",
+              "__typename": "Tweet",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "core": {
+                  "name": "NBA",
+                  "screen_name": "NBA"
+                 },
+                 "rest_id": "19923144"
+                }
+               }
+              },
+              "details": {
+               "created_at_ms": 1798162200000,
+               "display_text_range": [
+                0,
+                176
+               ],
+               "full_text": "Snoop Dogg’s “Holiday Wish” Christmas freestyle from 2008 😊\n\nWatch NBA on Christmas Day action Friday on ABC &amp; ESPN with games beginning at 12pm/et: https://t.co/zg9hkV8VD2 https://t.co/dATXwm7mDm"
+              },
+              "legacy": {},
+              "media_entities2": [
+               {
+                "__typename": "ApiMediaEntity",
+                "additional_media_info": {},
+                "expanded_url": "https://x.com/NBA/status/2136273221947367699/video/1",
+                "ext_playlists": [],
+                "id_str": "2136231875115118592",
+                "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2136231875115118592/img/ucY82sglJGN6j8jV.jpg",
+                "original_info": {
+                 "height": 1080,
+                 "width": 864
+                },
+                "type": "video",
+                "video_info": {
+                 "duration_millis": 23209,
+                 "variants": [
+                  {
+                   "content_type": "application/x-mpegURL",
+                   "url": "https://video.twimg.com/amplify_video/2136231875115118592/pl/iCWdZtb0u8LdCTSP.m3u8?tag=29&v=19c"
+                  },
+                  {
+                   "bitrate": 632000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2136231875115118592/vid/avc1/320x400/OYvZc2kAl3-Uin2T.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 950000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2136231875115118592/vid/avc1/480x600/Fe77VQMWu6LHEKjG.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 2176000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2136231875115118592/vid/avc1/720x900/iee8PgBfzsU3SUaG.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 10368000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2136231875115118592/vid/avc1/864x1080/51n6JBWEsDVM2wwk.mp4?tag=29"
+                  }
+                 ]
+                }
+               }
+              ],
+              "rest_id": "2136273221947367699"
+             }
+            }
+           }
+          },
+          "entry_id": "tweet-2136273221947367699"
+         },
+         {
+          "content": {
+           "__typename": "TimelineTimelineItem",
+           "content": {
+            "__typename": "TimelineTweet",
+            "tweet_results": {
+             "rest_id": "2136114677750903189",
+             "result": {
+              "__isTweetResult": "Tweet",
+              "__typename": "Tweet",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "core": {
+                  "name": "SportsCenter",
+                  "screen_name": "SportsCenter"
+                 },
+                 "rest_id": "26257166"
+                }
+               }
+              },
+              "details": {
+               "created_at_ms": 1798124400000,
+               "display_text_range": [
+                0,
+                61
+               ],
+               "full_text": "We get to witness another King James game on Christmas Day 🥹🎄 https://t.co/ugRGOdl3IM"
+              },
+              "legacy": {},
+              "media_entities2": [
+               {
+                "__typename": "ApiMediaEntity",
+                "additional_media_info": {},
+                "expanded_url": "https://x.com/SportsCenter/status/2136114677750903189/video/1",
+                "ext_playlists": [],
+                "id_str": "2135923818585624576",
+                "media_url_https": "https://pbs.twimg.com/media/HaRTa62WAAAFQ-D.jpg",
+                "original_info": {
+                 "height": 1280,
+                 "width": 720
+                },
+                "type": "video",
+                "video_info": {
+                 "duration_millis": 27394,
+                 "variants": [
+                  {
+                   "content_type": "application/x-mpegURL",
+                   "url": "https://video.twimg.com/amplify_video/2135923818585624576/pl/SzhV3_t_4XRIXZwk.m3u8?tag=16&v=cfc"
+                  },
+                  {
+                   "bitrate": 632000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135923818585624576/vid/avc1/320x568/85Tkqmnq9MYLSNBP.mp4?tag=16"
+                  },
+                  {
+                   "bitrate": 950000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135923818585624576/vid/avc1/480x852/t0RgXwh1YU6hlmMq.mp4?tag=16"
+                  },
+                  {
+                   "bitrate": 2176000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135923818585624576/vid/avc1/720x1280/fge1LV3lVTxAouiH.mp4?tag=16"
+                  }
+                 ]
+                }
+               }
+              ],
+              "rest_id": "2136114677750903189"
+             }
+            }
+           }
+          },
+          "entry_id": "tweet-2136114677750903189"
+         },
+         {
+          "content": {
+           "__typename": "TimelineTimelineItem",
+           "content": {
+            "__typename": "TimelineTweet",
+            "tweet_results": {
+             "rest_id": "2135780179980992920",
+             "result": {
+              "__isTweetResult": "Tweet",
+              "__typename": "Tweet",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "core": {
+                  "name": "SpaceX",
+                  "screen_name": "SpaceX"
+                 },
+                 "rest_id": "34743251"
+                }
+               }
+              },
+              "details": {
+               "created_at_ms": 1798044650000,
+               "display_text_range": [
+                0,
+                47
+               ],
+               "full_text": "Starship 43 landing burn and catch on Flight 16 https://t.co/zOn1p9yTOx"
+              },
+              "legacy": {},
+              "media_entities2": [
+               {
+                "__typename": "ApiMediaEntity",
+                "additional_media_info": {},
+                "expanded_url": "https://x.com/SpaceX/status/2135780179980992920/video/1",
+                "ext_playlists": [],
+                "id_str": "2135778443207835648",
+                "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2135778443207835648/img/jjiKAyISJUkFA62H.jpg",
+                "original_info": {
+                 "height": 2160,
+                 "width": 3840
+                },
+                "type": "video",
+                "video_info": {
+                 "duration_millis": 65440,
+                 "variants": [
+                  {
+                   "content_type": "application/x-mpegURL",
+                   "url": "https://video.twimg.com/amplify_video/2135778443207835648/pl/d2loVe4mp5wFfFlY.m3u8?tag=29&v=cfc"
+                  },
+                  {
+                   "bitrate": 256000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778443207835648/vid/avc1/480x270/XTVfLljQyaCx5sGy.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 832000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778443207835648/vid/avc1/640x360/b_j4J2KKFC0V9xnr.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 2176000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778443207835648/vid/avc1/1280x720/PJnyVAn2bwLJT_ex.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 10368000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778443207835648/vid/avc1/1920x1080/Z7-UZoUrLSuc7tFi.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 25128000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778443207835648/vid/avc1/3840x2160/u7HDq9dd2eGxhQQG.mp4?tag=29"
+                  }
+                 ]
+                }
+               },
+               {
+                "__typename": "ApiMediaEntity",
+                "additional_media_info": {},
+                "expanded_url": "https://x.com/SpaceX/status/2135780179980992920/video/2",
+                "ext_playlists": [],
+                "id_str": "2135778482311340032",
+                "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2135778482311340032/img/JhcHgwC1peI9Z-hH.jpg",
+                "original_info": {
+                 "height": 2160,
+                 "width": 3840
+                },
+                "type": "video",
+                "video_info": {
+                 "duration_millis": 27193,
+                 "variants": [
+                  {
+                   "content_type": "application/x-mpegURL",
+                   "url": "https://video.twimg.com/amplify_video/2135778482311340032/pl/WQOfPsBpfP80XQPN.m3u8?tag=29&v=cfc"
+                  },
+                  {
+                   "bitrate": 256000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778482311340032/vid/avc1/480x270/h3tS4NyhHfGZk8yZ.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 832000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778482311340032/vid/avc1/640x360/9_XreZ-J9TIDW7ct.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 2176000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778482311340032/vid/avc1/1280x720/0LIzaGg9zGa1vQu-.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 10368000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778482311340032/vid/avc1/1920x1080/8vqLbzVoMSZw0xnX.mp4?tag=29"
+                  },
+                  {
+                   "bitrate": 25128000,
+                   "content_type": "video/mp4",
+                   "url": "https://video.twimg.com/amplify_video/2135778482311340032/vid/avc1/3840x2160/6FmPvhLoOTkxpq8P.mp4?tag=29"
+                  }
+                 ]
+                }
+               }
+              ],
+              "rest_id": "2135780179980992920"
+             }
+            }
+           }
+          },
+          "entry_id": "tweet-2135780179980992920"
+         },
+         {
+          "content": {
+           "__typename": "TimelineTimelineItem",
+           "content": {
+            "__typename": "TimelineTweet",
+            "tweet_results": {
+             "rest_id": "2135872561263280290",
+             "result": {
+              "__isTweetResult": "Tweet",
+              "__typename": "Tweet",
+              "card": {
+               "__typename": "Card",
+               "legacy": {
+                "__typename": "LegacyCard",
+                "binding_values": [
+                 {
+                  "key": "broadcast_url",
+                  "value": {
+                   "string_value": "https://x.com/i/broadcasts/2dKrPqEaKJeVlP",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_width",
+                  "value": {
+                   "string_value": "3840",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_state",
+                  "value": {
+                   "string_value": "ENDED",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "site",
+                  "value": {
+                   "type": "USER"
+                  }
+                 },
+                 {
+                  "key": "broadcast_pre_live_slate_x_large",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 },
+                 {
+                  "key": "broadcast_title",
+                  "value": {
+                   "string_value": "Starlink Mission",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_source",
+                  "value": {
+                   "string_value": "LiveCms",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_orientation",
+                  "value": {
+                   "string_value": "0",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_id",
+                  "value": {
+                   "string_value": "2dKrPqEaKJeVlP",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_pre_live_slate_small",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 },
+                 {
+                  "key": "broadcast_thumbnail_small",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 },
+                 {
+                  "key": "broadcaster_twitter_id",
+                  "value": {
+                   "string_value": "34743251",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_height",
+                  "value": {
+                   "string_value": "2160",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcaster_username",
+                  "value": {
+                   "string_value": "SpaceX",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_media_key",
+                  "value": {
+                   "string_value": "28_2130031312853422081",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_thumbnail_x_large",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 },
+                 {
+                  "key": "broadcast_pre_live_slate_large",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 },
+                 {
+                  "key": "broadcaster_display_name",
+                  "value": {
+                   "string_value": "SpaceX",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_is_high_latency",
+                  "value": {
+                   "type": "BOOLEAN"
+                  }
+                 },
+                 {
+                  "key": "broadcast_thumbnail",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 },
+                 {
+                  "key": "broadcast_media_id",
+                  "value": {
+                   "string_value": "2130031312853422081",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "card_url",
+                  "value": {
+                   "string_value": "https://t.co/zE0QHc7vRO",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_thumbnail_large",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 },
+                 {
+                  "key": "broadcast_scheduled_start_time",
+                  "value": {
+                   "string_value": "1798066680000",
+                   "type": "STRING"
+                  }
+                 },
+                 {
+                  "key": "broadcast_pre_live_slate",
+                  "value": {
+                   "type": "IMAGE"
+                  }
+                 }
+                ],
+                "name": "745291183405076480:broadcast",
+                "url": "https://t.co/zE0QHc7vRO"
+               }
+              },
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "core": {
+                  "name": "SpaceX",
+                  "screen_name": "SpaceX"
+                 },
+                 "rest_id": "34743251"
+                }
+               }
+              },
+              "details": {
+               "created_at_ms": 1798066675000,
+               "display_text_range": [
+                0,
+                94
+               ],
+               "full_text": "Watch Falcon 9 launch 27 @Starlink satellites to orbit from California https://t.co/zE0QHc7vRO"
+              },
+              "legacy": {},
+              "media_entities2": [],
+              "rest_id": "2135872561263280290"
+             }
+            }
+           }
+          },
+          "entry_id": "tweet-2135872561263280290"
+         },
+         {
+          "content": {
+           "__typename": "TimelineTimelineItem",
+           "content": {
+            "__typename": "TimelineTweet",
+            "tweet_results": {
+             "rest_id": "2136260792341102917",
+             "result": {
+              "__isTweetResult": "Tweet",
+              "__typename": "Tweet",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "core": {
+                  "name": "Elon Musk",
+                  "screen_name": "elonmusk"
+                 },
+                 "rest_id": "44196397"
+                }
+               }
+              },
+              "details": {
+               "created_at_ms": 1798159237000,
+               "display_text_range": [
+                0,
+                63
+               ],
+               "full_text": "You can enable your Tesla to make joyous sounds &amp; greetings"
+              },
+              "legacy": {},
+              "media_entities2": [],
+              "quoted_tweet_results": {
+               "__typename": "TweetResults",
+               "rest_id": "2136085549702156619",
+               "result": {
+                "__isTweetResult": "Tweet",
+                "__typename": "Tweet",
+                "core": {
+                 "user_results": {
+                  "result": {
+                   "__typename": "User",
+                   "core": {
+                    "name": "Gunther Eagleman™",
+                    "screen_name": "GuntherEagleman"
+                   },
+                   "rest_id": "1355721251180961792"
+                  }
+                 }
+                },
+                "details": {
+                 "created_at_ms": 1798117456000,
+                 "display_text_range": [
+                  0,
+                  280
+                 ],
+                 "full_text": "BOOM! Teslas are out here wishing people MERRY CHRISTMAS, and the folks walking by can't believe their ears!\n\nYour car talks.\n\nOne Tesla calls out \"Merry Christmas,\" and the person filming asks, \"See, does the other one do it too?\"\n\nYep. The next one answers, \"Merry Christmas and https://t.co/qndhcTBneE"
+                },
+                "legacy": {},
+                "media_entities2": [
+                 {
+                  "__typename": "ApiMediaEntity",
+                  "additional_media_info": {},
+                  "expanded_url": "https://x.com/GuntherEagleman/status/2136085549702156619/video/1",
+                  "ext_playlists": [],
+                  "id_str": "2136085520694292481",
+                  "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2136085520694292481/img/uJ7XogwdaAyNgx9T.jpg",
+                  "original_info": {
+                   "height": 720,
+                   "width": 1280
+                  },
+                  "type": "video",
+                  "video_info": {
+                   "duration_millis": 20987,
+                   "variants": [
+                    {
+                     "content_type": "application/x-mpegURL",
+                     "url": "https://video.twimg.com/amplify_video/2136085520694292481/pl/Pe8NDao6iiN5kTVA.m3u8?tag=16&v=82f"
+                    },
+                    {
+                     "bitrate": 288000,
+                     "content_type": "video/mp4",
+                     "url": "https://video.twimg.com/amplify_video/2136085520694292481/vid/avc1/480x270/ZZpR9lBhuy8WMflx.mp4?tag=16"
+                    },
+                    {
+                     "bitrate": 832000,
+                     "content_type": "video/mp4",
+                     "url": "https://video.twimg.com/amplify_video/2136085520694292481/vid/avc1/640x360/cGyrLi4lq9KZTYUA.mp4?tag=16"
+                    },
+                    {
+                     "bitrate": 2176000,
+                     "content_type": "video/mp4",
+                     "url": "https://video.twimg.com/amplify_video/2136085520694292481/vid/avc1/1280x720/BevSk6UOa5cApcEm.mp4?tag=16"
+                    }
+                   ]
+                  }
+                 }
+                ],
+                "note_tweet": {
+                 "note_tweet_results": {
+                  "result": {
+                   "__typename": "NoteTweet",
+                   "text": "BOOM! Teslas are out here wishing people MERRY CHRISTMAS, and the folks walking by can't believe their ears!\n\nYour car talks.\n\nOne Tesla calls out \"Merry Christmas,\" and the person filming asks, \"See, does the other one do it too?\"\n\nYep. The next one answers, \"Merry Christmas and a happy new year.\"\n\nIt's Tesla's new Santa Mode, which greets people who walk up to a parked car with holiday sounds.\n\nOnly Elon would make the parking lot get into the Christmas spirit. Merry Christmas!"
+                  }
+                 }
+                },
+                "rest_id": "2136085549702156619"
+               }
+              },
+              "rest_id": "2136260792341102917"
+             }
+            }
+           }
+          },
+          "entry_id": "tweet-2136260792341102917"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}
