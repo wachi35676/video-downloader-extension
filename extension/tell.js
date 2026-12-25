@@ -21,21 +21,20 @@ const TEXTS = {
   notFound: "errNotFound",
   other: "errOther",
 };
-export const textFor = (reason) => chrome.i18n.getMessage(TEXTS[reason] ?? "errOther");
-export const translate = t;
 
 // Of several failures, the one that says most about what to do.
 const TELLING = ["offline", "diskFull", "disk", "blocked", "protected", "refused", "gone", "notVideo", "network", "other", "wrong", "silent", "lost"];
 
-/** Why none of the options gave the video: { reason, text }. */
+/**
+ * Why none of the options gave the video: { reason, text }. `text` only when
+ * it says more than the reason does: "This video is private".
+ */
 export function verdict({ failures, why }) {
   const [worst] = failures.toSorted((a, b) => TELLING.indexOf(a.reason) - TELLING.indexOf(b.reason));
-  if (!worst) return why === "seenProtected" ? { reason: "protected", text: textFor("protected") } : { reason: "notFound", text: (why && chrome.i18n.getMessage(why)) || textFor("notFound") };
-  // The YouTube module knows more than a reason: "This video is private".
+  if (!worst) return why === "seenProtected" ? { reason: "protected" } : { reason: "notFound", text: (why && chrome.i18n.getMessage(why)) || null };
   const special = failures.find(({ text }) => text?.key?.startsWith("yt_"));
   if (special) return { reason: special.reason, text: t(special.text) };
-  const reason = { wrong: "notFound", silent: "notFound", lost: "other" }[worst.reason] ?? (worst.reason in TEXTS ? worst.reason : "other");
-  return { reason, text: textFor(reason) };
+  return { reason: { wrong: "notFound", silent: "notFound", lost: "other" }[worst.reason] ?? (worst.reason in TEXTS ? worst.reason : "other") };
 }
 
 /** What a button may know of a save. */
@@ -70,14 +69,14 @@ const shortTitle = (title) => (title.length > 60 ? `${title.slice(0, 59)}…`.to
 
 /** The end of a save: on its button or, when nobody can see that, as a notification. */
 export async function announce(save) {
-  const { state, text } = save.show;
+  const { state, reason, text } = save.show;
   const answers = await tell(save);
   if (state === "cancelled") return;
   const title = shortTitle(save.title || "video");
   if (state === "done") {
     // Edge shows the finished download as well: only when the page is gone.
     if (answers.every((answer) => answer === "gone")) notify(`saved:${save.now.downloadId}`, chrome.i18n.getMessage("notifySaved", title));
-  } else if (!answers.includes("shown")) notify(`failed:${save.key}`, chrome.i18n.getMessage("notifyFailed", [title, text]));
+  } else if (!answers.includes("shown")) notify(`failed:${save.key}`, chrome.i18n.getMessage("notifyFailed", [title, text ?? chrome.i18n.getMessage(TEXTS[reason])]));
 }
 
 /** A stream without an end, asked for from the popup: say how to end it. */

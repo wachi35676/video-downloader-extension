@@ -42,20 +42,10 @@
     }
   },
   "errRefused": {
-    "message": "サイトが動画の送信を拒否しました (HTTP $p1$)",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
+    "message": "サイトにダウンロードを拒否されました"
   },
   "errGone": {
-    "message": "動画のアドレスが無効になっています (HTTP $p1$)",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
+    "message": "この動画はもう公開されていません"
   },
   "errPartMissing": {
     "message": "動画の一部がサーバーにありません (HTTP $p1$)",
@@ -66,7 +56,7 @@
     }
   },
   "errServer": {
-    "message": "サイトのサーバーに問題があります (HTTP $p1$)",
+    "message": "サイト側で問題が起きています（HTTP $p1$）",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -77,16 +67,16 @@
     "message": "サイトからの動画の送信が止まりました"
   },
   "errNetwork": {
-    "message": "サイトに接続できません"
+    "message": "サイトとの接続が途切れました"
   },
   "errDisk": {
     "message": "ディスクの空き容量が足りません"
   },
   "errNoSound": {
-    "message": "この動画の音声が見つかりませんでした"
+    "message": "音声がありません"
   },
   "errNotVideo": {
-    "message": "サイトから動画ではないデータが届きました"
+    "message": "サイトから動画ではないデータが返されました"
   },
   "errEncrypted": {
     "message": "暗号化/DRMのため取得できません: $p1$",
@@ -122,35 +112,6 @@
   "errOffline": {
     "message": "インターネットに接続されていません"
   },
-  "errNetwork": {
-    "message": "サイトとの接続が途切れました"
-  },
-  "errStalled": {
-    "message": "サイトからの動画の送信が止まりました"
-  },
-  "errServer": {
-    "message": "サイト側で問題が起きています（HTTP $p1$）",
-    "placeholders": {
-      "p1": {
-        "content": "$1"
-      }
-    }
-  },
-  "errRefused": {
-    "message": "サイトにダウンロードを拒否されました"
-  },
-  "errGone": {
-    "message": "この動画はもう公開されていません"
-  },
-  "errNotVideo": {
-    "message": "サイトから動画ではないデータが返されました"
-  },
-  "errNoSound": {
-    "message": "音声がありません"
-  },
-  "errDisk": {
-    "message": "ディスクの空き容量が足りません"
-  },
   "errNotWritten": {
     "message": "ファイルをディスクに書き込めませんでした"
   },
@@ -162,9 +123,6 @@
   },
   "errOther": {
     "message": "問題が発生しました"
-  },
-  "noteSilent": {
-    "message": "音声なしで保存しました"
   },
   "noteAsking": {
     "message": "ファイルを残すかブラウザが確認しています"

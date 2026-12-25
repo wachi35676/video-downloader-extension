@@ -112,6 +112,7 @@ export class Browser {
   /** (n, name) => "before" | "after" | undefined: stops the worker at its n-th call. */
   stopAt = null;
   diskFull = false;
+  refuses = null; // names it does not take, beside the ones Edge does not
   badge = "";
 
   /** @param servers address -> answer, or a function of the request */
@@ -349,7 +350,7 @@ export class Browser {
 
   #download({ url, filename }) {
     return new Promise((resolve, reject) => {
-      if (filename !== undefined && (INVALID_NAME.test(filename) || !filename)) return reject(new Error("Invalid filename"));
+      if (filename !== undefined && (INVALID_NAME.test(filename) || !filename || this.refuses?.test(filename))) return reject(new Error("Invalid filename"));
       const blob = this.blobs.get(url);
       if (url.startsWith("blob:") && !blob) return reject(new Error("Invalid URL"));
       const answer = blob ? { status: 200, type: "video/mp4", size: blob.size, speed: 100_000_000 } : this.#ask(url, "download");
@@ -403,7 +404,7 @@ export class Browser {
       if (this.diskFull) return this.#stopDownload(item.id, "FILE_NO_SPACE");
       const limit = Math.min(item.total, answer.stop ?? Infinity, answer.cut ?? Infinity);
       item.bytes = Math.min(limit, item.bytes + answer.speed / 4);
-      if (item.bytes >= item.total && item.danger === "safe") {
+      if (item.bytes >= item.total && ["safe", "accepted"].includes(item.danger)) {
         Object.assign(item, { state: "complete", file: true });
         return this.#changed(item, { state: { current: "complete" } });
       }
@@ -575,7 +576,7 @@ export class Browser {
   popup(job) {
     if (!this.worker) this.start();
     return new Promise((resolve) => {
-      for (const listener of this.worker.listeners.message) listener({ type: "enqueue-one", job }, { id: ID, url: `chrome-extension://${ID}/popup.html` }, resolve);
+      for (const listener of this.worker.listeners.message) listener({ type: "enqueue-one", job }, { id: ID, url: `chrome-extension://${ID}/popup.html` }, (answer) => resolve(copy(answer)));
     });
   }
   popupStop(key) {

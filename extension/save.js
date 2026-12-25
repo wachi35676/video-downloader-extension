@@ -36,7 +36,7 @@ import { Cancelled, Failure } from "./failure.js";
 import { checkJobs, close, keepJobs, revokeJob, stopJob } from "./jobs.js";
 import { dropRule, keepRules } from "./rules.js";
 import { all, keep, loaded, number, running, store } from "./store.js";
-import { announce, announceRecording, showBadge, tell, textFor, verdict, view } from "./tell.js";
+import { announce, announceRecording, showBadge, tell, verdict, view } from "./tell.js";
 
 // Every other option would end the same way.
 const FINAL = ["offline", "diskFull", "disk", "blocked"];
@@ -196,9 +196,9 @@ async function run(save, again = false) {
       if (!save.now) return end(save, { state: "failed", ...verdict(save) });
       if (!save.now.failed) {
         await keep();
-        const item = await Promise.race([attempt(save, { hear, signal, again }), stopped]);
+        await Promise.race([attempt(save, { hear, signal, again }), stopped]);
         const silent = !!save.noSound || (save.now.file?.silent && !save.now.option.silent);
-        return end(save, { state: "done", ...(silent && { silent, text: chrome.i18n.getMessage("noteSilent") }) }, item);
+        return end(save, { state: "done", ...(silent && { silent }) });
       }
     } catch (e) {
       if (save.ended) return;
@@ -261,7 +261,7 @@ async function clear(save) {
   save.trash = [];
 }
 
-async function end(save, show, item) {
+async function end(save, show) {
   if (save.ended) return;
   if (show.state === "failed" && save.now?.downloadId != null) save.trash.push(save.now.downloadId);
   Object.assign(save, { ended: Date.now(), show, live: false, waiting: false, video: null, options: [] });
