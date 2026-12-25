@@ -24,7 +24,7 @@
 //   named    … and it was told the name (save.js)
 //   wrong    … is something else than what was looked at
 
-import { isWeb } from "./address.js";
+import { fetchFor, isWeb } from "./address.js";
 import { download, drop, findDownload, isNameless, listed, watch } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { doJob, Lost } from "./jobs.js";
@@ -105,11 +105,10 @@ async function choose(save, { signal }) {
 
 async function lookAt(save, referrer, signal) {
   const { n, option } = save.now;
-  const url = option.url.replace(/#.*/s, "") + (referrer ? tagOf(n) : "");
   let extraTime = null;
   const get = (headers, extra) => {
     const time = extra ? (extraTime ??= AbortSignal.timeout(EXTRA)) : AbortSignal.timeout(save.options.length ? ANSWER.more : ANSWER.last);
-    return fetch(url, { headers, credentials: "include", cache: "no-store", signal: AbortSignal.any([signal, time]) });
+    return fetchFor(save.pageUrl, option.url, { headers, cache: "no-store", signal: AbortSignal.any([signal, time]) }, referrer ? tagOf(n) : "");
   };
   if (referrer) await setRule(n, referrer);
   try {
@@ -147,7 +146,7 @@ async function fetchFile(save, { hear, signal, again }) {
       key: now.job,
       url: option.url.replace(/#.*/s, ""),
       tag: tagOf(n),
-      init: { credentials: "include", cache: "no-store" },
+      init: { cache: "no-store" },
       ext: now.ext,
       duration: option.duration ?? save.duration ?? undefined,
       ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look", "quick"),
