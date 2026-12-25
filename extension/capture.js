@@ -27,17 +27,17 @@ export async function typedIn({ tabId, frameId }) {
 // there is something, never what, and its place in the page: [] is the page
 // itself, [2, 0] the first frame in its third one.
 function whatIsTyped() {
-  // Changed by hand, then left again, as the browser itself remembers; the page's
-  // scripts fill in fields, too, and React copies what is typed into `defaultValue`.
+  // Changed by hand, then left again: the browser remembers that. (The page's scripts
+  // fill in fields, too, and React copies what is typed into `defaultValue`.)
   const changed = (field) => field.matches(":user-valid, :user-invalid");
   const SEARCH = "[type=search], [role=searchbox], [role=search] *, search *, [name=q], [name=query], [name=search], [name=s]";
   const isTyped = (field) => {
-    if (!field.checkVisibility()) return false;
+    // These are often hidden behind a label. Outside of a form they are a player's settings.
     if (field.localName === "select" || /^(checkbox|radio)$/.test(field.type)) return !!field.form && changed(field);
     if (field.type === "file") return field.files.length > 0;
-    if (field.localName !== "textarea" && field.localName !== "input") return field.isContentEditable && field.textContent.trim() !== "";
+    if (field.localName !== "textarea" && field.localName !== "input") return field.isContentEditable && field.checkVisibility() && field.textContent.trim() !== "";
     if (/^(button|submit|reset|image|range|color)$/.test(field.type) || !field.value || field.matches(SEARCH)) return false;
-    return changed(field) || field.getRootNode().activeElement === field || (field.value !== field.defaultValue && !field.matches(":autofill"));
+    return changed(field) || field.getRootNode().activeElement === field || (field.value !== field.defaultValue && field.checkVisibility() && !field.matches(":autofill"));
   };
   const roots = [document];
   // Shadow roots are found on the way.

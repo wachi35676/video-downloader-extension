@@ -9,7 +9,8 @@
   <label><input type="checkbox" id="agree"> I agree</label>
   <label><input type="radio" name="answer" id="answer"> The first</label>
   <select id="size" aria-label="Size"><option>S<option>M<option>L</select>
-  <input type="file" id="file" aria-label="File">
+  <label id="pick" style="border:1px solid">Add a file<input type="file" id="file" style="display:none"></label>
+  <label id="switch" style="border:1px solid">Notify me<input type="checkbox" style="display:none"></label>
   <input type="hidden" id="token"><input id="unseen" style="display:none">
 </form>
 <p><input type="range" id="volume" aria-label="Volume"> <select id="speed" aria-label="Speed"><option>1<option>1.5<option>2</select>

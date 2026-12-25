@@ -188,6 +188,7 @@ async function whatIsTyped() {
     "a comment that was sent": [() => type("#comment").then(leave).then(() => page.locator("#comment").evaluate((field) => (field.value = ""))), false],
     "typed and taken out again": [() => type("#controlled", "a").then(() => page.keyboard.press("Backspace")).then(leave), false],
     "a tick": [() => page.locator("#agree").click(), true],
+    "a tick in a hidden box, on its label": [() => page.locator("#switch").click(), true],
     "an answer": [() => page.locator("#answer").click(), true],
     "a choice": [() => page.locator("#size").focus().then(() => page.keyboard.press("ArrowDown")).then(leave), true],
     "a file": [() => page.locator("#file").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") }), true],
