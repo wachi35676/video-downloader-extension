@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Played by the browser itself</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- Edge plays HLS without any help: the address of the element is the manifest.
+     ?av1  the first <source> is AV1, a later one H.264 (New York Times) -->
+<video autoplay muted loop></video>
+<script type="module">
+  import { $, ready } from "./generic-play.js";
+  if (location.search === "?av1") {
+    $("video").innerHTML = `<source src="/m/film/master-av1.m3u8" type='video/mp4; codecs="av01.0.01M.08, mp4a.40.2"'><source src="/m/film/720/index.m3u8" type="application/vnd.apple.mpegurl">`;
+  } else $("video").src = "/m/film/master.m3u8";
+  ready($("video"));
+</script>

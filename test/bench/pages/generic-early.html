@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Loaded ahead</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- The page asks for two manifests before there is any player. -->
+<main></main>
+<script type="module">
+  import { $, hls, ready, wait } from "./generic-play.js";
+  await Promise.all(["/m/film/master.m3u8", "/m/red/master.m3u8"].map((url) => fetch(url)));
+  await wait(3000);
+  $("main").innerHTML = "<video muted loop></video>";
+  hls($("video"), "/m/film/master.m3u8");
+  ready($("video"));
+</script>
