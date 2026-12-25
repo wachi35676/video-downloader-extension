@@ -1,7 +1,7 @@
 // The name of a saved file comes from the page's title without the site's name.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { siteless } from "../../src/button/titles.js";
+import { afterHeadline, siteless } from "../../src/button/titles.js";
 import { linesIn, linesInAddress } from "../../src/button/addresses.js";
 
 // [the page's title, what the site calls itself, the name]
@@ -28,6 +28,19 @@ const TITLES = [
   ["【料理】パンの作り方_哔哩哔哩_bilibili", ["bilibili"], "【料理】パンの作り方"],
 ];
 for (const [title, names, name] of TITLES) test(`${title || "(empty)"} -> ${name}`, () => assert.equal(siteless(title, names), name));
+
+test("the site's name is what the tab's title has after the page's headline", () => {
+  const cases = [
+    ["Five minute bread | The Baker's Notebook", ["Five minute bread"], "The Baker's Notebook"],
+    ["Storm hits the coast - The New York Times", [null, "Storm hits the coast"], "The New York Times"],
+    ["Storm hits the coast", ["Storm hits the coast"], null],
+    ["Bread: how to bake it in five minutes and what else you need", ["Bread"], null], // too long for a name
+    ["The Baker's Notebook", ["Five minute bread"], null],
+    ["", ["Five minute bread"], null],
+  ];
+  for (const [title, headlines, name] of cases) assert.equal(afterHeadline(title, headlines), name, title);
+  assert.equal(siteless("Five minute bread | The Baker's Notebook", ["thebakersnotebook"]), "Five minute bread");
+});
 
 test("lines in labels and addresses", () => {
   const labels = { "1080p": 1080, "720p60": 720, "1920x1080": 1080, "1080 × 1920": 1080, HD: 720, "Full HD (fhd)": 1080, "4K": 2160, 480: 480, "Episode 12": 0, "2024": 2024, "": 0 };

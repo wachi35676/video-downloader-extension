@@ -19,8 +19,8 @@ export const sameLength = (a, b, slack = Math.max(0.6, b * 0.01)) => a > 0 && b 
 export function clash(stream, load) {
   if (stream.first && load.ready && stream.first > load.ready + SLACK) return "late";
   if (stream.unknown) return null;
-  if (load.live) return stream.live ? null : "length";
-  // Players of a live stream often show a length that just grows.
+  if (load.live || load.growing) return stream.live ? null : "length";
+  // Players of a live stream may show a length, too: the one so far.
   if (stream.live || !load.duration || !stream.duration) return null;
   return near(stream, load.duration) ? null : "length";
 }
@@ -151,7 +151,7 @@ export function match(video, streams) {
   let left = wholeFilms(streams).filter((s) => !clash(s, video));
   if (left.some((s) => s.named && !s.unknown)) left = left.filter((s) => s.named);
   // From another frame, or from a worker nobody can place: only with proof.
-  left = left.filter((s) => !s.elsewhere || s.named || off(s, video) != null || (s.live && video.live));
+  left = left.filter((s) => !s.elsewhere || s.named || off(s, video) != null || (s.live && (video.live || video.growing)));
   if (!left.length) return { streams: [], why: null };
 
   // One film each, with the best that can be said for any of its addresses.

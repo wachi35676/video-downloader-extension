@@ -142,6 +142,20 @@ describe("a stream", () => {
     assert.equal(urls(await ask(video()))[0], "stream https://api.example/play/77");
   });
 
+  test("only the size that plays was seen: its master is what the page got just before", async () => {
+    const [disguised, one] = ["https://site.example/api/watch/77", "https://cdn.example/77/360.m3u8"];
+    const text = `#EXTM3U\n${[[640, 360], [1280, 720]].map(([w, h]) => `#EXT-X-STREAM-INF:BANDWIDTH=${w * h},RESOLUTION=${w}x${h}\nhttps://cdn.example/77/${h}.m3u8\n`).join("")}`;
+    const seenAt = { net: { [disguised]: text, [one]: playlist(60) }, streams: [{ url: one, first: NOW + 200, time: NOW + 200 }] };
+    const reply = (first) => ({ url: disguised, by: "fetch", type: "text/plain", size: 300, first, last: first, times: 1, inside: false });
+    browser(seenAt);
+    const [option] = (await ask(video({ requests: [reply(NOW + 50)] }))).options;
+    assert.deepEqual([option.url, option.lines], [disguised, 720]);
+    // Long before: not looked at.
+    const { asked } = browser(seenAt);
+    assert.equal(urls(await ask(video({ requests: [reply(NOW - 60_000)] })))[0], `stream ${one}`);
+    assert.ok(!asked.includes(disguised));
+  });
+
   test("inside JSON: placed where the player found its first piece", async () => {
     const api = "https://api.example/video/77";
     browser({ net: { [api]: { text: JSON.stringify({ data: [{ hls: playlist(60, "part-") }] }), type: "application/json" } } });
@@ -251,10 +265,13 @@ describe("only what the player itself is at (ownFile)", () => {
     const v = video();
     assert.deepEqual(await own(v, { blob: { type: "video/mp4", size: 2e6 } }), [`file ${v.src}`]);
   });
-  test("nothing for a player fed in pieces, a protected one, a camera or an empty one", async () => {
+  test("a player with keys: the worker looks whether the file is protected, a page's copy nobody would", async () => {
+    assert.deepEqual(await own(video({ src, streamed: false, protected: true })), [`file ${src}`]);
+    assert.deepEqual(await own(video({ protected: true }), { blob: { type: "video/mp4", size: 2e6 } }), []);
+  });
+  test("nothing for a player fed in pieces, a camera or an empty one", async () => {
     assert.deepEqual(await own(video()), []);
     assert.deepEqual(await own(video(), { blob: { text: playlist(60) } }), []);
-    assert.deepEqual(await own(video({ src, protected: true })), []);
     assert.deepEqual(await own(video({ src: "blob:srcObject", camera: true })), []);
     assert.deepEqual(await own(video({ src: "", addresses: others })), []);
   });

@@ -34,10 +34,12 @@ function noteLoad(event) {
     if (loads.length > MAX_LOADS) loads.shift();
     watchRequests();
   }
-  if (event.type === "loadedmetadata") Object.assign(load, { ready: clock(event.timeStamp) }, figures(video));
+  if (event.type === "loadedmetadata") Object.assign(load, { ready: clock(event.timeStamp) }, figures(video), { atFirst: video.duration });
+  // A player fed by script may learn its length late, and a live one's grows.
+  if (event.type === "durationchange" && load.ready) Object.assign(load, figures(video));
   if (event.type === "encrypted") load.protected = true;
 }
-for (const type of ["loadstart", "loadedmetadata", "encrypted"]) addEventListener(type, noteLoad, { capture: true, passive: true });
+for (const type of ["loadstart", "loadedmetadata", "durationchange", "encrypted"]) addEventListener(type, noteLoad, { capture: true, passive: true });
 
 // The browser keeps a list of what a page loads, but only the first 250; an
 // observer is told about all of it. Started by the first video, so pages
@@ -82,10 +84,12 @@ const ranges = (r) => Array.from({ length: Math.min(r.length, 20) }, (_, i) => [
 const isCamera = (video) => video.srcObject instanceof MediaStream;
 const sourceOf = (video) => video.currentSrc || video.src || (video.srcObject && !isCamera(video) ? "blob:srcObject" : "");
 
+// `growing`: a live stream whose player shows how much of it there has been so far.
 const figures = (video) => ({
   streamed: /^blob:/.test(sourceOf(video)),
   duration: Number.isFinite(video.duration) ? video.duration : null,
   live: video.duration === Infinity,
+  growing: Number.isFinite(video.duration) && video.duration - latest.get(video)?.atFirst >= 1,
   width: video.videoWidth,
   height: video.videoHeight,
 });

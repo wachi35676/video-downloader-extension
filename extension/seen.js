@@ -60,10 +60,10 @@ export async function seen(video, tabId, frameId, documentId, cache = new Map())
  */
 export async function ownFile(video, tabId, frameId, documentId) {
   const frame = { tabId, frameId };
-  if (video.camera || video.protected) return { options: [] };
+  if (video.camera) return { options: [] };
   if (isWeb(video.src)) return { options: atAddress(video, await recorded(video, frame, documentId)) };
   const held = await heldBy(video, frame);
-  return { options: held?.option ? [held.option] : [] };
+  return { options: held?.option && !video.protected ? [held.option] : [] };
 }
 
 async function find(video, frame, documentId, hints) {
@@ -71,7 +71,7 @@ async function find(video, frame, documentId, hints) {
   const record = await recorded(video, frame, documentId);
   if (!video.src) return notStarted(video, frame, hints);
   const isStream = isStreamUrl(video.src) || record.manifests.some((m) => m.url === video.src);
-  if (isWeb(video.src) && !isStream) return video.protected ? { why: "seenProtected" } : { options: await filesFor(video, frame, hints, record) };
+  if (isWeb(video.src) && !isStream) return { options: await filesFor(video, frame, hints, record) };
   const held = await heldBy(video, frame);
   if (held?.option) return video.protected ? { why: "seenProtected" } : { options: [held.option] };
   return streamsFor(video, frame, hints, record, held?.text);
@@ -223,11 +223,14 @@ async function otherFiles(video, frame, hints, worthwhile = () => true) {
 
 // The file at the player's own address, twice: loaded by the browser, and read
 // by the page. When only the page's service worker answers for the address
-// (Telegram, WhatsApp), nothing outside the page can load it.
+// (Telegram, WhatsApp), nothing outside the page can load it. A player that has
+// keys for protected videos may play others, too: the worker looks into a file
+// and sees which it is, but not into what a page has read.
 function atAddress(video, record) {
   const { src, width, height } = video;
   const inside = video.requests?.some((r) => r.url === src && r.inside) && !record.files.some((f) => bare(f.url) === bare(src));
   const options = [{ kind: "file", url: src, ...(width && { width, height }), ...lengthOf(video) }, { kind: "page", url: src, ...lengthOf(video) }];
+  if (video.protected) return options.slice(0, 1);
   return inside ? options.reverse() : options;
 }
 
@@ -236,9 +239,9 @@ async function filesFor(video, frame, hints, record) {
   const type = hints.find((h) => h.url === video.src)?.type ?? "";
   const now = { url: video.src, type, lines: Math.min(video.width, video.height) };
   const better = (h) => NEAR.includes(h.by) && best(h.lines ? h : { ...h, lines: Infinity }, now) < 0;
-  const others = (await otherFiles(video, frame, hints, better)).sort(best);
-  const isBetter = (f) => best(f, now) < 0;
-  return [...others.filter(isBetter).map(asFile), ...atAddress(video, record), ...others.filter((f) => !isBetter(f)).map(asFile)];
+  // No others: whatever else is named here may be another film of the same length.
+  const files = (await otherFiles(video, frame, hints, better)).filter((f) => best(f, now) < 0).sort(best);
+  return [...files.map(asFile), ...atAddress(video, record)];
 }
 
 // Does the address carry the page's own id (".../clip_01J8RG…/playlist.m3u8" on
@@ -281,12 +284,12 @@ function addressFor(text, video) {
 
 // Replies that may hold a manifest without saying so: what the page fetched as
 // JSON or plain text before the player knew its film.
-function repliesOf(video) {
+function repliesOf(video, from = 0, to = Infinity) {
   const likely = (r) => /playlist|manifest|m3u|mpd|hls|dash|master|stream|video|media|play|source|embed|config/i.test(r.url);
   const readable = (r) => /json|text\/plain|octet-stream|xml|binary|^$/i.test(r.type) || (/html|javascript/i.test(r.type) && likely(r));
   const isFile = (r) => /\.(ts|m4s|mp4|m4a|aac|webm|js|css|vtt|jpe?g|png|webp|svg|gif|wasm|woff2?)$/i.test(bare(r.url));
   return (video.requests ?? [])
-    .filter((r) => /^(fetch|xmlhttprequest)$/.test(r.by) && r.size < 4_000_000 && readable(r) && !isFile(r) && !(video.ready && r.first > video.ready + 400))
+    .filter((r) => /^(fetch|xmlhttprequest)$/.test(r.by) && r.size < 4_000_000 && readable(r) && !isFile(r) && !(video.ready && r.first > video.ready + 400) && r.last >= from && r.first <= to)
     .sort((a, b) => likely(b) - likely(a) || b.first - a.first)
     .slice(0, 8);
 }
@@ -329,6 +332,16 @@ async function streamsFor(video, frame, hints, record, heldText) {
       streams = [...streams, ...(await read(more))];
       found = match(video, streams);
     }
+  }
+
+  // One size of a film, and no master that names it? The page may have got that
+  // just before, under an address that does not say so, or inside JSON.
+  const [one] = found.streams;
+  if (one?.first && found.streams.every((s) => s.type === "HLS" && !s.master && !s.unknown && !s.live)) {
+    const before = repliesOf(video, one.first - 5000, one.first + 100).slice(0, 4);
+    const inside = before.length ? unpacked(await run(frame, findInside, [before.map((r) => r.url)])) : [];
+    const names = (m) => m.master && m.children.some((c) => found.streams.some((s) => sameStream(c.url, s.url)));
+    found.streams.unshift(...(await read(inside)).filter(names).slice(0, 1));
   }
 
   const clear = found.streams.filter((s) => !s.drm);
