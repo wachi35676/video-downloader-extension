@@ -115,6 +115,16 @@ test("a player reused for the next post gives the new one", async () => {
   assert.deepEqual(saved(await answer(video)), ["facebook:70002", "Bob - two", "hd70002"]);
 });
 
+test("a player that is drawn elsewhere and only shown in the post still gets its name", async () => {
+  const feed = store({ ...post("70001", "Ann", "one"), ...post("70002", "Bob", "two") });
+  const [inPost] = draw([{ value: feed }], [{ props: [{ story: {} }] }]); // an element of the post
+  const [video] = draw([], [{ props: [player("70002", 20)], duration: 20 }]); // a tree of its own
+  video.parentElement = { parentElement: inPost }; // the frame that is moved from place to place
+  assert.deepEqual(saved(await answer(video)), ["facebook:70002", "Bob - two", "hd70002"]);
+  video.parentElement = { parentElement: null }; // nowhere a store: the file is right all the same
+  assert.deepEqual(saved(await answer(video)), ["facebook:70002", "Facebook - 70002", "hd70002"]);
+});
+
 test("an advert inside a player is the advert", async () => {
   const [video] = draw([player("70001", 100)], [{ props: [{ overlay: true }, player("70009", 6)], duration: 6 }]);
   assert.equal(saved(await answer(video))[0], "facebook:70009");

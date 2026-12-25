@@ -1,0 +1,168 @@
+{
+ "request": {
+  "timestamp": 1798185905,
+  "expires": 3600,
+  "files": {
+   "dash": {
+    "cdns": {
+     "akfire_interconnect_quic": {
+      "avc_url": "https://vod-adaptive-ak.vimeocdn.com/exp=1798189505~acl=%2F*~hmac=0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cenc,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.mpd?pathsig=0&r=0",
+      "origin": "gcs",
+      "url": "https://vod-adaptive-ak.vimeocdn.com/exp=1798189505~acl=%2F*~hmac=0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cenc,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.mpd?pathsig=0&r=0"
+     },
+     "fastly_skyfire": {
+      "avc_url": "https://skyfire.vimeocdn.com/1798189505-0x0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cenc,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.mpd?pathsig=0&r=0",
+      "origin": "gcs",
+      "url": "https://skyfire.vimeocdn.com/1798189505-0x0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cenc,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.mpd?pathsig=0&r=0"
+     }
+    },
+    "default_cdn": "akfire_interconnect_quic",
+    "separate_av": true,
+    "streams": [
+     {
+      "profile": "116",
+      "id": "3e8cd9c0-429e-4708-a216-cadd37d55f67",
+      "fps": 24,
+      "quality": "240p"
+     },
+     {
+      "profile": "113",
+      "id": "5850de2a-094b-4874-8dd3-4d84995b9796",
+      "fps": 24,
+      "quality": "720p"
+     },
+     {
+      "profile": "165",
+      "id": "a565ff5d-0047-429c-964e-76e06e192b45",
+      "fps": 24,
+      "quality": "540p"
+     },
+     {
+      "profile": "112",
+      "id": "ec6cca58-3471-4b85-acd1-73ce7c0f3cde",
+      "fps": 24,
+      "quality": "360p"
+     }
+    ],
+    "streams_avc": [
+     {
+      "profile": "116",
+      "id": "3e8cd9c0-429e-4708-a216-cadd37d55f67",
+      "fps": 24,
+      "quality": "240p"
+     },
+     {
+      "profile": "113",
+      "id": "5850de2a-094b-4874-8dd3-4d84995b9796",
+      "fps": 24,
+      "quality": "720p"
+     },
+     {
+      "profile": "165",
+      "id": "a565ff5d-0047-429c-964e-76e06e192b45",
+      "fps": 24,
+      "quality": "540p"
+     },
+     {
+      "profile": "112",
+      "id": "ec6cca58-3471-4b85-acd1-73ce7c0f3cde",
+      "fps": 24,
+      "quality": "360p"
+     }
+    ]
+   },
+   "hls": {
+    "cdns": {
+     "akfire_interconnect_quic": {
+      "avc_url": "https://vod-adaptive-ak.vimeocdn.com/exp=1798189505~acl=%2F*~hmac=0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cbcs,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.m3u8?pathsig=0&r=0",
+      "origin": "gcs",
+      "url": "https://vod-adaptive-ak.vimeocdn.com/exp=1798189505~acl=%2F*~hmac=0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cbcs,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.m3u8?pathsig=0&r=0"
+     },
+     "fastly_skyfire": {
+      "avc_url": "https://skyfire.vimeocdn.com/1798189505-0x0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cbcs,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.m3u8?pathsig=0&r=0",
+      "origin": "gcs",
+      "url": "https://skyfire.vimeocdn.com/1798189505-0x0/ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1/psid=0/v2/playlist/drm/cbcs,derivedv2,ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1,0/av/primary/sub/170-de,171-es,140662-en,4678937-fr/playlist.m3u8?pathsig=0&r=0"
+     }
+    },
+    "default_cdn": "akfire_interconnect_quic",
+    "separate_av": true,
+    "streams": [
+     {
+      "profile": "116",
+      "id": "3e8cd9c0-429e-4708-a216-cadd37d55f67",
+      "fps": 24,
+      "quality": "240p"
+     },
+     {
+      "profile": "113",
+      "id": "5850de2a-094b-4874-8dd3-4d84995b9796",
+      "fps": 24,
+      "quality": "720p"
+     },
+     {
+      "profile": "165",
+      "id": "a565ff5d-0047-429c-964e-76e06e192b45",
+      "fps": 24,
+      "quality": "540p"
+     },
+     {
+      "profile": "112",
+      "id": "ec6cca58-3471-4b85-acd1-73ce7c0f3cde",
+      "fps": 24,
+      "quality": "360p"
+     }
+    ],
+    "streams_avc": [
+     {
+      "profile": "116",
+      "id": "3e8cd9c0-429e-4708-a216-cadd37d55f67",
+      "fps": 24,
+      "quality": "240p"
+     },
+     {
+      "profile": "113",
+      "id": "5850de2a-094b-4874-8dd3-4d84995b9796",
+      "fps": 24,
+      "quality": "720p"
+     },
+     {
+      "profile": "165",
+      "id": "a565ff5d-0047-429c-964e-76e06e192b45",
+      "fps": 24,
+      "quality": "540p"
+     },
+     {
+      "profile": "112",
+      "id": "ec6cca58-3471-4b85-acd1-73ce7c0f3cde",
+      "fps": 24,
+      "quality": "360p"
+     }
+    ]
+   }
+  },
+  "drm": {
+   "user": 0,
+   "asset": "ccfaa6de-0af0-44cb-a61a-8ecebadb6ad1",
+   "cdms": {
+    "widevine": {
+     "id": "com.widevine.alpha"
+    }
+   }
+  }
+ },
+ "video": {
+  "id": 76979871,
+  "title": "The New Vimeo Player (You Know, For Videos)",
+  "width": 1280,
+  "height": 720,
+  "duration": 62,
+  "url": "https://vimeo.com/76979871",
+  "owner": {
+   "id": 152184,
+   "name": "Vimeo",
+   "url": "https://vimeo.com/staff"
+  },
+  "live_event": null,
+  "fps": 24
+ }
+}

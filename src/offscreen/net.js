@@ -16,9 +16,7 @@ const TRIES = 5;
 // to four times as long.
 const STALL_MS = 10_000;
 const OFFLINE_MS = 60_000; // how long to wait for the network to come back
-// What is kept in memory at once; more than that is no segment and no manifest.
-const MOST_BYTES = 2 ** 30;
-export const MOST_TEXT = 2 ** 26;
+export const MOST_BYTES = 2 ** 26; // of one answer in memory, unless its reader expects more
 const PROBE_BYTES = 1024;
 
 export class HttpError extends Error {
@@ -366,8 +364,12 @@ export class Net {
 
   /** The bytes themselves, at most `limit`. `onBytes(n)` hears how many more have come in. */
   async bytes(url, { from = 0, to = null, limit = MOST_BYTES, onBytes, tries } = {}) {
-    if (to != null && to + 1 - from > limit) throw new Error("too much for one piece");
-    let buffer = new Uint8Array(to != null ? to + 1 - from : 0);
+    let expected = to == null ? null : to + 1 - from;
+    const refuseLarge = () => {
+      if (expected > limit) throw Object.assign(new Error("too much for one piece"), { final: true });
+    };
+    refuseLarge();
+    let buffer = new Uint8Array(0);
     let end = 0;
     let counted = 0;
     const answer = await this.read(url, {
@@ -375,14 +377,16 @@ export class Net {
       to,
       tries,
       opened: ({ size }) => {
-        if (to == null && size > from && size - from <= limit) buffer = new Uint8Array(size - from);
+        if (size > from) expected = Math.min(expected ?? Infinity, size - from);
+        refuseLarge();
       },
       write: (chunk, at) => {
         const start = at - from;
         end = start + chunk.length;
         if (end > limit) throw new Error("the server sent too much");
         if (end > buffer.length) {
-          const larger = new Uint8Array(Math.max(end, buffer.length * 2, 65536));
+          // Never far ahead of what has come in: a size is only what somebody says.
+          const larger = new Uint8Array(Math.max(end, Math.min(expected ?? limit, Math.max(4 * end, 2 ** 20))));
           larger.set(buffer.subarray(0, start));
           buffer = larger;
         }
@@ -400,7 +404,7 @@ export class Net {
   async text(url, { fresh = false } = {}) {
     const known = fresh ? null : this.known(url);
     if (known) return known;
-    const { bytes, ...answer } = await this.bytes(url, { limit: MOST_TEXT });
+    const { bytes, ...answer } = await this.bytes(url);
     return { ...answer, text: new TextDecoder().decode(bytes) };
   }
 

@@ -63,7 +63,9 @@ export function siteless(title, names = siteNames()) {
 
 // The page's headline. Pages that replace their content in place (Twitch)
 // leave the og: tags of the first page they showed; og:url then names another
-// page, and the tab's title is the current one.
+// page, and the tab's title is the current one. That is also the better one
+// where a headline of the page says the same (Pinterest), and where the og:
+// tags only say whose post it is (Tumblr).
 function headline(names) {
   const path = (url) => {
     try {
@@ -74,8 +76,11 @@ function headline(names) {
   };
   const at = document.querySelector('meta[property="og:url"]')?.content;
   const og = !at || path(at) === path(location.href) ? label(siteless(meta("og:title"), names)) : null;
-  const heads = document.querySelectorAll("h1");
-  return og ?? label(siteless(document.title, names)) ?? (heads.length === 1 ? label(heads[0].textContent) : null);
+  const tab = label(siteless(document.title, names));
+  const heads = [...document.querySelectorAll("h1")];
+  const shown = tab && heads.some((h) => letters(h.textContent) === letters(tab));
+  const vague = /^(post|video|photo|clip|reel) by\b/i.test(og ?? "");
+  return ((shown || vague) && tab) || (og ?? tab ?? (heads.length === 1 ? label(heads[0].textContent) : null));
 }
 
 const big = (r) => r.width > 100 && r.height > 60;

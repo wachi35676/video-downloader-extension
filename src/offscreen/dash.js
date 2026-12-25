@@ -7,10 +7,10 @@
 // refreshed.
 
 import { CustomPathedSource, BufferSource, UrlSource } from "mediabunny";
-import { addSidxSegmentsToPlaylist, inheritAttributes, stringToMpdXml, toM3u8, toPlaylists } from "mpd-parser";
+import { addSidxSegmentsToPlaylist, inheritAttributes, toM3u8, toPlaylists } from "mpd-parser";
 import parseSidx from "mux.js/lib/tools/parse-sidx.js";
 import { codecsOf, sortSounds, sortVersions } from "./choose.js";
-import { UserError } from "./errors.js";
+import { UserError, damaged } from "./errors.js";
 import { dateLine, startOf } from "./live-clock.js";
 import { boxes } from "./mp4.js";
 
@@ -28,15 +28,38 @@ export const isMpd = (text) => /<MPD[\s>]/.test(text.slice(0, 4096));
 
 const children = (node, name) => Array.from(node.childNodes).filter((n) => n.tagName === name);
 
+const MOST_TEXT = 2 ** 24;
+const MOST_ELEMENTS = 1_000_000;
 const MOST_VERSIONS = 20_000; // of all periods together
+const MOST_ATTRIBUTES = 200; // of one element; each version gets a copy of its parents'
+
+// By the browser's own parser: a few kilobytes of the wrong kind keep the one in
+// mpd-parser busy for minutes. This one is strict, but the usual mistake, an
+// address with a bare "&" in it, is easily put right.
+function parse(text) {
+  const isBroken = (doc) => doc.getElementsByTagName("parsererror").length > 0;
+  let doc = new DOMParser().parseFromString(text, "application/xml");
+  if (isBroken(doc)) doc = new DOMParser().parseFromString(text.replace(/&(?!#?\w+;)/g, "&amp;"), "application/xml");
+  const mpd = doc.documentElement;
+  if (mpd?.tagName !== "MPD" || isBroken(doc)) throw new UserError("errDamaged");
+  return mpd;
+}
+
+function count(text, letter) {
+  let n = 0;
+  for (let at = text.indexOf(letter); at >= 0; at = text.indexOf(letter, at + 1)) n++;
+  return n;
+}
 
 // The manifest's root element. Every BaseURL stands for one server more, and
 // mpd-parser combines those of all levels: a thousand on each would be more
 // than any memory holds.
 function read(text) {
-  const mpd = stringToMpdXml(text);
-  if (mpd.getElementsByTagName("Representation").length > MOST_VERSIONS) throw new UserError("errMpdNoTracks");
+  if (text.length > MOST_TEXT || count(text, "<") > MOST_ELEMENTS || text.includes("<!ENTITY")) throw new UserError("errDamaged");
+  const mpd = parse(text.trim());
+  if (mpd.getElementsByTagName("Representation").length > MOST_VERSIONS) throw new UserError("errDamaged");
   for (const node of [mpd, ...["Period", "AdaptationSet", "Representation"].flatMap((name) => Array.from(mpd.getElementsByTagName(name)))]) {
+    if (node.attributes.length > MOST_ATTRIBUTES) throw new UserError("errDamaged");
     for (const address of children(node, "BaseURL").slice(3)) node.removeChild(address);
   }
   return mpd;
@@ -157,32 +180,69 @@ export async function planDash(net, url, text, quality) {
 // index of their own kind, which mpd-parser does not read.)
 const isWholeFile = ({ attributes, segmentInfo: { template, list, base } }) => !template && !list && (!base?.indexRange || /webm/.test(attributes.mimeType));
 
+const MOST_INDEXES = 200; // of one file
+
 // The pieces of a file that its index (a sidx box in bytes [from, to]) lists.
-async function indexed(net, url, from, to, depth = 0) {
-  const { bytes } = await net.bytes(url, { from, to });
-  const box = [...boxes(bytes)].find((b) => b.type === "sidx");
-  if (!box || depth > 2) throw new UserError("errMpdNoTracks");
-  const { timescale, firstOffset, references } = parseSidx(bytes.subarray(box.body, box.end));
-  let offset = from + box.end + firstOffset;
+async function indexed(net, url, from, to) {
   const pieces = [];
-  for (const { referenceType, referencedSize, subsegmentDuration } of references) {
-    // Long files have an index of indexes.
-    if (referenceType === 1) pieces.push(...(await indexed(net, url, offset, offset + referencedSize - 1, depth + 1)));
-    else pieces.push({ resolvedUri: url, byterange: { offset, length: referencedSize }, duration: subsegmentDuration / timescale });
-    offset += referencedSize;
-  }
+  let indexes = 0;
+  const follow = async (from, to) => {
+    if (++indexes > MOST_INDEXES) throw new UserError("errDamaged");
+    const { bytes } = await net.bytes(url, { from, to });
+    const box = [...boxes(bytes)].find((b) => b.type === "sidx");
+    if (!box) throw new UserError("errMpdNoTracks");
+    const { timescale, firstOffset, references } = parseSidx(bytes.subarray(box.body, box.end));
+    let offset = from + box.end + Number(firstOffset);
+    for (const { referenceType, referencedSize, subsegmentDuration } of references) {
+      // Long files have an index of indexes.
+      if (referenceType === 1) await follow(offset, offset + referencedSize - 1);
+      else pieces.push({ resolvedUri: url, byterange: { offset, length: referencedSize }, duration: subsegmentDuration / timescale });
+      if (pieces.length > MOST_SEGMENTS) throw new UserError("errDamaged");
+      offset += referencedSize;
+    }
+  };
+  await follow(from, to).catch((e) => {
+    throw damaged(e);
+  });
   return pieces;
 }
 
-// A few characters can stand for any number of segments, as in <S d="1" r="999999999"/>.
-// More than a day in pieces of one second is not taken seriously.
+// A few characters can stand for any number of segments, as in <S d="1" r="999999999"/>,
+// or for an address of any length, as in $Number%0999999999d$. More than a day in
+// pieces of one second is not taken seriously.
 const MOST_SEGMENTS = 100_000;
+const MOST_ADDRESSES = 2 ** 27; // characters, of all segments together
+const LONGEST_ADDRESS = 16 * 1024; // see address.js
 
-// Gives the number of segments.
-function refuseEndless(timeline, seconds, { duration, timescale = 1, endNumber }) {
-  const counted = timeline ? timeline.reduce((sum, { r }) => sum + r + 1, 0) : duration > 0 ? (seconds * timescale) / duration : 1;
-  if (!(Math.max(counted, Number(endNumber) || 0) <= MOST_SEGMENTS)) throw new UserError("errMpdNoTracks");
-  return counted;
+// How long an address gets that is made from `template`, or a little less.
+function lengthOf(template = "", id = "") {
+  let length = template.length;
+  for (const [, name, width] of template.matchAll(/\$([A-z]*)(?:%0(\d+)d)?\$/g)) length += name === "RepresentationID" ? id.length : Number(width) || 0;
+  return length;
+}
+
+/** Counts the segments of one version after the other, before they are written out. */
+class Count {
+  segments = 0;
+  letters = 0;
+
+  /** `most`: how many segments all versions may have together. */
+  constructor(most = MOST_SEGMENTS) {
+    this.most = most;
+  }
+
+  /** The segments of the last `seconds`, `before` that the stream has been running for a while. */
+  add(timeline, seconds, { id, baseUrl = "", media, initialization, segmentUrls = [], startNumber = 1, endNumber, duration, timescale = 1 }, before = 0) {
+    const inOne = (seconds) => (duration > 0 ? (seconds * timescale) / duration : 1);
+    const counted = timeline ? timeline.reduce((sum, { r }) => sum + r + 1, 0) : inOne(seconds);
+    const segments = Math.max(counted, Number(endNumber) || 0, segmentUrls.length);
+    const letters = baseUrl.length + Math.max(lengthOf(media, id), lengthOf(initialization?.sourceURL, id));
+    this.segments += segments;
+    this.letters += segments * letters;
+    const fits = segments <= MOST_SEGMENTS && this.segments <= this.most && letters <= LONGEST_ADDRESS && this.letters <= MOST_ADDRESSES;
+    // Beyond 2 ** 53 the next number is the same one again, for ever.
+    if (!fits || !(startNumber < 2 ** 52) || !(timeline || inOne(before) < 2 ** 52)) throw new UserError("errDamaged");
+  }
 }
 
 // The timeline with every run's length written out. mpd-parser takes a run up to
@@ -222,7 +282,7 @@ async function segmentsOf(net, version) {
     segmentTimeline = runsOf(segmentTimeline, presentationTimeOffset + seconds * timescale);
     info = { ...info, segmentInfo: { ...info.segmentInfo, segmentTimeline } };
   }
-  refuseEndless(segmentTimeline, seconds, clock);
+  new Count().add(segmentTimeline, seconds, clock);
 
   const [playlist] = toPlaylists([info]);
   if (playlist.sidx && !isWholeFile(info)) {
@@ -346,7 +406,7 @@ export function dashSource(net, { url: mpdUrl, text: firstText }, { sourceOption
       if (answer.date) serverOffset = answer.date - fetchedAt;
     }
     const { representationInfo: infos } = inheritAttributes(read(text), { manifestUri: mpdUrl, NOW: Date.now(), clientOffset: serverOffset });
-    let segments = 0; // of all versions, which mpd-parser writes out together
+    const all = new Count(10 * MOST_SEGMENTS); // mpd-parser writes out every version
     for (const info of infos) {
       const { attributes: a, segmentInfo } = info;
       const clock = clockOf(info);
@@ -355,9 +415,8 @@ export function dashSource(net, { url: mpdUrl, text: firstText }, { sourceOption
       if (segmentInfo.segmentTimeline) {
         segmentInfo.segmentTimeline = runsOf(segmentInfo.segmentTimeline, (clock.presentationTimeOffset ?? 0) + sinceStart * (clock.timescale ?? 1), true);
       }
-      segments += refuseEndless(segmentInfo.segmentTimeline, Math.min(sinceStart, a.timeShiftBufferDepth), clock);
+      all.add(segmentInfo.segmentTimeline, Math.min(sinceStart, a.timeShiftBufferDepth), clock, sinceStart);
     }
-    if (segments > 10 * MOST_SEGMENTS) throw new UserError("errMpdNoTracks");
     const variants = pickVariants(toM3u8({ dashPlaylists: toPlaylists(infos) }), quality);
     if (!variants.video && !variants.audio) throw new UserError("errMpdNoTracks");
     await Promise.all([resolveSidx(net, variants.video), resolveSidx(net, variants.audio)]);

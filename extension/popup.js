@@ -6,6 +6,7 @@
 // way as for a click on a video's own button. Streams that no video claims are
 // listed too, without a picture.
 
+import { cookiesFor, fetchFor, mayAsk } from "./address.js";
 import { isStreamUrl, sameStream, seen, unclaimed } from "./seen.js";
 
 // ?tabId= targets a specific tab when the popup is opened as a page (debugging).
@@ -355,15 +356,28 @@ function qualitySelect(entry) {
   return select;
 }
 
+/**
+ * The picture at an address that the page wrote. Loaded by the popup itself it
+ * would be asked for with all cookies, and in the person's own network too; so
+ * it comes the way a video does (address.js).
+ */
+async function pictureAt(url, { frameUrl }) {
+  if (/^data:image\//i.test(url)) return url.replace(/"/g, "%22"); // it goes into CSS
+  const picture = await (await fetchFor(frameUrl, url, { signal: AbortSignal.timeout(10_000) })).blob();
+  if (!picture.type.startsWith("image/")) throw new Error("no picture");
+  return URL.createObjectURL(picture);
+}
+
 function renderEntry(entry) {
   const v = entry.video;
   const thumb = el("div", { className: "thumb" });
   const placeholder = () => thumb.replaceChildren(entry.manifest?.type ?? "VIDEO");
   if (v?.thumb) {
-    thumb.style.backgroundImage = `url("${v.thumb.replace(/"/g, "%22")}")`;
-  } else if (entry.kind === "file") {
+    pictureAt(v.thumb, v).then((url) => (thumb.style.backgroundImage = `url("${url}")`), placeholder);
+  } else if (entry.kind === "file" && v && mayAsk(entry.url, v.frameUrl) && cookiesFor(entry.url, v.frameUrl) === "include") {
     // Cross-origin frames can't be copied out of the page, but the popup can
-    // show the file itself. Falls back to the placeholder if it won't load.
+    // show the file itself, if it is the page's own (this sends cookies).
+    // Falls back to the placeholder if it won't load.
     const preview = el("video", { muted: true, preload: "metadata", src: `${entry.url}#t=1` });
     preview.addEventListener("error", placeholder);
     thumb.append(preview);

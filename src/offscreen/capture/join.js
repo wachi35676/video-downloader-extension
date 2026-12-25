@@ -2,7 +2,7 @@
 
 import { EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output } from "mediabunny";
 import { parameters, selfContained } from "./parameters.js";
-import { coverage, framesOf, groupsOf, layOut, stretchesOf } from "./timeline.js";
+import { coverage, framesOf, groupsOf, layOut, straighten, stretchesOf } from "./timeline.js";
 
 const lines = (quality) => Math.min(quality.width, quality.height);
 const CHAT = ["avc", "aac"]; // what every chat app plays
@@ -11,8 +11,10 @@ export const HOLE = 0.25; // s: less than this missing, and nobody sees it
 /** Decides what goes into the file. `sources`: the MediaSources that are the wanted film. */
 export function plan(film, sources) {
   const tracks = [];
+  const wanted = film.runs.filter((r) => !r.dropped && sources.has(film.pieces[r.piece].source));
+  straighten(wanted, film.pieces);
   for (const type of ["video", "audio"]) {
-    const runs = film.runs.filter((r) => r.type === type && !r.dropped && sources.has(film.pieces[r.piece].source));
+    const runs = wanted.filter((r) => r.type === type);
     if (!runs.length) continue;
     const groups = [...Map.groupBy(runs, (r) => film.pieces[r.piece].buffer).values()].flatMap(type === "video" ? groupsOf : stretchesOf);
     if (!groups.length) continue;

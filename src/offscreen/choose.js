@@ -30,7 +30,8 @@ const AUDIO_ORDER = ["aac", null, "mp3", "xhe-aac", "ac3", "eac3", "opus", "flac
 /** "avc1.640028,mp4a.40.2" -> { video: "avc", audio: "aac" }; null: not said. */
 export function codecsOf(text) {
   const found = { video: null, audio: null };
-  for (const codec of (text ?? "").split(",").map((c) => c.trim())) {
+  // Two or three are named. A list without end would cost seconds.
+  for (const codec of (text ?? "").slice(0, 200).split(",").map((c) => c.trim())) {
     found.video ??= VIDEO_CODECS.find(([p]) => p.test(codec))?.[1] ?? null;
     found.audio ??= AUDIO_CODECS.find(([p]) => p.test(codec))?.[1] ?? null;
   }
@@ -43,12 +44,16 @@ export const audioRank = (codec) => (AUDIO_ORDER.indexOf(codec) + AUDIO_ORDER.le
 // A video's lines: its shorter side ("1080p" also for 1080x1920 portrait).
 export const linesOf = ({ width, height }) => (width && height ? Math.min(width, height) : 0);
 
-const byKeys = (keys) => (a, b) => {
-  const x = keys(a);
-  const y = keys(b);
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
-  return 0;
-};
+function byKeys(keys) {
+  const known = new Map(); // item -> its keys, worked out once
+  const keysOf = (item) => known.get(item) ?? known.set(item, keys(item)).get(item);
+  return (a, b) => {
+    const x = keysOf(a);
+    const y = keysOf(b);
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
+    return 0;
+  };
+}
 
 /**
  * Versions of the picture, best first. Each has { width, height, bandwidth,
