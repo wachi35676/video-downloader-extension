@@ -8,7 +8,6 @@
 // 1970. They stand at the first segment, and wherever the numbers or the clock
 // jump.
 
-import { parseHls } from "./hls.js";
 import { near, openSegment } from "./join.js";
 import { Segments } from "./segments.js";
 
@@ -43,12 +42,12 @@ export function redate(text, dates) {
 
 /**
  * `lists`: { picture, sound } as { url, text, segments } (see plan.js). Gives a
- * function of "picture" or "sound" for the text of that playlist as it is now.
+ * function that takes "picture" or "sound" and that playlist as it is by now,
+ * and returns the text for Mediabunny.
  */
-export function onOneClock(net, lists, variables) {
+export function onOneClock(net, lists) {
   const shifts = [0]; // what the times of each part get added; picture and sound use the same
   const state = { picture: { next: null }, sound: { next: null } }; // next sequence number, its place `at`, its `shift`
-  const fresh = { ...lists }; // what the plan has read already is good for the first time
 
   // Where the two set in, or null: then the playlists stay as they are.
   const first = Promise.all([lists.picture, lists.sound].map(({ segments }) => startOf(net, segments[0]))).then(
@@ -89,15 +88,8 @@ export function onOneClock(net, lists, variables) {
     return dates;
   }
 
-  return async (kind) => {
-    let list = fresh[kind];
-    fresh[kind] = null;
-    if (!list) {
-      const { text, url } = await net.text(lists[kind].url, { fresh: true });
-      net.manifest(url);
-      list = { text, segments: parseHls(text, url, variables).all ?? [] };
-    }
+  return async (kind, { text, segments }) => {
     const starts = await first.catch(() => null);
-    return starts ? redate(list.text, await datesOf(kind, list.segments, starts)) : list.text;
+    return starts ? redate(text, await datesOf(kind, segments, starts)) : text;
   };
 }
