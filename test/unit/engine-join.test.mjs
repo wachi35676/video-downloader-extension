@@ -128,7 +128,12 @@ test("silence is only made for sound it fits", () => {
   const config = { codec: "mp4a.40.2", numberOfChannels: 2, sampleRate: 44100 };
   const frame = silentFrame({ codec: "aac", config }); // no description: with an ADTS header
   assert.equal(((frame[3] & 3) << 11) | (frame[4] << 3) | (frame[5] >> 5), frame.length);
-  assert.equal(silentFrame({ codec: "aac", config: { ...config, description: new Uint8Array(2) } }).length, 6);
+  const length = (description) => silentFrame({ codec: "aac", config: { ...config, description: Uint8Array.from(description) } })?.length;
+  assert.equal(length([0x12, 0x10]), 6, "LC, 44.1 kHz, stereo");
+  assert.equal(length([0x11, 0x88]), 4, "LC, 48 kHz, mono");
+  assert.equal(length([0xeb, 0x09, 0x88, 0x00]), 4, "HE-AAC v2: two channels made of one");
+  assert.equal(length([0x17, 0x80, 0x5d, 0xc0, 0x10]), 6, "a rate written out");
+  assert.equal(length([0x11, 0xb0]), undefined, "5.1");
   assert.equal(silentFrame({ codec: "aac", config: { ...config, numberOfChannels: 6 } }), null);
   assert.equal(silentFrame({ codec: "opus", config }), null);
 });
