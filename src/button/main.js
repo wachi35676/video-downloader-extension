@@ -7,8 +7,8 @@
 // in a closed shadow root, so page styles cannot reach it.
 
 import { ANSWER, ASK } from "../shared/channel.js";
-import { elementAt, lookAt, whyNot } from "../page/capture/look.js";
 import { inspect } from "./inspect.js";
+import { elementAt, lookAt, whyNot } from "./record.js";
 
 const MIN_WIDTH = 140;
 const MIN_HEIGHT = 100;
@@ -49,7 +49,7 @@ function draw() {
   if (!host?.isConnected) build();
   const save = latest(current);
   const state = save?.state ?? "idle";
-  host.dataset.state = state === "failed" && save.record ? "offer" : state;
+  host.dataset.state = state;
   label.textContent =
     state === "idle"
       ? chrome.i18n.getMessage("btnDownload")
