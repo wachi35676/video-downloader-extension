@@ -45,6 +45,23 @@ test("a quoted post's video is named after the quoted post", async () => {
   assert.equal(source.options[0].url, embed.playlist);
 });
 
+test("a quote with a video of its own: the post's own one, not the quoted one", async () => {
+  const embed = { $type: "app.bsky.embed.recordWithMedia#view", record: { record: quoted }, media: own.embed };
+  assert.equal(postWith(own.embed.cid, { posts: [{ ...own, embed }] }).uri, own.uri);
+  const video = drawn(player(own.embed), { embed, post: own }, { embed: own.embed, post: own });
+  page("https://bsky.app/", video);
+  const { source } = await ask(video);
+  assert.equal(source.options[0].url, own.embed.playlist);
+  assert.match(source.title, /^The Onion - /);
+});
+
+test("without a poster, the address in the data of the component that drew the player", async () => {
+  const { thumbnail, ...embed } = own.embed;
+  const video = drawn(h("video", { src: "blob:https://bsky.app/1" }), { embed, post: own });
+  page("https://bsky.app/", video);
+  assert.equal((await ask(video)).source.options[0].url, embed.playlist);
+});
+
 test("a GIF has no sound", async () => {
   const embed = { ...own.embed, presentation: "gif" };
   const video = drawn(player(embed), { embed, post: own });
@@ -91,4 +108,20 @@ test("a post on another site: named from the page's own request, before play is 
   const { source } = await ask(video);
   assert.equal(source.title, "The Onion - Epidemiologists Confirm First Airborne Transmission Of Mar-A-Lago Face");
   assert.equal(source.options[0].url, own.embed.playlist);
+});
+
+test("… and a GIF there has no sound either", async () => {
+  const api = "https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=x";
+  await load("bluesky", "https://embed.bsky.app/embed/x/app.bsky.feed.post/z");
+  window.replies = { [api]: JSON.stringify({ posts: [{ ...own, embed: { ...own.embed, presentation: "gif" } }] }) };
+  await window.fetch(api);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await ask(h("video", { poster: own.embed.thumbnail }))).source.options[0].silent, true);
+});
+
+test("only a post on another site needs to be listened to", async () => {
+  await load("bluesky", "https://embed.bsky.app/embed/x/app.bsky.feed.post/a");
+  assert.notEqual(window.fetch, window.own.fetch);
+  await load("bluesky", "https://bsky.app/profile/x");
+  assert.equal(window.fetch, window.own.fetch);
 });

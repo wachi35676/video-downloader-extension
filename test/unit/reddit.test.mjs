@@ -63,6 +63,25 @@ test("when the files have died the playlists are still there", () => {
   assert.deepEqual(new Set(options.map((o) => o.kind)), new Set(["stream"]));
 });
 
+test("only VP9 files: the playlists, which have H.264, come before them", () => {
+  const json = JSON.parse(packaged);
+  json.playbackMp4s.permutations = json.playbackMp4s.permutations.filter((p) => p.source.url.includes("vp9"));
+  const { id, options } = optionsFrom({ packaged: JSON.stringify(json), addresses: [] }, before);
+  assert.equal(id, "abc123def45");
+  assert.deepEqual(kinds(options), ["stream HLSPlaylist.m3u8", "stream DASHPlaylist.mpd", "file m2-vp9-res_1920p.mp4", "file m2-vp9-res_854p.mp4"]);
+});
+
+test("the video's number comes from its playlist, whatever the files' addresses look like", () => {
+  const { id, options } = optionsFrom({ packaged: packaged.replaceAll("packaged-media.redd.it/", "packaged-media.redd.it/v2/"), addresses: [HLS] }, before);
+  assert.equal(id, "abc123def45");
+  assert.equal(options[2].url, "https://v.redd.it/abc123def45/HLSPlaylist.m3u8");
+});
+
+test("a plain MP4 in `src`", () => {
+  const src = "https://i.redd.it/abc.mp4?s=1";
+  assert.deepEqual(optionsFrom({ packaged: null, addresses: [src] }, before), { id: undefined, options: [{ kind: "file", url: src }] });
+});
+
 test("a post: its own player, author and title", async () => {
   const [one, two] = [post(), post({ tag: "shreddit-player-2", attributes: { id: "t3_2", author: "other", "post-title": "Dog" }, player: { src: HLS.replace("abc123def45", "second") } })];
   page("https://www.reddit.com/r/aww/", h("shreddit-feed", {}, one.element, two.element));
@@ -99,6 +118,22 @@ test("a GIF in a comment is named after who wrote it", async () => {
   assert.deepEqual(source.options, [{ kind: "file", url: src, silent: true }]);
 });
 
+test("… also when another post comes first on the page", async () => {
+  const video = h("video");
+  const comment = h("shreddit-comment", { author: "commenter", postid: "t3_1abcde" }, shadow(h("shreddit-player", { gif: "" }), video));
+  page("https://www.reddit.com/r/aww/comments/1abcde/", h("shreddit-post", { id: "t3_9", "post-title": "Another" }), post().element, comment);
+  assert.equal((await ask(video)).source.title, "commenter - Cat falls off a table");
+});
+
+test("an advert, and a result of a search: the title on the player itself", async () => {
+  const video = h("video");
+  const player = shadow(h("shreddit-player", { "post-id": "t3_ad", "post-title": "Our new shoe", src: HLS }), video);
+  for (const around of [h("shreddit-ad-post", {}, player), h("shreddit-ad-post", { id: "t3_ad" }, player), h("div", { "data-id": "search-media-post-unit" }, player)]) {
+    page("https://www.reddit.com/r/aww/", around, post().element);
+    assert.equal((await ask(video)).source.title, "Our new shoe");
+  }
+});
+
 test("a video without sound is known to be so", async () => {
   const { element, video } = post({ player: { "has-audio": "false" } });
   page("https://www.reddit.com/r/aww/", element);
@@ -118,6 +153,14 @@ test("a post on another site", async () => {
   assert.equal(source.options[0].url, HLS);
 });
 
+test("a name that cannot be read does not cost the addresses", async () => {
+  const video = h("video");
+  const drawing = h("a", { href: "https://www.reddit.com/user/someone/" });
+  Object.defineProperty(drawing, "pathname", { value: undefined }); // as of an <a> in an <svg>
+  page("https://embed.reddit.com/r/aww/comments/1abcde/cat/", drawing, h("h1", {}, "Cat"), shadow(h("shreddit-player", { src: HLS }), video));
+  assert.equal((await ask(video)).source.title, "Cat");
+});
+
 test("old Reddit", async () => {
   const video = h("video", { src: "blob:https://old.reddit.com/1" });
   const thing = h("div", { class: " thing id-t3_1abcde link", "data-author": "someone" }, h("a", { class: "title may-blank" }, "Cat falls off a table"), h("div", { class: "reddit-video-player-root", "data-hls-url": HLS, "data-dash-url": HLS.replace("HLSPlaylist.m3u8", "DASHPlaylist.mpd") }, video));
@@ -127,7 +170,7 @@ test("old Reddit", async () => {
   assert.deepEqual(kinds(source.options), ["stream HLSPlaylist.m3u8", "stream DASHPlaylist.mpd", "stream HLSPlaylist.m3u8", "stream DASHPlaylist.mpd"]);
 });
 
-test("a video of somebody else (an advert, another site's player) is left to the worker", async () => {
+test("a <video> that is not in a player of Reddit's is left to the worker", async () => {
   const video = h("video", { src: "https://example.com/ad.mp4" });
   page("https://www.reddit.com/r/aww/", h("div", {}, video));
   assert.equal((await ask(video)).source, null);
