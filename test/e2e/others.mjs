@@ -188,9 +188,10 @@ const playing = (t, i) => t.page.evaluate((i) => document.querySelectorAll("shre
 // Real pages that were seen to work signed out on 25 December 2026: [address,
 // seconds, ...what has to be clicked first]. "embed:" puts a player in a frame
 // of a page on this computer, the way other sites show it. Not here: Vimeo,
-// which asks a new browser to prove itself; dailymotion.com, which asks it to
-// join; Pinterest, which does so after the first pin.
+// which asks a new browser to prove itself; dailymotion.com and old.reddit.com,
+// which ask it to log in; Pinterest, which does so after the first pin.
 const LIVE = {
+  reddit: ["https://www.reddit.com/r/oddlysatisfying/comments/1yt9drj/the_drill_that_will_pierce_the_heavens/", 65.1],
   "reddit-embed": ["embed:https://embed.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/?embed=true", 11.8],
   bluesky: ["https://bsky.app/profile/nba.com/post/3mxh4d76kbk25", 52.5],
   "bluesky-embed": ["embed:https://embed.bsky.app/embed/did:plc:7sfnardo5xxznxc6esxc5ooe/app.bsky.feed.post/3mxh4d76kbk25", 52.5], // before play
