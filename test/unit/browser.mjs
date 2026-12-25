@@ -132,11 +132,12 @@ export class Browser {
   tabs = new Map(); // documentId -> button
   requests = []; // { url, referer, by }
   problems = []; // what must never happen
+  warnings = []; // what the worker writes into its console
   worker = null;
   starts = 0;
   calls = 0;
   answersLate = 0; // ms until the worker hears the id of its download
-  /** (n, name) => "before" | "after" | undefined: stops the worker at its n-th call. */
+  /** (n, name, argument) => "before" | "after" | undefined: stops the worker at its n-th call. */
   stopAt = null;
   diskFull = false;
   refuses = null; // names it does not take, beside the ones Edge does not
@@ -216,7 +217,7 @@ export class Browser {
         },
       },
       navigator: Object.defineProperty({ storage: { getDirectory: async () => ({ keys: async function* () { yield* [...browser.disk]; }, removeEntry: async (name) => void browser.disk.delete(name) }) } }, "onLine", { get: () => browser.online }),
-      console: { log() {}, debug() {}, warn() {}, error: (...parts) => browser.problems.push(parts.map((p) => p?.stack ?? String(p)).join(" ")) },
+      console: { log() {}, debug() {}, warn: (...parts) => browser.warnings.push(parts.join(" ")), error: (...parts) => browser.problems.push(parts.map((p) => p?.stack ?? String(p)).join(" ")) },
       BUILD: this.code,
       ...{ URL, URLSearchParams, TextEncoder, TextDecoder, Response, Headers, DOMException, performance, crypto, btoa, atob, structuredClone },
     };
@@ -276,7 +277,7 @@ export class Browser {
             new Promise((resolve, reject) => {
               if (!life.alive) return;
               const n = ++browser.calls;
-              const when = browser.stopAt?.(n, `${area}.${name}`);
+              const when = browser.stopAt?.(n, `${area}.${name}`, args[0]);
               if (when === "before") return browser.kill();
               let result;
               try {
@@ -499,12 +500,12 @@ export class Browser {
       this.#move(item);
     };
     if (!this.worker) this.start();
-    const { worker } = this;
-    let waits = false;
+    const { worker } = this; // null: stopped at its very first call
+    let waits = !worker;
     const suggest = (suggestion) => worker.alive && go(suggestion);
-    for (const listener of worker.listeners["downloads.determining"] ?? []) waits = listener({ ...this.#search({ id: item.id })[0], filename: fallback }, suggest) === true || waits;
+    for (const listener of worker?.listeners["downloads.determining"] ?? []) waits = listener({ ...this.#search({ id: item.id })[0], filename: fallback }, suggest) === true || waits;
     if (!waits) go();
-    else this.clock.set(() => !item.name && !item.asks && go(), 15_000);
+    else this.clock.set(() => !item.name && typeof item.asks !== "function" && go(), 15_000);
   }
 
   // Bytes arrive four times a second.
@@ -561,7 +562,7 @@ export class Browser {
   resume(id) {
     const item = this.downloads.get(id);
     if (item?.state !== "interrupted" || !item.canResume) throw new Error("Download must be interrupted and resumable");
-    Object.assign(item, { state: "in_progress", error: undefined, canResume: false });
+    Object.assign(item, { state: "in_progress", error: undefined, canResume: false, paused: false });
     this.#changed(item, { state: { current: "in_progress" } });
     this.#move(item);
   }
@@ -573,13 +574,14 @@ export class Browser {
       this.clock.clear(timer);
       this.blobs.delete(blob);
     }
+    for (const close of this.document?.unanswered ?? []) close();
     this.document = null;
   }
 
   #toOffscreen(m) {
     if (m.target !== "offscreen") return;
     if (!this.document) throw new Error("Could not establish connection. Receiving end does not exist.");
-    if (this.document.stuck) return new Promise(() => {});
+    if (this.document.stuck) return new Promise((_, reject) => (this.document.unanswered ??= []).push(() => reject(new Error("The message port closed before a response was received."))));
     const { jobs } = this.document;
     if (m.type === "jobs") return [...jobs.values()].map((job) => job.last);
     if (m.type === "revoke") {

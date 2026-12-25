@@ -41,7 +41,7 @@ export const settled = (url) => Promise.race([Promise.allSettled([...calls].filt
 
 /**
  * Looks for a download that was asked for at `since`, before the worker was
- * stopped, and offers what it finds to `take(id)` until that says true. The
+ * stopped, and offers the ids it finds to `take(ids)` until that says true. The
  * browser lists a download only when the server has answered, so it may take a
  * while; asking again meanwhile would save the file twice.
  */
@@ -50,7 +50,7 @@ export async function findDownload(url, since, take) {
   for (;; await new Promise((r) => setTimeout(r, 500))) {
     const items = await chrome.downloads.search({ url, orderBy: ["-startTime"], limit: 10 });
     await settled(url); // it may be what another save has just asked for
-    if (items.some((item) => isOurs(item) && Date.parse(item.startTime) >= since - 1000 && take(item.id))) return;
+    if (take(items.filter((item) => isOurs(item) && Date.parse(item.startTime) >= since - 1000).map(({ id }) => id))) return;
     if (Date.now() - since > patience) return;
   }
 }
@@ -60,16 +60,25 @@ const naming = new Set(); // ids of downloads the browser has asked this worker 
 export const noteNaming = (id) => naming.add(id);
 
 /**
- * Was a worker asked for this download's name that has been stopped since? The
- * browser does not ask again; after 15 s it takes the name from the address.
+ * Did this download not get its `name`? The browser asks for it once. When that
+ * worker was stopped before it answered, the download waits 15 s, and then gets
+ * a name from the address, "9f86d081-884c.mp4".
  */
-export async function isNameless(id) {
+export async function isMisnamed(id, name) {
   for (let i = 0; i < 4; i++) {
     const [item] = await chrome.downloads.search({ id });
-    if (item?.state !== "in_progress" || item.filename || naming.has(id)) return false;
+    if (!item || naming.has(id)) return false;
+    if (item.filename) return !isNamed(item.filename, name);
+    if (item.state !== "in_progress") return false;
     await new Promise((r) => setTimeout(r, 250));
   }
   return true;
+}
+
+// The browser adds " (1)", and cuts a name that is too long for its folder.
+function isNamed(path, name) {
+  const [is, wanted] = [path.split(/[\\/]/).pop(), name].map((text) => text.replace(/( \(\d+\))?\.\w+$/, "").replaceAll("%", "_"));
+  return is === wanted || (is.length > 20 && wanted.startsWith(is));
 }
 
 /** Leaves neither a file nor an entry in the list. */

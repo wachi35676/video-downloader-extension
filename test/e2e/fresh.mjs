@@ -16,12 +16,16 @@ import { probe, ROOT } from "../kit.mjs";
 
 const home = path.join(ROOT, ".test", "fresh");
 const folder = path.join(home, "extension");
-const read = (name) => fs.readFileSync(path.join(ROOT, "extension", name), "utf8");
+// As it is now: files may be edited while this waits for a browser.
+const source = path.join(home, "source");
+fs.rmSync(source, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+fs.cpSync(path.join(ROOT, "extension"), source, { recursive: true });
+const read = (name) => fs.readFileSync(path.join(source, name), "utf8");
 const write = (name, text) => fs.writeFileSync(path.join(folder, name), text);
 
 /** Puts build `n` into the folder, as somebody does who copies files over the old ones. */
 function put(n, version) {
-  fs.cpSync(path.join(ROOT, "extension"), folder, { recursive: true, filter: (from) => !from.endsWith("build.js") });
+  fs.cpSync(source, folder, { recursive: true, filter: (from) => !from.endsWith("build.js") });
   write("manifest.json", JSON.stringify({ ...JSON.parse(read("manifest.json")), ...(version && { version }), version_name: `build ${n}` }));
   // Nobody wants to wait minutes for each look.
   const often = read("fresh.js").replace("EVERY = 3 * 60_000", "EVERY = 6000").replace("SOON = 15_000", "SOON = 2000").replace("COPYING = 5000", "COPYING = 1000");
