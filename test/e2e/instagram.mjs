@@ -127,7 +127,7 @@ async function control() {
   await worker.evaluate((url) => chrome.downloads.download({ url, filename: "control.mp4" }), `http://127.0.0.1:${server.address().port}/`);
   const download = await until(async () => ((d) => (d?.state === "complete" && d.url.startsWith("http://127.0.0.1") ? d : null))(await latestDownload()));
   server.close();
-  return download && { started: new Date(download.startTime) - asked, took: new Date(download.endTime) - new Date(download.startTime) };
+  return download && { at: new Date().toTimeString().slice(0, 8), started: new Date(download.startTime) - asked, took: new Date(download.endTime) - new Date(download.startTime) };
 }
 
 /** From now on the server refuses this page's whole files: their signature is wrong. */
@@ -203,9 +203,11 @@ async function save(name, video, expected, joined = false) {
   await page.mouse.up();
   let state = null;
   let file = null;
+  // Not t.button(): that takes its time to see whether the button is covered.
+  const now = () => video.frame.evaluate(() => document.querySelector("[data-video-button]")?.dataset.state).catch(() => null);
   while (Date.now() - clicked < 180_000) {
-    await t.wait(50);
-    state = (await t.button())?.state ?? state;
+    await t.wait(20);
+    state = (await now()) ?? state;
     if (state !== "idle" && state !== "preparing") row.handed ??= Date.now() - clicked;
     file = t.files().find((f) => !before.has(f));
     if ((file && state !== "preparing" && state !== "downloading") || state === "failed") break;
@@ -354,8 +356,8 @@ try {
       console.log(t.page.url(), await t.page.evaluate(players).catch(() => []));
       if (e instanceof LoginPage) break;
     }
+    controls.push(await control());
   }
-  controls.push(await control());
   if (t.logs.length) console.log(t.logs.join("\n"));
 } finally {
   await t.close();
@@ -378,7 +380,7 @@ for (const r of results) {
   );
   if (r.file && r.problems.length) console.log(`${" ".repeat(27)}${r.problems.join("; ")}`);
 }
-console.log(`\nThe browser's own time for a file from this PC: ${controls.map((c) => c && `started after ${c.started} ms, 1 MB in ${c.took} ms`).join("; ")}`);
+console.log(`\nMeanwhile the browser took this long to start a file from this PC (and to save its 1 MB), in ms: ${controls.map((c) => c && `${c.at} ${c.started} (${c.took})`).join(", ")}`);
 const good = results.filter((r) => !r.problems.length).length;
 console.log(`\n${good} of ${results.length} right, with ${loads} page loads`);
 process.exitCode = good === results.length ? 0 : 1;
