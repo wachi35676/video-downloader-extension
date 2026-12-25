@@ -24,6 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { restPlugin } from "./rest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const extDir = path.join(root, "extension");
@@ -68,25 +69,24 @@ const siteScripts = (youtube) =>
     .filter((name) => youtube || name !== "youtube");
 
 function bundleOptions(outdir, { youtube, dev }) {
+  const common = { absWorkingDir: root, target: "chrome120", minify: true, legalComments: "none" };
+  const edition = editionPlugin({ youtube, dev });
   return {
+    ...common,
     entryPoints: {
       offscreen: "src/offscreen/main.js",
-      button: "src/button/main.js",
+      button: "src/button/door.js", // and main.js in it
       capture: "src/page/capture.js",
       "capture-any": "src/page/capture-any.js",
       "capture-link": "src/page/capture/link.js",
       ...Object.fromEntries(siteScripts(youtube).map((name) => [`sites/${name}`, `src/page/sites/${name}.js`])),
       ...(youtube && { sandbox: "src/sandbox/main.js" }),
     },
-    absWorkingDir: root,
     bundle: true,
     format: "iife",
-    target: "chrome120",
-    minify: true,
-    legalComments: "none",
     metafile: true,
     outdir,
-    plugins: [editionPlugin({ youtube, dev }), numberPlugin],
+    plugins: [edition, restPlugin({ ...common, plugins: [edition] }), numberPlugin],
     logLevel: "info",
   };
 }
