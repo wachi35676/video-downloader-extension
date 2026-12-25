@@ -211,10 +211,42 @@ test("an embedded player that keeps its post to itself is named by its address, 
 });
 
 test("a length that cannot be right is an error, not a guess", async () => {
-  await assert.rejects(findPost(inFeed(feed, 61.5)), /the player shows 61.5 s, post \d+ has 13 s/);
+  await assert.rejects(findPost(inFeed(feed, 61.5)), /the player shows 61.5 s, post \d+ has 13$/);
+});
+
+test("adverts have their length in milliseconds", async () => {
+  const lasting = (duration) => ({ ...feed, isAd: true, video: { ...feed.video, duration } });
+  for (const [ms, seconds] of [[13270, 13.27], [3200, 3.2], [1000, 1]]) assert.equal((await findPost(inFeed(lasting(ms), seconds))).id, feed.id);
+  assert.ok(await findPost(player([{}], [{ item: lasting(13270) }], 13.27)));
+  assert.ok(await findPost(inFeed(lasting(3700), 3700.4))); // an hour is an hour
+  await assert.rejects(findPost(inFeed(lasting(13270), 61.5)), /the player shows 61.5 s/);
+  await assert.rejects(findPost(inFeed(lasting(61), 0.5)), /the player shows 0.5 s/);
+});
+
+test("a video reply among the comments is a short copy: its own page has the whole post", async () => {
+  // As TikTok's own code makes it: every file is called H.264, the length is in milliseconds.
+  const { id, desc, author, video } = single;
+  const reply = { id, desc, author, video: { id, duration: 10_610, playAddr: video.playAddr, bitrateInfo: video.bitrateInfo.map(({ PlayAddr, ...b }) => ({ GearName: b.GearName, Bitrate: b.Bitrate, PlayAddr: { Uri: "", UrlList: [PlayAddr.UrlList[0]] }, CodecType: "adapt_h264" })) } };
+  const url = `https://www.tiktok.com/@/video/${id}`;
+  page.replies[url] = pageOf(single);
+  assert.deepEqual(await findPost(inFeed(reply, 10.61)), single);
+  assert.deepEqual(page.requests, [url]);
+  page.requests = [];
+  page.replies = {};
+  assert.equal(await findPost(inFeed(reply, 10.61)), reply); // better than nothing
+});
+
+test("scrolled on while the post was looked up: still the one that was clicked", async () => {
+  const video = player([box(0, feed.id)], [], 13.27);
+  page.replies[`https://www.tiktok.com/@/video/${feed.id}`] = pageOf(feed);
+  const answer = findPost(video);
+  video.duration = 61.5; // the same element, the next post
+  assert.deepEqual(await answer, feed);
 });
 
 test("photos keep their post, live rooms have none", async () => {
   assert.equal(await findPost(inFeed(photo)), photo);
   assert.equal(await findPost(inFeed(feed, Infinity)), null);
+  assert.equal(await findPost(inFeed({ ...feed, id: `live_${feed.id}` }, 13.27)), null); // a moment of one, recorded
+  assert.deepEqual(page.requests, []);
 });

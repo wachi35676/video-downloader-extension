@@ -1,7 +1,7 @@
 // Saves videos from TikTok through the button, and checks that each file is
 // the video that was playing under the pointer.
 //
-//   node test/e2e/tiktok.mjs [feed single explore viewer photo stay busy unknown reload quiet]
+//   node test/e2e/tiktok.mjs [feed single explore viewer photo embed stay busy renamed unknown reload quiet]
 //
 // EXTENSION=<folder> tests another build than this checkout's.
 //
@@ -16,7 +16,7 @@ import { filesOf } from "../../src/page/tiktok/source.js";
 
 const only = process.argv.slice(2);
 const site = await serveTikTok();
-const t = await start("tiktok-replica-browser", { args: site.args, extension: path.resolve(process.env.EXTENSION ?? path.join(ROOT, "extension")) });
+const t = await start("tiktok-replica-browser", { fresh: true, args: site.args, extension: path.resolve(process.env.EXTENSION ?? path.join(ROOT, "extension")) });
 const byId = Object.fromEntries(Object.entries(site.posts).map(([name, post]) => [post.id, { name, ...post }]));
 let good = 0;
 const bad = [];
@@ -32,12 +32,23 @@ const check = (where, ok, text) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${where.padEnd(10)} ${text}`);
 };
 
-/** Whose file is in the player that is under this point? */
-const playingAt = (x, y) =>
-  t.page.evaluate(([x, y]) => {
-    const video = [...document.querySelectorAll("video")].find((v) => { const r = v.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom; });
-    return video ? window.playing(video) : null;
-  }, [x, y]);
+/** Whose file is in the player that is under this point? null: none yet, or still the one of the post before. */
+async function playingAt(x, y) {
+  for (const frame of t.page.frames()) {
+    const at = frame === t.page.mainFrame() ? { x: 0, y: 0 } : await (await frame.frameElement()).boundingBox();
+    const id = await frame.evaluate(([x, y]) => {
+      const video = [...document.querySelectorAll("video")].find((v) => { const r = v.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom; });
+      const id = video && window.playing(video);
+      const post = video?.closest("[data-post]")?.dataset.post;
+      return !post || post === id ? id : null;
+    }, [x - at.x, y - at.y]);
+    if (id) return id;
+  }
+  return null;
+}
+
+let pointer = { x: 0, y: 0 };
+const moveTo = (x, y) => ((pointer = { x, y }), t.page.mouse.move(x, y, { steps: 4 }));
 
 async function until(what, test, ms = 15_000) {
   for (const end = Date.now() + ms; Date.now() < end; await t.wait(50)) if (await test()) return true;
@@ -54,8 +65,11 @@ function postIn(name) {
   return { id: Object.values(byId).find(fits)?.id, packedAnew: true };
 }
 
-/** Clicks where the pointer is, without moving it first. */
+/** Clicks where the pointer is, without moving it first, if the button has come to it (it sits elsewhere on a picture of another shape). */
 async function clickHere() {
+  const b = await t.button();
+  const { x, y } = pointer;
+  if (b && !(x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height)) await moveTo(b.x + b.width / 2, b.y + b.height / 2);
   const before = new Set(t.files());
   const from = Date.now();
   await t.page.mouse.down();
@@ -84,6 +98,8 @@ async function save(where, { at = [680, 400], stay = false } = {}) {
   saved.add(id);
   const from = site.hits.length;
   const result = stay ? await clickHere() : await t.save(video, { timeout: 30_000 });
+  const b = await t.button();
+  if (b && !stay) pointer = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   const note = result.file && postIn(result.file.name);
   const want = filesOf(post.video)[0];
   const right = note?.id === id && note.width === want.width && note.bitrate === want.bitrate && /264/.test(note.codec) && !note.watermark;
@@ -110,6 +126,8 @@ const tests = {
 
   async single() {
     await open("https://www.tiktok.com/@scout2015/video/6718335390845095173");
+    // Here the picture is on a canvas, and the <video> is there but transparent.
+    await until("the upscaler", () => t.page.evaluate(() => getComputedStyle(document.querySelector("video")).opacity === "0" && !!document.querySelector("tt-vod-sr-wrap canvas")));
     await save("single");
   },
 
@@ -143,6 +161,17 @@ const tests = {
     check("photo", !button, button ? `a button over photos, at ${Math.round(button.x)},${Math.round(button.y)}` : "no button over photos");
   },
 
+  // TikTok's players on another site's page.
+  async embed() {
+    for (const [player, name] of [["embed/v2", "single"], ["player/v1", "feed"], ["player/v1", "h264Last"]]) {
+      await open(`https://blog.example/${player}/${site.posts[name].id}`);
+      const frame = await t.page.locator("iframe").boundingBox();
+      const at = [frame.x + frame.width / 2, frame.y + frame.height / 2];
+      await t.page.mouse.click(...at); // plays only then
+      await save("embed", { at });
+    }
+  },
+
   // Several in a row, with the pointer left on the button: wheel, click, wheel, click.
   async stay() {
     await open("https://www.tiktok.com/foryou");
@@ -160,59 +189,69 @@ const tests = {
     }
   },
 
-  // The first post is still being saved when its <video> comes back with the third.
+  // The first post is still being saved when its <video> comes back with
+  // another one: the third, and then the fifth, which is as long as the first.
   async busy() {
-    await open("https://www.tiktok.com/foryou");
-    const [first] = Object.values(site.posts);
-    site.slow.set(first.id, 12_000);
-    await t.save(null, { timeout: 1500 });
-    await wheel(800);
-    await wheel(800);
-    await until("the third post", async () => (await playingAt(680, 400)) !== null);
-    const third = byId[await playingAt(680, 400)];
-    await t.point();
-    const offered = (await t.button())?.state;
-    check("busy", offered === "idle", `over ${third.name}, while the first is on its way, the button says "${offered}"`);
-    const before = new Set(t.files());
-    await t.save(null, { timeout: 1500 });
-    const has = (post) => t.files().some((name) => !before.has(name) && postIn(name).id === post.id);
-    await until(`the file of ${third.name}`, () => has(third));
-    const early = !has(first);
-    site.slow.clear();
-    await until("the file of the first", () => has(first), 30_000);
-    check("busy", true, `both saved, each once, ${third.name} ${early ? "while the first was still on its way" : "after the first"}`);
+    for (const steps of [2, 4]) {
+      await open("https://www.tiktok.com/foryou");
+      const [first] = Object.values(site.posts);
+      site.slow.set(first.id, 12_000 + 1000 * steps);
+      const before = new Set(t.files());
+      await t.save(null, { timeout: 1500 });
+      for (let i = 0; i < steps; i++) await wheel(800);
+      await until("a playing video", async () => (await playingAt(680, 400)) !== null);
+      const now = byId[await playingAt(680, 400)];
+      await t.point();
+      const offered = (await t.button())?.state;
+      check("busy", offered === "idle", `over ${now.name}, while the first is on its way, the button says "${offered}"`);
+      await t.save(null, { timeout: 1500 });
+      const has = (post) => t.files().some((name) => !before.has(name) && postIn(name).id === post.id);
+      const saved = await until("", () => has(now)).catch(() => false);
+      const early = !has(first);
+      site.slow.clear();
+      const both = await until("", () => has(first), 30_000).catch(() => false);
+      check("busy", saved && both, `${now.name}: ${saved ? "saved" : "NOT SAVED, the click was lost"}${early ? " while the first was still on its way" : ""}; the first: ${both ? "saved" : "not saved"}`);
+    }
   },
 
-  // TikTok has renamed things and the script cannot tell: no file is right, a neighbour's is not.
-  async unknown() {
+  // TikTok has renamed its elements, as it may one day.
+  async renamed() {
     await open("https://www.tiktok.com/foryou?renamed");
-    for (let i = 0; i < 7; i++) {
-      const id = await playingAt(680, 400);
-      if (id) {
+    for (const post of Object.values(site.posts).slice(0, 7)) {
+      if (post.video.playAddr) await save("renamed");
+      await wheel(800);
+    }
+  },
+
+  // The script cannot tell at all: no file would be right, a neighbour's is not.
+  async unknown() {
+    await open("https://www.tiktok.com/foryou?hidden");
+    for (const post of Object.values(site.posts).slice(0, 10)) {
+      if (post.video.playAddr) {
+        await until("a playing video", async () => (await playingAt(680, 400)) === post.id);
         const { file, state } = await t.save(null, { timeout: 30_000 });
-        const got = file && byId[postIn(file.name).id]?.name;
-        check("unknown", !file || got === byId[id].name, `${byId[id].name}: ${state}, ${file ? `saved ${got ?? "?"} (${file.seconds} s ${file.video})` : "no file"}`);
+        const got = file && postIn(file.name).id;
+        check("unknown", !file || got === post.id, `${byId[post.id].name}: ${state}, ${file ? `saved ${byId[got]?.name ?? "?"} (${file.seconds} s ${file.video})` : "no file"}`);
       }
       await wheel(800);
     }
   },
 
   // The page's own world keeps the site script when the extension is loaded
-  // anew; only the button itself has to come back.
+  // anew; only the button itself has to come back, by itself (extension/fresh.js).
   async reload() {
     await open("https://www.tiktok.com/foryou");
     await save("reload");
     const back = t.ctx.waitForEvent("serviceworker", { timeout: 20_000 });
     await t.worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
     t.worker = await back;
-    await t.wait(1500);
-    const alone = await t.worker.evaluate(async () => {
-      const [tab] = await chrome.tabs.query({ url: "https://www.tiktok.com/*" });
-      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!document.querySelector("[data-video-button]") });
-      if (!result) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["dist/button.js"] });
-      return result;
-    });
-    console.log(`     reload     the button ${alone ? "came back by itself" : "did not come back by itself: put there by this test"}`);
+    const isThere = () =>
+      t.worker.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ url: "https://www.tiktok.com/*" });
+        const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!globalThis.videoButton });
+        return result;
+      });
+    await until("the button of the extension loaded anew", isThere, 30_000);
     await wheel(800);
     await save("reload");
   },

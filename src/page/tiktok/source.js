@@ -7,7 +7,9 @@ const REFERRER = "https://www.tiktok.com/";
 export function toSource(post, duration) {
   const options = filesOf(post.video).slice(0, 3).flatMap(optionsOf);
   if (!options.length) return null;
-  return { id: `tiktok:${post.id}`, title: titleOf(post), duration: duration > 0 && duration < Infinity ? duration : post.video.duration || undefined, options };
+  const { duration: stated } = post.video; // whole seconds, but from 1000 on they may be an advert's milliseconds
+  const length = [duration, stated < 1000 && stated].find((seconds) => seconds > 0 && seconds < Infinity);
+  return { id: `tiktok:${post.id}`, title: titleOf(post), duration: length, options };
 }
 
 // --- Files -------------------------------------------------------------------
@@ -19,11 +21,11 @@ const rank = (codec) => (/264|avc/i.test(codec) ? 0 : /265|bytevc1|hevc/i.test(c
 export function filesOf(video) {
   const files = new Map();
   const add = (address, codec, bitrate, format) => {
-    // "dash" is picture only. downloadAddr is never looked at: that file has
+    // "dash" is picture only, "hls" a playlist. downloadAddr is never looked at: that file has
     // TikTok's watermark and an ending of its own. Their own player asks for
     // an http: address with https:, too.
     const urls = [...new Set(address?.UrlList?.map((url) => String(url).replace(/^http:/, "https:")))].filter((url) => /^https:\/\//.test(url));
-    if (!urls.length || format === "dash") return;
+    if (!urls.length || !/^mp4$/i.test(format || "mp4")) return;
     // The file the player starts with is mostly listed twice, with the same addresses.
     if (!files.has(urls[0])) files.set(urls[0], { urls, width: address.Width, height: address.Height, bitrate, codec: codec ?? "" });
   };

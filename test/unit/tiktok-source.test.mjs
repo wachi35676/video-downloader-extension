@@ -39,6 +39,11 @@ test("never the picture-only files, never the watermarked one", () => {
   }
 });
 
+test("only MP4s are whole files", () => {
+  const as = (Format) => filesOf({ bitrateInfo: [{ ...posts.single.video.bitrateInfo[0], Format }] }).length;
+  assert.deepEqual([undefined, "", "mp4", "MP4", "dash", "DASH", "hls"].map(as), [1, 1, 1, 1, 0, 0, 0]);
+});
+
 test("addresses that need no Referer come first, the others say which one", () => {
   const { options } = toSource(posts.feed);
   assert.deepEqual(options.slice(0, 3).map((o) => [host(o), o.referrer]), [
@@ -71,6 +76,9 @@ test("the player's length is better than TikTok's whole seconds", () => {
   assert.equal(toSource(posts.single, 10.610113).duration, 10.610113);
   for (const unknown of [undefined, NaN, Infinity, 0]) assert.equal(toSource(posts.single, unknown).duration, 10);
   assert.equal(toSource(posts.single).id, "tiktok:6718335390845095173");
+  // An advert's length is in milliseconds. Taken for seconds, it would make every file the wrong one.
+  const advert = { ...posts.single, video: { ...posts.single.video, duration: 10_610 } };
+  assert.deepEqual([toSource(advert).duration, toSource(advert, 10.61).duration], [undefined, 10.61]);
 });
 
 test("a reply without the newer fields still gives a file", () => {
