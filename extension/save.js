@@ -66,8 +66,9 @@ const text = (value, longest) => (typeof value === "string" ? value.slice(0, lon
 
 /** An option as a page may give it, or null. */
 function readOption(option, documentUrl) {
-  const { kind, url, candidates, duration, silent, referrer } = option ?? {};
-  const rest = { duration: seconds(duration), ...(silent === true && { silent }) };
+  const { kind, url, candidates, duration, silent, lesser, referrer } = option ?? {};
+  const isLines = Number.isInteger(lesser) && lesser > 0 && lesser < 10_000;
+  const rest = { duration: seconds(duration), ...(silent === true && { silent }), ...(isLines && { lesser }) };
   if (kind === "media") {
     // Picture and sound, just these two: nothing is to be chosen by guessing.
     const good = Array.isArray(candidates) && candidates.length > 0 && candidates.length <= 8 && candidates.every((c) => mayAsk(c, documentUrl));
@@ -118,6 +119,7 @@ function fromButton(message, sender) {
 /** The popup's entries come from the extension itself, one address each. */
 function fromPopup({ kind, url, title, documentUrl, pageUrl, sourceTabId, frameId, ext, texts, candidates, duration, liveFrom, quality }) {
   const option = { kind: kind === "direct" ? "file" : kind, url, ext, texts, candidates, duration, liveFrom, quality, silent: true };
+  if (isWeb(url) && !mayAsk(url, documentUrl)) option.own = true;
   // Audio from a plain file: the offscreen document takes it out.
   if (kind === "file" && quality?.audioOnly) Object.assign(option, { kind: "stream", plain: true });
   return { by: "popup", asked: [], title, documentUrl, pageUrl, tabId: sourceTabId, frameId, options: [option], searched: true };
@@ -202,8 +204,9 @@ async function run(save, again = false) {
       if (!save.now.failed) {
         await keep();
         await Promise.race([attempt(save, { hear, signal, again }), stopped]);
-        const silent = !!save.noSound || (save.now.file?.silent && !save.now.option.silent);
-        return end(save, { state: "done", ...(silent && { silent }) });
+        const { file, option } = save.now;
+        const silent = !!save.noSound || (file?.silent && !option.silent);
+        return end(save, { state: "done", ...(silent && { silent }), lesser: file?.lesser ?? option.lesser });
       }
     } catch (e) {
       if (save.ended) return;
@@ -223,7 +226,7 @@ async function run(save, again = false) {
 async function onward(save) {
   const { now } = save;
   const { failed, option } = now;
-  console.warn("option failed", failed.reason, option.kind, option.url);
+  console.warn("option failed", failed.reason, option.kind, URL.parse(option.url)?.host); // the rest can be a key to a private video
   if (now.downloadId != null) save.trash.push(now.downloadId);
   await keep();
   await clear(save);
@@ -263,10 +266,11 @@ async function next(save) {
   for (const option of options) {
     // An advert may be playing where the site's script found the film.
     if (save.sure && anotherLength(option.duration, save.duration)) continue;
-    // The player's own address: the browser let the page load it, and if it has
-    // no sound, there is none. Any other may only be written in the page.
-    if (option.url === video.src) save.options.push({ ...option, silent: true });
-    else if (option.url.startsWith("blob:") || mayAsk(option.url, save.documentUrl)) save.options.push(option);
+    // An address may only be written in the page. Not so the player's own, once
+    // it knows its length: the browser let it load. If it has no sound, there is none.
+    const isPlayers = option.url === video.src;
+    const own = isWeb(option.url) && !mayAsk(option.url, save.documentUrl);
+    if (!own || (isPlayers && video.duration > 0)) save.options.push({ ...option, ...(isPlayers && { silent: true }), ...(own && { own }) });
   }
   return next(save);
 }
@@ -298,11 +302,20 @@ async function end(save, show) {
 async function finish(save) {
   await clear(save);
   await announce(save);
-  Object.assign(save, { told: true, now: null });
-  // The button may still ask how it went.
-  const old = all().filter((s) => s.told).slice(0, -30);
-  for (const { key } of old) delete store.saves[key];
+  // The button may still ask how it went, and its download is nobody else's.
+  // What it was need not be remembered.
+  const { key, asked, show, record, frameId, ids, ended } = save;
+  store.saves[key] = { key, asked, show, record, frameId, ids, ended, told: true };
+  forget();
   await keep();
+}
+
+const HOUR = 3_600_000;
+function forget() {
+  const finished = all().filter((save) => save.told);
+  finished.forEach(({ key, ended }, i) => {
+    if (i < finished.length - 30 || Date.now() - ended > HOUR) delete store.saves[key];
+  });
 }
 
 /** The person has had enough: a recording is saved up to here, anything else is given up. */
@@ -385,7 +398,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     save =
       running().find(({ now }) => now?.downloadId === item.id) ??
       running().find((s) => s.now?.asked && addressOf(s.now) === item.url && claim(s, item.id)); // the worker was stopped in between
-    const filename = save && nameFor(save.now, item);
+    const filename = save && nameFor(save, item);
     if (filename) return { filename, conflictAction: "uniquify" };
     // Not what was looked at, or given up meanwhile.
     if (save) {
@@ -408,6 +421,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 // --- After a stop ------------------------------------------------------------------------------
 
 loaded.then(async () => {
+  forget();
   const saves = running();
   for (const save of saves) run(save, true);
   for (const save of all()) if (save.ended && !save.told) finish(save);

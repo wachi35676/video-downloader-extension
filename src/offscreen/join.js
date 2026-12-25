@@ -227,8 +227,9 @@ function partsOf(list) {
 export function matchLists(sound, picture) {
   const theirs = partsOf(picture);
   const ours = partsOf(sound);
-  const common = ours.some((p) => theirs.some((q) => q.part === p.part));
-  const partner = (p, n) => theirs.find((q) => q.part === p.part) ?? (!common && ours.length === theirs.length ? theirs[n] : null);
+  const byPart = new Map(theirs.toReversed().map((q) => [q.part, q]));
+  const common = ours.some((p) => byPart.has(p.part));
+  const partner = (p, n) => byPart.get(p.part) ?? (!common && ours.length === theirs.length ? theirs[n] : null);
   return ours.flatMap((p, n) => {
     const q = partner(p, n);
     if (q && !(q.duration && p.duration)) return sound.slice(p.from, p.to + 1).map(() => ({ index: q.from, time: null }));
@@ -250,6 +251,8 @@ const SILENCE = {
   1: [0x01, 0x18, 0x20, 0x07],
   2: [0x21, 0x10, 0x04, 0x60, 0x8c, 0x1c],
 };
+
+const MOST_SILENCE = 3600; // more, in seconds, is a clock gone wrong; it stays a gap
 
 const RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
@@ -295,6 +298,7 @@ export function silentFrame({ codec, config }) {
 class SoundLine {
   #next = null;
   #silent;
+  #quiet = MOST_SILENCE; // seconds that may still be filled
 
   constructor(track) {
     this.config = track.config;
@@ -316,8 +320,9 @@ class SoundLine {
     let drift = time - this.#next;
     if (!length) this.#next = Math.max(time, this.#next);
     else if (drift <= -0.75 * length) return;
-    else if (drift >= 0.75 * length && !this.#silent) this.#next = time;
+    else if (drift >= 0.75 * length && (!this.#silent || drift > this.#quiet)) this.#next = time;
     else {
+      this.#quiet -= Math.max(0, drift);
       for (; drift >= 0.75 * length; drift -= length) {
         yield new EncodedPacket(this.#silent, "key", this.#next, length);
         this.#next += length;

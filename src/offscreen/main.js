@@ -25,7 +25,7 @@ import { youtubeLiveSource } from "./youtube-live.js";
 // #endif
 
 // #if dev
-// Development bridge (see background.js): devLog() lines reach the bridge.
+// What a test wants to hear from in here; it listens in the worker (test/e2e).
 globalThis.devLog = (...parts) => send({ type: "dev-log", text: parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ") });
 // #endif
 
@@ -51,7 +51,7 @@ function runYouTube({ key, url, page, tabId, frameId, quality, liveFrom }) {
 // #endif
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.target !== "offscreen") return;
+  if (message.target !== "offscreen" || sender.tab) return; // only the worker's; no page has business here
   if (message.type === "stream") run(message.key, message.url, message);
   // #if youtube
   if (message.type === "youtube") runYouTube(message);
