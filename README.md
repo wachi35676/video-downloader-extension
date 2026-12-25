@@ -45,6 +45,14 @@ npm run package   # build/full, build/store and build/video-downloader-{full,sto
 
 ## Usage
 
+Move the pointer over a video: a small button appears at its top right. One click saves that video as an ordinary browser download, in the best H.264 version the site has. The button shows the progress; clicking it meanwhile does not start a second download. How it works: [docs/on-video-button.md](docs/on-video-button.md).
+
+- X, Instagram, Threads, Facebook, YouTube, TikTok, Reddit, Bluesky, Twitch and Vimeo have a script of their own that knows which video is meant. Elsewhere the extension works it out from what the player loads.
+- The popup switches the button off, for one site or for all, and copies the details of a failed download for a report. Nothing is sent on its own.
+- An extension loaded from a folder looks there for a newer build every few minutes and loads itself again.
+
+The toolbar button does the rest.
+
 Click the toolbar button to list the videos on the current page, including embedded iframes.
 
 - Each video shows a thumbnail, title, type (MP4 / HLS / DASH), resolution, length and whether it is playing. Hovering an item outlines that video on the page.
