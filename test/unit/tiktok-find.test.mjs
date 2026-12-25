@@ -104,15 +104,29 @@ test("a box that has moved on is asked for its new post only", async () => {
   assert.deepEqual(page.requests, [`https://www.tiktok.com/@/video/${feed.id}`]);
 });
 
-test("a player without a name is nobody's", async () => {
+test("should all names go, the closest component that holds one post, if the length agrees", async () => {
+  const unnamed = (components, duration) => findPost(player([{}, {}], components, duration));
+  assert.equal(await unnamed([{ items: [other, feed] }, { item: feed }, ...playerParts(feed)], 13.27), feed);
+  assert.equal((await unnamed([{ items: [other] }, ...playerParts(explore)], 17.4)).id, explore.id); // a small card
+  assert.equal(await unnamed([{ item: feed }], 13.27), feed);
+  // Not sure, so nobody's: two posts, another length, a length not known yet, no component at all.
   page.json = pageOf(single);
-  assert.equal(await findPost(player([{}], [{ item: feed }], 13)), null);
+  assert.equal(await unnamed([{ item: feed }, { item: feed, next: other }], 13.27), null);
+  assert.equal(await unnamed([{ item: feed }, ...playerParts(feed)], 14.2), null);
+  assert.equal(await unnamed([{ item: feed }, ...playerParts(feed)]), null);
+  assert.equal(await unnamed([], 10.61), null);
   assert.deepEqual(page.requests, []);
 });
 
+test("another site's window among the props does no harm", async () => {
+  const foreign = new Proxy({}, { get: () => { throw new DOMException("Blocked a frame", "SecurityError"); } });
+  assert.equal(await findPost(player([{}], [{ item: feed }, { frame: foreign, ...playerParts(feed)[0] }], 13.27)), feed);
+});
+
 test("should the box lose its name, the elements around it have others", async () => {
-  assert.equal(await findPost(player([{ playerItemId: feed.id }, { id: "renamed" }], [{ item: feed }], 13.27)), feed);
-  assert.equal(await findPost(player([{ cinemaModeSnapRow: feed.id }, {}], [{ itemSnapshot: feed }], 13.27)), feed);
+  page.json = pageOf(single);
+  assert.deepEqual(await findPost(player([{ playerItemId: single.id }, { id: "renamed" }], [], 10.61)), single);
+  assert.deepEqual(await findPost(player([{ cinemaModeSnapRow: single.id }, {}], [], 10.61)), single);
 });
 
 test("without React's data, the page's own JSON", async () => {

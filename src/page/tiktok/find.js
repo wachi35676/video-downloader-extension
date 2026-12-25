@@ -14,17 +14,18 @@ const PAGE_DATA = "__UNIVERSAL_DATA_FOR_REHYDRATION__";
 /** @returns {Promise<object|null>} the post in the shape of TikTok's JSON, or null */
 export async function findPost(video) {
   if (video.duration === Infinity) return null; // a live room
-  const id = idOf(video);
+  const named = idOf(video);
+  const id = named ?? idInProps(video);
   if (!id) return null;
 
   let post = inProps(video, id) ?? piecesInProps(video, id) ?? inJson(document.getElementById(PAGE_DATA)?.textContent, id);
+  // TikTok rounds lengths down to whole seconds. NaN: not known yet.
+  const apart = () => Math.abs((video.duration || NaN) - (post?.video.duration || NaN));
+  if (!named && !(apart() < 1.1)) return null;
   // Nothing usable here: the post's own page has the same JSON.
   if (!post || isStale(post)) post = (await fromItsPage(id)) ?? post;
   if (!post) return null;
-
-  // One last look, as TikTok rounds lengths down to whole seconds.
-  const [shown, said] = [video.duration, post.video.duration];
-  if (shown > 0 && said > 0 && Math.abs(shown - said) > 2) throw new Error(`the player shows ${shown} s, post ${id} has ${said} s`);
+  if (apart() > 2) throw new Error(`the player shows ${video.duration} s, post ${id} has ${post.video.duration} s`);
   return post;
 }
 
@@ -36,9 +37,23 @@ function idOf(video) {
   return location.pathname.match(/^\/(?:embed(?:\/v\d+)?|player\/v\d+)\/(\d+)/)?.[1];
 }
 
+/**
+ * Should those names change one day: the closest component that holds a post,
+ * or a post's files, if it is only one. The length then has to fit as well.
+ */
+function idInProps(video) {
+  const ids = fromReact(video, (props) => {
+    const found = new Set(Object.values(props).filter((value) => isPost(value)).map(({ id }) => id));
+    if (props.id && props.bitrateInfo) found.add(props.id);
+    return found.size ? [...found] : null;
+  });
+  return ids?.length === 1 ? ids[0] : null;
+}
+
+/** Is this a post in TikTok's JSON, and the one with this id, if one is given? */
 const isPost = (value, id) => {
   try {
-    return value?.id === id && typeof value.video === "object" && value.video !== null;
+    return !!value?.id && (id ?? value.id) === value.id && typeof value.video === "object" && value.video !== null;
   } catch {
     return false; // another site's window, for one, throws at any touch
   }
