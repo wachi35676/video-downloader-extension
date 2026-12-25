@@ -65,9 +65,9 @@ const isPost = (value, id) => {
 /** Feeds, single videos and the full-window viewer hand the whole post down, under different names. */
 const inProps = (video, id) => fromReact(video, (props) => Object.values(props).find((value) => isPost(value, id)));
 
-/** The player that other sites embed is an app of its own, with the same post in another shape. */
+/** The player that other sites embed is an app of its own, with the same post in another shape. With photos, the file is their music. */
 function inEmbed(video) {
-  const item = fromReact(video, ({ itemInfo }) => (itemInfo?.id_str && itemInfo.video_info ? itemInfo : null));
+  const item = fromReact(video, ({ itemInfo: i }) => (i?.id_str && i.video_info && !i.image_post_info ? i : null));
   if (!item) return null;
   const { url_list: UrlList, profiles } = item.video_info;
   return {

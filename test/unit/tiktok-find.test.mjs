@@ -173,6 +173,11 @@ test("an embedded player holds its post in another shape", async () => {
   assert.deepEqual(page.requests, []);
 });
 
+test("photos in an embedded player have no video, only music", async () => {
+  const photos = { ...embedded(feed), aweme_type: 150, image_post_info: { images: [{ display_image: { url_list: ["https://p16-sign.tiktokcdn.com/1.jpeg"] } }] } };
+  assert.equal(await findPost(player([{}], [{ itemInfo: photos }], 13.27)), null);
+});
+
 test("an embedded player that keeps its post to itself is named by its address, if the length agrees", async () => {
   page.json = pageOf(single);
   for (const path of [`/embed/v2/${single.id}`, `/embed/${single.id}?lang=en`, `/player/v1/${single.id}?autoplay=1`]) {
