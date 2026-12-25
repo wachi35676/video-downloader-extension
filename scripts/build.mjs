@@ -15,7 +15,10 @@
 // both packaged editions drop them.
 //
 // Every build also writes dist/THIRD_PARTY_LICENSES.txt: the license of each
-// npm package bundled into that edition, as their licenses require.
+// npm package bundled into that edition, as their licenses require. And
+// dist/build.js: the number of the build, by which the service worker notices
+// that its folder has changed (extension/fresh.js). A packaged edition also
+// shows it on the browser's page of extensions, as version_name.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -46,6 +49,17 @@ const editionPlugin = (flags) => ({
   },
 });
 
+// Written when everything else is: whoever finds a new number finds the files
+// that belong to it.
+const numberPlugin = {
+  name: "number",
+  setup(build) {
+    build.onEnd(({ errors }) => {
+      if (!errors.length) fs.writeFileSync(path.join(build.initialOptions.outdir, "build.js"), `export const BUILD = "${new Date().toISOString()}";\n`);
+    });
+  },
+};
+
 // One bundle per site script, so a page only gets its own site's.
 const siteScripts = (youtube) =>
   fs
@@ -59,6 +73,9 @@ function bundleOptions(outdir, { youtube, dev }) {
     entryPoints: {
       offscreen: "src/offscreen/main.js",
       button: "src/button/main.js",
+      capture: "src/page/capture.js",
+      "capture-any": "src/page/capture-any.js",
+      "capture-link": "src/page/capture/link.js",
       ...Object.fromEntries(siteScripts(youtube).map((name) => [`sites/${name}`, `src/page/sites/${name}.js`])),
       ...(youtube && { sandbox: "src/sandbox/main.js" }),
     },
@@ -70,7 +87,7 @@ function bundleOptions(outdir, { youtube, dev }) {
     legalComments: "none",
     metafile: true,
     outdir,
-    plugins: [editionPlugin({ youtube, dev })],
+    plugins: [editionPlugin({ youtube, dev }), numberPlugin],
     logLevel: "info",
   };
 }
@@ -118,7 +135,7 @@ function writeEdition(name, youtube) {
   fs.mkdirSync(out, { recursive: true });
   for (const entry of fs.readdirSync(extDir, { withFileTypes: true })) {
     if (entry.name === "dist" || entry.name.startsWith(".")) continue;
-    if (!youtube && entry.name === "sandbox.html") continue;
+    if (!youtube && ["sandbox.html", "youtube-token.js", "youtube-requests.js"].includes(entry.name)) continue;
     const from = path.join(extDir, entry.name);
     const to = path.join(out, entry.name);
     if (entry.name === "_locales") {
@@ -133,6 +150,7 @@ function writeEdition(name, youtube) {
     else if (entry.name === "manifest.json") {
       const manifest = JSON.parse(fs.readFileSync(from, "utf8"));
       delete manifest.externally_connectable;
+      manifest.version_name = `${manifest.version} (${new Date().toISOString().slice(0, 16).replace("T", " ")})`;
       if (!youtube) {
         delete manifest.sandbox;
         manifest.content_scripts = manifest.content_scripts.filter((c) => !c.js.includes("dist/sites/youtube.js"));

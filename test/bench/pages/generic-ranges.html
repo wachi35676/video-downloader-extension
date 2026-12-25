@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Without a manifest</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- Picture and sound apart, both asked for in ranges. b is as long as c, and comes later. -->
+<video id="a" muted loop></video><video id="b" muted loop></video><video id="c" muted loop></video>
+<script type="module">
+  import { $, feed, ranges, ready, wait } from "./generic-play.js";
+  const show = (video, clip) => feed(video, ranges(`/m/${clip}/picture.mp4`), ranges(`/m/${clip}/sound.m4a`));
+  await show($("#a"), "film");
+  await wait(1000);
+  await show($("#b"), "red");
+  await wait(1000);
+  await show($("#c"), "green");
+  ready($("#a"), $("#b"), $("#c"));
+</script>

@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Styles that get into everything</title>
+<style>
+  * { transition: all 2s !important; animation: spin 3s infinite !important; font: 40px/2 Papyrus !important; color: lime !important; letter-spacing: 9px !important; }
+  @keyframes spin { to { rotate: 1turn; } }
+  div, [popover], html > * { display: grid !important; position: static !important; width: 90% !important; margin: 30px !important; padding: 40px !important; border: 9px dashed red !important; background: yellow !important; opacity: .3 !important; transform: rotate(4deg) !important; filter: blur(3px) !important; inset: 0 !important; overflow: scroll !important; max-width: 50px !important; max-height: 50px !important; clip-path: circle(30%) !important; z-index: -1 !important; zoom: 2 !important; visibility: hidden !important; }
+  html { animation: none !important; } /* everything would turn, the video too */
+  html > body { all: revert !important; visibility: visible !important; }
+  video { all: revert !important; visibility: visible !important; width: 640px !important; height: 360px !important; position: absolute !important; left: 40px !important; top: 40px !important; }
+  *::before, *::after { content: "PAGE" !important; display: block !important; font-size: 60px !important; }
+  body::before, body::after, video::before { content: none !important; }
+  ::backdrop, [popover]::backdrop { background: rgb(255 0 0 / .5) !important; backdrop-filter: blur(9px) !important; display: block !important; }
+  :popover-open { display: none !important; }
+</style>
+<video src="/media/a.mp4" autoplay muted loop></video>

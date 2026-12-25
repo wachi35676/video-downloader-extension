@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>DASH, next to an HLS twin</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- dash.js plays; the page also asks for the HLS version of the same film. -->
+<video muted loop></video>
+<script type="module">
+  import { $, dash, ready } from "./generic-play.js";
+  fetch("/m/film/master.m3u8");
+  await dash($("video"), "/m/film/stream.mpd");
+  ready($("video"));
+</script>
