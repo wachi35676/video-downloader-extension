@@ -1,0 +1,420 @@
+[
+  {
+    "name": "geo",
+    "url": "https://www.geo.tv/video/670493-princess-kate-prince-georges-unseen-footage-released-by-kensington-palace",
+    "tags": "news pakistan"
+  },
+  {
+    "name": "thenews-pk",
+    "url": "https://www.thenews.com.pk/video/1407801-watch-fiery-orange-lava-streams-down-mount-etna",
+    "tags": "news pakistan"
+  },
+  {
+    "name": "tribune-pk",
+    "url": "https://tribune.com.pk/videos",
+    "tags": "news pakistan"
+  },
+  {
+    "name": "express-pk",
+    "url": "https://www.express.pk/videos/",
+    "tags": "news pakistan"
+  },
+  {
+    "name": "dawn",
+    "url": "https://www.dawn.com/videos",
+    "tags": "news pakistan"
+  },
+  {
+    "name": "ary",
+    "url": "https://arynews.tv/viral-india-police-drag-female-student-by-hair-video",
+    "tags": "news pakistan"
+  },
+  {
+    "name": "ndtv",
+    "url": "https://www.ndtv.com/video",
+    "tags": "news india"
+  },
+  {
+    "name": "cricbuzz",
+    "url": "https://www.cricbuzz.com/cricket-videos/226103/sensational-ishan-does-whatever-asked-of-him-harsha-bhogle",
+    "tags": "sport india"
+  },
+  {
+    "name": "bbc",
+    "url": "https://www.bbc.com/news/videos/c5742p47dg9po",
+    "seconds": 27,
+    "tags": "news uk"
+  },
+  {
+    "name": "cnn",
+    "url": "https://edition.cnn.com/2024/06/11/style/king-charles-portrait-vandalized/index.html",
+    "seconds": 51,
+    "tags": "news usa"
+  },
+  {
+    "name": "aljazeera",
+    "url": "https://www.aljazeera.com/video/newsfeed/2026/12/23/christmas-tree-in-beiruts-martyrs-square-set-ablaze",
+    "tags": "news brightcove"
+  },
+  {
+    "name": "nytimes",
+    "url": "https://www.nytimes.com/video/weather/100000011365295/storms-christmas-travel-rain-wind.html",
+    "seconds": 77,
+    "tags": "news usa"
+  },
+  {
+    "name": "dw",
+    "url": "https://www.dw.com/en/dutch-court-bans-sale-of-meta-smart-glasses/video-80293656",
+    "seconds": 124,
+    "tags": "news germany"
+  },
+  {
+    "name": "france24",
+    "url": "https://www.france24.com/en/video/20261224-christmas-truce-takes-effect-in-war-weary-ukraine",
+    "seconds": 127,
+    "tags": "news france youtube-embed"
+  },
+  {
+    "name": "dw-live",
+    "url": "https://www.dw.com/en/live-tv/s-100825",
+    "tags": "news live",
+    "expect": "live"
+  },
+  {
+    "name": "espn",
+    "url": "https://www.espn.com/video/clip/_/id/50854026/game-highlights",
+    "seconds": 71,
+    "tags": "sport"
+  },
+  {
+    "name": "cricinfo",
+    "url": "https://www.espncricinfo.com/cricket-videos/daryl-mitchell-mitchell-santner-is-one-of-the-best-white-ball-spinners-india-vs-new-zealand-1356225",
+    "seconds": 87,
+    "tags": "sport cricket"
+  },
+  {
+    "name": "icc",
+    "url": "https://www.icc-cricket.com/videos/nepal-v-uae-match-highlights-cricket-world-cup-qualifier-play-off-2026",
+    "seconds": 294,
+    "tags": "sport cricket"
+  },
+  {
+    "name": "nba",
+    "url": "https://www.nba.com/watch/video/highlights-from-matas-buzelis-26-point-game-2",
+    "seconds": 96,
+    "tags": "sport"
+  },
+  {
+    "name": "nhl",
+    "url": "https://www.nhl.com/video/nsh-njd-wright-scores-goal-against-connor-hellebuyck-6409975224112",
+    "tags": "sport brightcove"
+  },
+  {
+    "name": "mlb",
+    "url": "https://www.mlb.com/video/pete-alonso-homers-19-on-a-fly-ball-to-center-field-adley-rutschman-score",
+    "seconds": 28,
+    "tags": "sport"
+  },
+  {
+    "name": "f1",
+    "url": "https://www.formula1.com/en/video/fp1-highlights-2026-qatar-grand-prix.1883029158462022872",
+    "seconds": 253,
+    "tags": "sport brightcove"
+  },
+  {
+    "name": "uefa",
+    "url": "https://www.uefa.com/uefachampionsleague/history/video/0232-0e67a4385fd0-5a3b5fa3b8c0-1000--2011-final-highlights-barcelona-3-1-manchester-united/",
+    "tags": "sport jwplayer"
+  },
+  {
+    "name": "vimeo",
+    "url": "https://vimeo.com/76979871",
+    "seconds": 62,
+    "tags": "host"
+  },
+  {
+    "name": "dailymotion",
+    "url": "https://www.dailymotion.com/video/x5kesuj",
+    "seconds": 187,
+    "tags": "host"
+  },
+  {
+    "name": "streamable",
+    "url": "https://streamable.com/moo",
+    "seconds": 12,
+    "tags": "host"
+  },
+  {
+    "name": "rumble",
+    "url": "https://rumble.com/vdmum1-moose-the-dog-helps-girls-dig-a-snow-fort.html",
+    "seconds": 103,
+    "tags": "host"
+  },
+  {
+    "name": "odysee",
+    "url": "https://odysee.com/@PeelyboiFN:d/Fn-clip:2",
+    "seconds": 235,
+    "tags": "host"
+  },
+  {
+    "name": "bitchute",
+    "url": "https://www.bitchute.com/video/UGlrF9o9b-Q/",
+    "seconds": 16,
+    "tags": "host"
+  },
+  {
+    "name": "peertube",
+    "url": "https://framatube.org/w/kkGMgK9ZtnKfYAgnEtQxbv",
+    "seconds": 113,
+    "tags": "host"
+  },
+  {
+    "name": "archive",
+    "url": "https://archive.org/details/Election_Ads",
+    "seconds": 60,
+    "tags": "host"
+  },
+  {
+    "name": "wikipedia",
+    "url": "https://en.wikipedia.org/wiki/Tacoma_Narrows_Bridge_(1940)",
+    "tags": "host"
+  },
+  {
+    "name": "twitch-clip",
+    "url": "https://clips.twitch.tv/FaintLightGullWholeWheat",
+    "seconds": 32,
+    "tags": "host"
+  },
+  {
+    "name": "kick-clip",
+    "url": "https://kick.com/spreen/clips/clip_01J8RGZRKHXHXXKJEHGRM932A5",
+    "seconds": 43,
+    "tags": "host"
+  },
+  {
+    "name": "loom",
+    "url": "https://www.loom.com/share/43d05f362f734614a2e81b4694a3a523",
+    "seconds": 27,
+    "tags": "host"
+  },
+  {
+    "name": "rutube",
+    "url": "https://rutube.ru/video/3eac3b4561676c17df9132a9a1e62e3e/",
+    "seconds": 81,
+    "tags": "host"
+  },
+  {
+    "name": "google-drive",
+    "url": "https://drive.google.com/file/d/0ByeS4oOUV-49Zzh4R1J6R09zazQ/view",
+    "seconds": 45,
+    "tags": "host"
+  },
+  {
+    "name": "bilibili",
+    "url": "https://www.bilibili.com/video/BV1bK411W797",
+    "seconds": 90,
+    "tags": "host"
+  },
+  {
+    "name": "bluesky",
+    "url": "https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g",
+    "tags": "social"
+  },
+  {
+    "name": "pinterest",
+    "url": "https://www.pinterest.com/pin/664281013778109217/",
+    "seconds": 57.7,
+    "tags": "social"
+  },
+  {
+    "name": "tumblr",
+    "url": "https://maskofthedragon.tumblr.com/post/626907179849564160/mona-talking-in-english",
+    "seconds": 7,
+    "tags": "social"
+  },
+  {
+    "name": "linkedin",
+    "url": "https://www.linkedin.com/posts/the-mathworks_2_what-is-mathworks-cloud-center-activity-7151241570371948544-4Gu7",
+    "seconds": 161,
+    "tags": "social"
+  },
+  {
+    "name": "imgur",
+    "url": "https://imgur.com/zV03bd5",
+    "seconds": 56.9,
+    "tags": "social"
+  },
+  {
+    "name": "9gag",
+    "url": "https://9gag.com/gag/ae5Ag7B",
+    "seconds": 44,
+    "tags": "social"
+  },
+  {
+    "name": "giphy",
+    "url": "https://giphy.com/clips/viralhog-viral-hog-seal-sneezes-sound-like-farts-wCqR2uBx0kEGXuEkaE",
+    "tags": "social"
+  },
+  {
+    "name": "snapchat",
+    "url": "https://www.snapchat.com/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYYWtidGhudGZpAX1TKn0JAX1TKnXJAAAAAA",
+    "seconds": 4.7,
+    "tags": "social"
+  },
+  {
+    "name": "ted",
+    "url": "https://www.ted.com/talks/terry_moore_how_to_tie_your_shoes",
+    "seconds": 162,
+    "tags": "learning"
+  },
+  {
+    "name": "khan",
+    "url": "https://www.khanacademy.org/math/algebra/x2f8bb11595b61c86:foundation-algebra/x2f8bb11595b61c86:algebra-overview-history/v/origins-of-algebra",
+    "tags": "learning youtube-embed"
+  },
+  {
+    "name": "coursera",
+    "url": "https://www.coursera.org/lecture/positioning/trailer-7P7hb",
+    "seconds": 50,
+    "tags": "learning"
+  },
+  {
+    "name": "apple",
+    "url": "https://www.apple.com/airpods-pro/",
+    "tags": "product"
+  },
+  {
+    "name": "samsung",
+    "url": "https://www.samsung.com/pk/smartphones/galaxy-s26-ultra/",
+    "tags": "product"
+  },
+  {
+    "name": "ikea",
+    "url": "https://www.ikea.com/gb/en/p/alex-drawer-unit-white-00473546/",
+    "tags": "product silent",
+    "sound": false
+  },
+  {
+    "name": "steam",
+    "url": "https://store.steampowered.com/app/620/Portal_2/",
+    "tags": "shop"
+  },
+  {
+    "name": "imdb",
+    "url": "https://www.imdb.com/video/vi3516832537",
+    "seconds": 153,
+    "tags": "trailer"
+  },
+  {
+    "name": "tasty",
+    "url": "https://tasty.co/compilation/4-easy-3-ingredient-dinners",
+    "tags": "cooking"
+  },
+  {
+    "name": "allrecipes",
+    "url": "https://www.allrecipes.com/recipe/16354/easy-meatloaf/",
+    "tags": "cooking"
+  },
+  {
+    "name": "weather",
+    "url": "https://weather.com/2026/12/23/forecast/regional/video/christmas-storm-travel-delays-northeast-new-york-boston-dc-rain-flood",
+    "seconds": 42,
+    "tags": "weather jwplayer"
+  },
+  {
+    "name": "accuweather",
+    "url": "https://www.accuweather.com/en/videos",
+    "tags": "weather"
+  },
+  {
+    "name": "mixkit",
+    "url": "https://mixkit.co/free-stock-video/waves-in-the-water-1164/",
+    "seconds": 21,
+    "tags": "stock silent",
+    "sound": false
+  },
+  {
+    "name": "pexels",
+    "url": "https://www.pexels.com/video/waves-crashing-on-shore-854132/",
+    "tags": "stock silent",
+    "sound": false
+  },
+  {
+    "name": "shutterstock",
+    "url": "https://www.shutterstock.com/video/clip-29292592-sea-waves-motion-cloudy-day",
+    "tags": "stock silent",
+    "sound": false
+  },
+  {
+    "name": "mux",
+    "url": "https://player.mux.com/OCtRWZiZqKvLbnZ32WSEYiGNvHdAmB01j",
+    "tags": "player"
+  },
+  {
+    "name": "cloudflare",
+    "url": "https://watch.cloudflarestream.com/31c9291ab41fac05471db4e73aa11717",
+    "tags": "player"
+  },
+  {
+    "name": "wistia",
+    "url": "https://support.wistia.com/en/articles/8233354-embed-your-media",
+    "tags": "player"
+  },
+  {
+    "name": "vidyard",
+    "url": "https://share.vidyard.com/watch/PaQzDAT1h8JqB8ivEu2j6Y",
+    "seconds": 41,
+    "tags": "player"
+  },
+  {
+    "name": "un-kaltura",
+    "url": "https://webtv.un.org/en/asset/k1m/k1mpj90v75",
+    "seconds": 67,
+    "tags": "player kaltura"
+  },
+  {
+    "name": "jwplayer",
+    "url": "https://cdn.jwplayer.com/previews/nPripu9l-ALJ3XQCI",
+    "seconds": 32.6,
+    "tags": "player"
+  },
+  {
+    "name": "bunny",
+    "url": "https://iframe.mediadelivery.net/play/136145/32e34c4b-0d72-437c-9abb-05e67657da34",
+    "seconds": 106,
+    "tags": "player"
+  },
+  {
+    "name": "videojs",
+    "url": "https://videojs.org/",
+    "tags": "player"
+  },
+  {
+    "name": "dashjs",
+    "url": "https://reference.dashif.org/dash.js/latest/samples/getting-started/auto-load-single-video-src.html",
+    "seconds": 634,
+    "tags": "player dash",
+    "timeout": 240
+  },
+  {
+    "name": "drm-demo",
+    "url": "https://reference.dashif.org/dash.js/latest/samples/drm/widevine.html",
+    "tags": "player drm",
+    "expect": "refused"
+  },
+  {
+    "name": "vscode",
+    "url": "https://code.visualstudio.com/updates/v1_151",
+    "tags": "docs"
+  },
+  {
+    "name": "mdn",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video",
+    "tags": "docs"
+  },
+  {
+    "name": "github",
+    "url": "https://github.com/acs/democlip/pull/92",
+    "tags": "docs"
+  }
+]

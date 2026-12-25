@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>The whole player is hidden</title>
+<!-- Something around the player is transparent or hidden, whatever happens inside it: there is nothing to see here. -->
+<style>body{margin:24px 40px;font:16px system-ui}.player{position:relative;width:400px;height:225px;margin:0 0 20px;background:#000}.player>*{position:absolute;inset:0;width:100%;height:100%}</style>
+<div id="opacity" style="opacity:0"><div class="player"><video src="/media/a.mp4" autoplay muted loop style="opacity:0"></video><canvas></canvas></div></div>
+<div id="visibility" style="visibility:hidden"><div class="player"><video src="/media/a.mp4" autoplay muted loop></video><canvas></canvas></div></div>
+<div id="plain" style="opacity:0"><div class="player"><video src="/media/a.mp4" autoplay muted loop></video></div></div>
+<script>
+  for (const canvas of document.querySelectorAll("canvas")) canvas.getContext("2d").fillRect(0, 0, 300, 150);
+</script>

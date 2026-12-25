@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Manifests in disguise</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- ?type    the address does not say what it is, the content type does
+     ?plain   nor does the content type
+     ?text    as text inside JSON
+     ?base64  the same, packed; played from a data: address
+     ?dash    DASH, inside JSON -->
+<video muted loop></video>
+<script type="module">
+  import { $, dash, hls, ready } from "./generic-play.js";
+  const how = location.search.slice(1);
+  const inside = async (path) => (await (await fetch(path)).json()).video.streams[0].manifest;
+  const blob = (text, type) => URL.createObjectURL(new Blob([text], { type }));
+  if (how === "type") hls($("video"), "/play/film");
+  if (how === "plain") hls($("video"), "/play/film?type=text/plain");
+  if (how === "text") hls($("video"), blob(await inside("/inside/text/film/master.m3u8"), "application/vnd.apple.mpegurl"));
+  if (how === "base64") hls($("video"), "data:application/vnd.apple.mpegurl;base64," + (await inside("/inside/base64/film/master.m3u8")));
+  if (how === "dash") dash($("video"), await inside("/inside/data/film/stream.mpd"));
+  ready($("video"));
+</script>

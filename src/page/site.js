@@ -28,6 +28,7 @@ export function site({ name, resolve, start }) {
     ASK,
     async (event) => {
       const video = event.composedPath()[0];
+      if (video === window) return event.preventDefault(); // only "is there a script?" (extension/fresh.js)
       if (!(video instanceof HTMLVideoElement)) return;
       const { n } = JSON.parse(event.detail);
       event.preventDefault(); // "I will answer"
