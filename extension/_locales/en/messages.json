@@ -195,6 +195,9 @@
   "yt_errNotSent": {
     "message": "YouTube didn't send this video. Reload the page, then try again"
   },
+  "yt_errCheck": {
+    "message": "YouTube wants a check first. Reload the page, then try again"
+  },
   "yt_errReload": {
     "message": "YouTube wants this page to be reloaded. Reload it, then click again"
   },
