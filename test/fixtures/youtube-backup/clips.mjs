@@ -24,6 +24,7 @@ const TINY = { width: 256, height: 144, itag: 160, lines: 144 };
 /**
  * `every`: seconds of picture per segment; `sound`: its length, seconds per
  * segment, pitch and kbit/s. A pitch of its own tells every sound track apart.
+ * `more`: the same picture with more lines, as VP9 in WebM.
  */
 const RECIPES = {
   short: { videoId: "sabrShort01", title: "A short one", seconds: 12.5, ...TALL, every: 2, sound: { every: 5, hz: 440 } },
@@ -33,6 +34,8 @@ const RECIPES = {
   dubbed: { videoId: "sabrDubbed4", title: "A dubbed video", seconds: 12, ...WIDE, every: 2, sound: { every: 5 }, dubs: true },
   // Noise cannot be compressed, so this one weighs what a real 1080p video does.
   heavy: { videoId: "sabrHeavy_5", title: "A heavy one", seconds: 60, ...WIDE, every: 5, sound: { every: 10, hz: 550 }, noise: 4800 },
+  // YouTube has H.264 only up to 1080 lines.
+  sharp: { videoId: "sabrSharp_6", title: "A sharp one", seconds: 6, ...TALL, every: 2, sound: { every: 5, hz: 620 }, more: { width: 1440, height: 2560, itag: 271, lines: 1440, fps: 10 } },
 };
 export const CLIPS = Object.keys(RECIPES);
 
@@ -56,7 +59,7 @@ const TWINS = [
 
 // --- Making them ----------------------------------------------------------------
 
-function ffmpegArguments({ seconds, width, height, fps = 30, every, pattern = "testsrc2", crf = 36, noise, sound, ...recipe }) {
+function ffmpegArguments({ seconds, width, height, fps = 30, every, pattern = "testsrc2", crf = 36, noise, sound, more, ...recipe }) {
   const picture = noise ? `color=c=gray:size=${width}x${height}:rate=${fps}:duration=${seconds},format=yuv420p,noise=alls=60:allf=t` : `${pattern}=size=${width}x${height}:rate=${fps}:duration=${seconds}`;
   const tracks = tracksOf({ sound, ...recipe });
   // Without skip_trailer ffmpeg adds a box after the last segment, which YouTube's files don't have.
@@ -70,6 +73,7 @@ function ffmpegArguments({ seconds, width, height, fps = 30, every, pattern = "t
     // No B-frames: the first picture is then shown at 0, and a segment's times are its frames' times.
     ...["-map", "0:v", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "4", "-pix_fmt", "yuv420p", "-bf", "0", "-g", gop, "-keyint_min", gop, "-sc_threshold", "0", ...quality],
     ...["-movflags", `frag_keyframe+${pieces}`, "video.mp4"],
+    ...(more ? ["-map", "0:v", "-vf", `scale=${more.width}:${more.height}`, "-r", String(more.fps), "-frames:v", String(seconds * more.fps), "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-threads", "4", "-pix_fmt", "yuv420p", "-g", String(every * more.fps), "-crf", "45", "-b:v", "0", "-dash", "1", "-cues_to_front", "1", "more.webm"] : []),
     ...tracks.flatMap((_, i) => ["-map", `${i + 1}:a`, "-c:a", "aac", "-b:a", `${sound.bitrate ?? 128}k`, ...(sound.coder ? ["-aac_coder", sound.coder] : []), "-threads", "4", "-movflags", pieces, "-frag_duration", String(sound.every * 1e6), `audio-${i}.mp4`]),
   ];
 }
@@ -134,7 +138,7 @@ function avc(file) {
 
 function describe(name) {
   const recipe = RECIPES[name];
-  const { videoId, title, seconds, width, height, itag, lines, fps = 30 } = recipe;
+  const { videoId, title, seconds, width, height, itag, lines, fps = 30, more } = recipe;
   const dir = made(name);
   const tall = height > width;
   const common = (n) => ({ lastModified: stamp(`${videoId} ${n}`), approxDurationMs: String(seconds * 1000), projectionType: "RECTANGULAR" });
@@ -152,6 +156,7 @@ function describe(name) {
 
   const file = path.join(dir, "video.mp4");
   const formats = [
+    ...(more ? [video(more.itag, 'video/webm; codecs="vp9"', more.lines, { width: more.width, height: more.height, fps: more.fps, ...fromDisk(path.join(dir, "more.webm")) })] : []),
     video(248, 'video/webm; codecs="vp9"', 1080, missing(2_500_000)),
     video(399, 'video/mp4; codecs="av01.0.08M.08"', 1080, missing(1_700_000)),
     video(itag, `video/mp4; codecs="${avc(file)}"`, lines, fromDisk(file)),
@@ -210,6 +215,40 @@ function readIndex(data, box) {
   return { timescale, earliest, first: box.end + first, entries };
 }
 
+/** The parts of a WebM file between two places: { id, start, data, end }. */
+function* elements(data, start, end) {
+  // The first byte's leading zeros say how many bytes a number has. An id keeps that mark, a size doesn't.
+  const number = (at, id) => {
+    const length = Math.clz32(data[at]) - 23;
+    const rest = data.subarray(at + 1, at + length);
+    return { value: rest.reduce((sum, byte) => sum * 256 + byte, id ? data[at] : data[at] & (0xff >> length)), end: at + length };
+  };
+  while (start < end) {
+    const id = number(start, true);
+    const size = number(id.end);
+    yield { id: id.value, start, data: size.end, end: size.end + size.value };
+    start = size.end + size.value;
+  }
+}
+
+/** The same as segmentsOf(), of a WebM file: every cluster is a segment, and all in front of the first one is the start. */
+function clustersOf(file, data) {
+  const [, segment] = elements(data, 0, data.length);
+  const parts = [...elements(data, segment.data, segment.end)];
+  const index = parts.find((p) => p.id === 0x1c53bb6b); // Cues
+  const clusters = parts.filter((p) => p.id === 0x1f43b675);
+  if (segment.end !== data.length || !index || parts.indexOf(index) > parts.indexOf(clusters[0]) || parts.at(-1) !== clusters.at(-1)) throw new Error(`${file}: not laid out like YouTube's`);
+  const value = (part, id) => {
+    const { data: from, end } = [...elements(data, part.data, part.end)].find((p) => p.id === id);
+    return data.subarray(from, end);
+  };
+  const length = value(parts.find((p) => p.id === 0x1549a966), 0x4489); // Info, Duration: a float
+  const total = length.length === 8 ? length.readDoubleBE() : length.readFloatBE();
+  const starts = [...clusters.map((c) => value(c, 0xe7)).map((t) => t.readUIntBE(0, t.length)), Math.round(total)];
+  const segments = clusters.map(({ start, end }, i) => ({ number: i + 1, start, end, startMs: starts[i], durationMs: starts[i + 1] - starts[i], startTicks: starts[i], durationTicks: starts[i + 1] - starts[i] }));
+  return { init: { start: 0, end: clusters[0].start }, index: { start: index.start, end: index.end }, timescale: 1000, segments };
+}
+
 const read = new Map(); // file -> its segments
 /**
  * Where everything lies in a format's file, and when it plays. `end` is the
@@ -219,6 +258,10 @@ const read = new Map(); // file -> its segments
 export function segmentsOf({ file }) {
   if (read.has(file)) return read.get(file);
   const data = fs.readFileSync(file);
+  if (file.endsWith(".webm")) {
+    read.set(file, clustersOf(file, data));
+    return read.get(file);
+  }
   const all = [...boxes(data)];
   const box = all.find((b) => b.type === "sidx");
   const { timescale, earliest, first, entries } = readIndex(data, box);
