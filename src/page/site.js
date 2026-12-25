@@ -36,7 +36,10 @@ export function site({ name, resolve, start }) {
       let error;
       try {
         const late = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), TIMEOUT));
-        source = (await Promise.race([resolve(video), late])) ?? null;
+        // Inside a function of its own: a resolve() that throws at once must still
+        // meet `late`, whose rejection would otherwise turn up in the page's console.
+        const answer = (async () => resolve(video))();
+        source = (await Promise.race([answer, late])) ?? null;
       } catch (e) {
         error = `${name}: ${e?.message ?? e}`;
       }
