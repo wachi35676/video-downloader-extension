@@ -44,6 +44,12 @@ export async function drop(id) {
   await chrome.downloads.erase({ id }).catch(() => {});
 }
 
+/** Copies that broke off when the browser was closed. What they were copied from is gone. */
+export async function dropBroken() {
+  const items = await chrome.downloads.search({ state: "interrupted" });
+  for (const item of items) if (isOurs(item) && item.url.startsWith("blob:")) await drop(item.id);
+}
+
 // --- Watching ----------------------------------------------------------------------
 
 /**

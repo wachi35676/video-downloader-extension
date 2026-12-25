@@ -103,6 +103,7 @@ export class Browser {
   notifications = [];
   document = null; // the offscreen document: { jobs: Map(key -> { last, blob, timer }) }
   blobs = new Map();
+  disk = new Set(); // names of the offscreen document's files
   tabs = new Map(); // documentId -> button
   requests = []; // { url, referer, by }
   problems = []; // what must never happen
@@ -171,7 +172,7 @@ export class Browser {
           return controller.signal;
         },
       },
-      navigator: Object.defineProperty({}, "onLine", { get: () => browser.online }),
+      navigator: Object.defineProperty({ storage: { getDirectory: async () => ({ keys: async function* () { yield* [...browser.disk]; }, removeEntry: async (name) => void browser.disk.delete(name) }) } }, "onLine", { get: () => browser.online }),
       console: { log() {}, debug() {}, warn() {}, error: (...parts) => browser.problems.push(parts.map((p) => p?.stack ?? String(p)).join(" ")) },
       ...{ URL, URLSearchParams, TextEncoder, TextDecoder, Response, Headers, DOMException, performance, crypto, btoa, atob, structuredClone },
     };
@@ -191,6 +192,17 @@ export class Browser {
   #emit(name, ...args) {
     if (!this.worker) this.start();
     return (this.worker.listeners[name] ?? []).map((listener) => listener(...args));
+  }
+
+  /** Everything ends, and starts again: only the download list and the files are still there. */
+  restart() {
+    this.kill();
+    this.closeDocument();
+    this.storage = {};
+    this.rules.clear();
+    this.tabs.clear();
+    for (const item of this.downloads.values()) if (item.state === "in_progress") Object.assign(item, { state: "interrupted", error: "USER_SHUTDOWN" });
+    this.#emit("startup");
   }
 
   // --- chrome.* as the worker sees it ---
@@ -248,8 +260,8 @@ export class Browser {
         onRemoved: event("tabs.removed"),
         ...calls("tabs", {
           get: async () => ({}),
-          sendMessage(tabId, message, { documentId } = {}) {
-            const button = browser.tabs.get(documentId);
+          sendMessage(tabId, message, { documentId, frameId } = {}) {
+            const button = browser.tabs.get(documentId) ?? [...browser.tabs.values()].find(({ sender }) => sender.tab.id === tabId && sender.frameId === frameId);
             if (!button) throw new Error("Could not establish connection. Receiving end does not exist.");
             return button.hear(copy(message));
           },
@@ -344,8 +356,8 @@ export class Browser {
 
   // --- Downloads ---
 
-  #search({ id, url }) {
-    const items = [...this.downloads.values()].filter((d) => (id === undefined || d.id === id) && (url === undefined || d.url === url));
+  #search({ id, url, state }) {
+    const items = [...this.downloads.values()].filter((d) => (id === undefined || d.id === id) && (url === undefined || d.url === url) && (state === undefined || d.state === state));
     return items.reverse().map((d) => ({ id: d.id, url: d.url, state: d.state, error: d.error, paused: d.paused, canResume: d.canResume, bytesReceived: Math.floor(d.bytes), totalBytes: d.total, fileSize: d.total, filename: d.name ? `C:\\Downloads\\${d.name}` : "", danger: d.danger, mime: d.mime, startTime: new Date(d.startedAt).toISOString(), exists: !!d.file, byExtensionId: ID }));
   }
 

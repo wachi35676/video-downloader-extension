@@ -22,6 +22,7 @@
 //   otherTitle  a good guess, for when there is no title
 //   sourceId, duration, documentUrl, pageUrl, tabId, frameId, video
 //   sure        the site's own script knew the video
+//   canRecord   the button could offer to record it; record: that is what was clicked
 //   options     still to be tried
 //   mute        an option that is right but has no sound: used when nothing better comes;
 //   noSound     … and then it was
@@ -34,9 +35,9 @@
 
 import { isWeb, mayAsk } from "./address.js";
 import { anotherLength, attempt, nameFor } from "./attempt.js";
-import { checkDownloads, drop, giveUp, isOurs, settled } from "./downloads.js";
+import { checkDownloads, drop, dropBroken, giveUp, isOurs, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
-import { checkJobs, close, keepJobs, revokeJob, stopJob } from "./jobs.js";
+import { checkJobs, close, keepJobs, revokeJob, stopJob, sweep } from "./jobs.js";
 import { dropRule, keepRules } from "./rules.js";
 import { seen } from "./seen.js";
 import { all, keep, loaded, number, running, store } from "./store.js";
@@ -73,7 +74,7 @@ function readOption(option, pageUrl) {
 }
 
 function fromButton(message, sender) {
-  const { source } = message;
+  const { source, canRecord, record, look, quick } = message;
   const video = { src: "", ...message.video };
   const documentUrl = [sender.url, sender.origin, sender.tab.url].find(isWeb) ?? null;
   const pageUrl = isWeb(sender.tab.url) ? sender.tab.url : documentUrl;
@@ -97,7 +98,11 @@ function fromButton(message, sender) {
     tabId: sender.tab.id,
     frameId: sender.frameId,
     video,
-    options: options.map((option) => (silent ? { ...option, silent } : option)),
+    // When everything else has failed, the person can have the page loaded
+    // again and its video recorded: that is another click, with this one option.
+    ...(record === true
+      ? { record, searched: true, options: [{ kind: "capture", url: documentUrl, look, quick }] }
+      : { canRecord: canRecord === true, options: options.map((option) => (silent ? { ...option, silent } : option)) }),
   };
 }
 
@@ -388,4 +393,13 @@ loaded.then(async () => {
   await keepRules(saves.map(({ now }) => now?.n));
   await keepJobs(saves.map(({ now }) => now?.job));
 });
+
+// The browser or the extension itself starts anew: nothing goes on. A plain
+// file that broke off stays in the browser's list, where it can be resumed.
+async function cleanUp() {
+  await dropBroken();
+  await sweep();
+}
+chrome.runtime.onStartup.addListener(() => cleanUp().catch(console.error));
+chrome.runtime.onInstalled.addListener(() => cleanUp().catch(console.error));
 

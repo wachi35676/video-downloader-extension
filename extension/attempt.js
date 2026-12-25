@@ -148,7 +148,7 @@ async function fetchFile(save, { hear, signal, again }) {
       init: { credentials: "include", cache: "no-store" },
       ext: now.ext,
       duration: option.duration ?? save.duration ?? undefined,
-      ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look"),
+      ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look", "quick"),
       ...pick(save, "tabId", "frameId"),
       page: save.pageUrl,
     };
@@ -167,7 +167,7 @@ const pick = (from, ...names) => Object.fromEntries(names.filter((name) => from[
 
 function heard(m, hear) {
   if (m.type === "stream-live") hear({ state: "recording", live: true, progress: null });
-  else if (m.type === "stream-progress") hear({ state: m.live || m.recording ? "recording" : "downloading", live: !!m.live, progress: m.live || (m.total === null && !m.progress) ? null : m.progress });
+  else if (m.type === "stream-progress") hear({ state: m.live || m.recording ? "recording" : "downloading", live: !!m.live, progress: m.live || (m.total === null && !m.progress) ? null : m.progress, ...pick(m, "path", "waiting") });
 }
 
 // The page's Referer. A stream's player is a script, and its requests have an Origin too.
