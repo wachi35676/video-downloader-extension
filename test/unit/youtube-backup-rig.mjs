@@ -12,6 +12,7 @@ import { keep, requestFor, wholeRequest } from "../../extension/youtube-requests
 import { choose } from "../../src/offscreen/youtube-backup/formats.js";
 import { readRequest } from "../../src/offscreen/youtube-backup/request.js";
 import { Session, Track } from "../../src/offscreen/youtube-backup/session.js";
+import { NotThisWay } from "../../src/offscreen/youtube-status.js";
 import { clip } from "../fixtures/youtube-backup/clips.mjs";
 import { addressOf, playerRequest, serveSabr } from "../fixtures/youtube-backup/sabr-server.mjs";
 import { files, listeners, perform, revoke } from "./engine-rig.mjs";
@@ -58,10 +59,10 @@ export async function download(name, { sent, quality = {}, ...more } = {}) {
 
 // --- The page and the worker ------------------------------------------------------------
 
-/** What readPlayer() finds in the page of a clip. */
+/** What readPlayer() finds in the page of a clip, as a Short. */
 export function playerOf(name, more = {}) {
   const video = clip(name);
-  return { status: "OK", reason: "", seconds: Math.round(video.seconds), live: false, media: addressOf(video), formats: video.formats, advert: false, more: true, ...more };
+  return { status: "OK", reason: "", seconds: Math.round(video.seconds), live: false, short: true, media: addressOf(video), formats: video.formats, advert: false, more: true, ...more };
 }
 
 /** A tab with that player in it, and what the worker has kept of its requests. `sent`: [when (ms), options for playerRequest()]. */
@@ -88,9 +89,10 @@ let count = 0;
 
 /**
  * Saves the video of a tab as the engine does (perform() in jobs.js). Resolves
- * to { file, error, steps, left }: the finished file's path, or the message key
- * (or text) of what went wrong; the progress that was told; the temporary files
- * that were left. `during(progress, cancel)` hears of the progress as it goes.
+ * to { file, error, elsewhere, steps, left }: the finished file's path, or the
+ * message key (or text) of what went wrong, and whether another way may be
+ * tried then; the progress that was told; the temporary files that were left.
+ * `during(progress, cancel)` hears of the progress as it goes.
  */
 export async function save(tab, { quality, during } = {}) {
   const { sendMessage } = chrome.runtime;
@@ -99,6 +101,7 @@ export async function save(tab, { quality, during } = {}) {
   const steps = [];
   let done;
   let error = null;
+  let elsewhere = false;
   const hear = (m) => m.key === key && m.type === "stream-done" && (done = m.files[0]);
   listeners.add(hear);
   chrome.runtime.sendMessage = async (message) => (message.type.startsWith("youtube-") ? tab.answer(message) : sendMessage(message));
@@ -114,13 +117,14 @@ export async function save(tab, { quality, during } = {}) {
         return await downloadBackup({ url: `https://www.youtube.com/watch?v=${videoId}`, tabId: 1, frameId: 0 }, { quality, newFile: job.newFile, onProgress, signal: job.net.signal });
       } catch (e) {
         error = e.key ?? e.message;
+        elsewhere = e instanceof NotThisWay;
         throw e;
       }
     });
     const file = done && `${OUT}/${key}.mp4`;
     if (done) await fs.promises.writeFile(file, resolveObjectURL(done.url).stream());
     await revoke(key);
-    return { file, error, steps, left: files() };
+    return { file, error, elsewhere, steps, left: files() };
   } finally {
     listeners.delete(hear);
     chrome.runtime.sendMessage = sendMessage;

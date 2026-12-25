@@ -3,8 +3,8 @@
 // into those of youtube-formats.js, which are youtubei.js's.
 
 import { fields } from "../../../extension/youtube-token.js";
-import { UserError } from "../errors.js";
 import { allProtected, chooseFormats } from "../youtube-formats.js";
+import { NotThisWay, Unplayable } from "../youtube-status.js";
 import { read } from "./wire.js";
 
 /** What `xtags` says about a file, such as { acont: "original", lang: "en" } or { drc: "1" }. */
@@ -52,7 +52,7 @@ function asFormat(f) {
 export function choose(list, quality, seconds) {
   const all = list.map(asFormat);
   const chosen = chooseFormats(all, quality, seconds);
-  if (!chosen) throw new UserError(allProtected(all) ? "errDrm" : quality.audioOnly ? "errNoAudio" : "errNoTracks");
+  if (!chosen) throw allProtected(all) ? new Unplayable("errDrm") : new NotThisWay("nothing of what the player has will do");
   return [chosen.video, chosen.audio].filter(Boolean).map(({ page, content_length, bitrate, has_video }) => ({
     id: { itag: page.itag, lastModified: String(page.lastModified), xtags: page.xtags ?? "" },
     kind: has_video ? "video" : "audio",

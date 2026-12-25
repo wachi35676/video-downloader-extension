@@ -6,6 +6,7 @@ import { choose, tagsOf } from "../../src/offscreen/youtube-backup/formats.js";
 import { readRequest, writeRequest } from "../../src/offscreen/youtube-backup/request.js";
 import { Parts, readNumber } from "../../src/offscreen/youtube-backup/ump.js";
 import { bytes, concat, int, numbers, read } from "../../src/offscreen/youtube-backup/wire.js";
+import { NotThisWay } from "../../src/offscreen/youtube-status.js";
 import { clip } from "../fixtures/youtube-backup/clips.mjs";
 import { addressOf, playerRequest, tokensOf } from "../fixtures/youtube-backup/sabr-server.mjs";
 import { part, umpNumber } from "../fixtures/youtube-backup/wire.mjs";
@@ -90,8 +91,8 @@ test("the sound is the original one, neither compressed nor boosted, whatever th
 test("nothing to choose from: said why", () => {
   const { formats } = clip("short");
   assert.throws(() => choose(formats.map((f) => ({ ...f, drmFamilies: ["WIDEVINE"] })), {}, 12), { key: "errDrm" });
-  assert.throws(() => choose([], {}, 12), { key: "errNoTracks" });
-  assert.throws(() => choose(formats.filter((f) => f.width), { audioOnly: true }, 12), { key: "errNoAudio" });
+  assert.throws(() => choose([], {}, 12), NotThisWay);
+  assert.throws(() => choose(formats.filter((f) => f.width), { audioOnly: true }, 12), NotThisWay);
 });
 
 // --- What the worker keeps --------------------------------------------------------------
