@@ -6,6 +6,10 @@ import { HttpError } from "./net.js";
 
 const AT_ONCE = 6;
 const AHEAD_BYTES = 64 * 2 ** 20;
+// Beyond these, a stream is a mistake or a trap: how large a piece is only
+// shows while it comes in, and several do at the same time.
+const MOST_PIECE = 256 * 2 ** 20;
+const MOST_HELD = 512 * 2 ** 20;
 // Neighbouring pieces of one file are asked for together up to this size.
 const JOINED_BYTES = 1.5 * 2 ** 20;
 
@@ -17,6 +21,7 @@ class Piece {
   promise = null; // -> bytes of the whole request
   size = null; // what it should bring, once known
   got = 0;
+  held = 0; // bytes counted for it, those still to come included
   done = false;
   unused = 0; // segments not yet released
 
@@ -105,9 +110,14 @@ export class Segments {
   release(segment) {
     const piece = this.#of.get(segment);
     if (!this.#of.delete(segment) || --piece.unused > 0) return;
-    this.#held -= piece.size ?? 0;
+    this.#hold(piece, 0);
     piece.promise = null;
     this.#pump();
+  }
+
+  #hold(piece, bytes) {
+    this.#held += bytes - piece.held;
+    piece.held = bytes;
   }
 
   // What a request will probably bring, from what its list has brought so far.
@@ -133,20 +143,22 @@ export class Segments {
     if (piece.done) throw new Error("a segment was used twice");
     this.#running.add(piece);
     piece.size = this.#guess(piece);
-    this.#held += piece.size ?? 0;
-    const resize = (size) => {
-      this.#held += size - (piece.size ?? 0);
-      piece.size = size;
-    };
+    this.#hold(piece, piece.size ?? 0);
     piece.promise = (async () => {
       try {
         const { bytes } = await this.#net.bytes(piece.url, {
           from: piece.from,
           to: piece.to,
-          onBytes: (n) => (piece.got += n),
+          limit: MOST_PIECE,
+          onBytes: (n) => {
+            piece.got += n;
+            if (piece.got > piece.held) this.#hold(piece, piece.got);
+            if (this.#held > MOST_HELD) throw new Error("the stream's pieces are too large");
+          },
         });
         if (!bytes.length && piece !== this.#pieces.at(-1)) throw new HttpError(204);
-        resize(bytes.length);
+        piece.size = bytes.length;
+        this.#hold(piece, bytes.length);
         const average = this.#average.get(this.#listOf.get(piece));
         average.bytes += bytes.length;
         average.seconds += piece.duration;
@@ -173,14 +185,14 @@ export class Segments {
 
   #init(map) {
     return this.#cached(`${map.url} ${map.offset}`, async () => {
-      const { bytes } = await this.#net.bytes(map.url, { from: map.offset, to: lastByte(map) });
+      const { bytes } = await this.#net.bytes(map.url, { from: map.offset, to: lastByte(map), limit: MOST_PIECE });
       return map.key ? this.#decrypt(bytes, map.key) : bytes;
     });
   }
 
   #key(url) {
     return this.#cached(url, async () => {
-      const { bytes } = await this.#net.bytes(url);
+      const { bytes } = await this.#net.bytes(url, { limit: 2 ** 20 });
       if (bytes.length !== 16) throw new UserError("errEncrypted", "the server did not give the key");
       return crypto.subtle.importKey("raw", bytes, "AES-CBC", false, ["encrypt", "decrypt"]);
     });

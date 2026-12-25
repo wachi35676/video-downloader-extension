@@ -28,6 +28,20 @@ export const isMpd = (text) => /<MPD[\s>]/.test(text.slice(0, 4096));
 
 const children = (node, name) => Array.from(node.childNodes).filter((n) => n.tagName === name);
 
+const MOST_VERSIONS = 20_000; // of all periods together
+
+// The manifest's root element. Every BaseURL stands for one server more, and
+// mpd-parser combines those of all levels: a thousand on each would be more
+// than any memory holds.
+function read(text) {
+  const mpd = stringToMpdXml(text);
+  if (mpd.getElementsByTagName("Representation").length > MOST_VERSIONS) throw new UserError("errMpdNoTracks");
+  for (const node of [mpd, ...["Period", "AdaptationSet", "Representation"].flatMap((name) => Array.from(mpd.getElementsByTagName(name)))]) {
+    for (const address of children(node, "BaseURL").slice(3)) node.removeChild(address);
+  }
+  return mpd;
+}
+
 // mpd-parser hands on every attribute it finds, but not all of the elements
 // that matter here. So those are written into attributes first.
 function annotate(mpd) {
@@ -38,17 +52,19 @@ function annotate(mpd) {
         n.getAttribute("value") ?? "",
       ]);
       const roles = children(set, "Role").map((n) => n.getAttribute("value"));
+      const locks = children(set, "ContentProtection").length;
+      const described = roles.some((r) => /description|commentary/.test(r)) || children(set, "Accessibility").some((n) => /^(1|description)$/.test(n.getAttribute("value") ?? ""));
       const has = (scheme, values) => properties.some(([s, v]) => scheme.test(s) && (!values || values.includes(v)));
       for (const version of children(set, "Representation")) {
         const mark = (name, value) => value && version.setAttribute(name, String(value));
         version.setAttribute("vdl-period", String(index));
         version.setAttribute("vdl-order", String(order));
-        mark("vdl-locked", children(set, "ContentProtection").length + children(version, "ContentProtection").length);
+        mark("vdl-locked", locks + children(version, "ContentProtection").length);
         mark("vdl-trick", has(/trickmode/i) ? 1 : 0); // pictures for seeking
         mark("vdl-hdr", has(/TransferCharacteristics/, ["16", "18"]) ? 1 : 0);
         mark("vdl-main", roles.includes("main") ? 1 : 0);
         // Commentary, or a voice that describes the picture.
-        mark("vdl-described", roles.some((r) => /description|commentary/.test(r)) || children(set, "Accessibility").some((n) => /^(1|description)$/.test(n.getAttribute("value") ?? "")) ? 1 : 0);
+        mark("vdl-described", described ? 1 : 0);
       }
     });
   });
@@ -87,24 +103,24 @@ function take(sorted) {
 /** See plan.js. */
 export async function planDash(net, url, text, quality) {
   net.manifest(url);
-  const mpd = stringToMpdXml(text);
+  const mpd = read(text);
   if (mpd.getAttribute("type") === "dynamic") return { live: { mpd: { url, text } } };
   annotate(mpd);
   const all = inheritAttributes(mpd, { manifestUri: url }).representationInfo.map(versionOf);
-  const periods = [...new Set(all.map((v) => v.period))];
+  const periods = [...Map.groupBy(all, (v) => v.period).values()];
 
   // Each period (an advert, then the film) has its own versions. After the
   // first, whatever is most like what was taken there.
   let like = null;
-  const chosen = periods.map((period) => {
-    const versions = all.filter((v) => v.period === period && !v.trick);
+  const chosen = periods.map((all) => {
+    const versions = all.filter((v) => !v.trick);
     const pictures = sortVersions(versions.filter((v) => v.kind === "video"), quality);
     const close = like && pictures.filter((v) => v.width === like.width && v.height === like.height && codecsOf(v.codecs).video === codecsOf(like.codecs).video);
     const picture = quality.audioOnly ? null : take(close?.length ? close : pictures);
     const sounds = versions.filter((v) => v.kind === "audio");
     const sound = sounds.length ? take(sortSounds(sounds, like?.spoken)) : null;
     like ??= picture && { ...picture, spoken: sound?.language };
-    return { period, picture: picture ?? (sound ? null : take(pictures)), sound };
+    return { picture: picture ?? (sound ? null : take(pictures)), sound };
   }).filter((c) => c.picture || c.sound);
   if (!chosen.length) throw new UserError("errMpdNoTracks");
 
@@ -162,9 +178,11 @@ async function indexed(net, url, from, to, depth = 0) {
 // More than a day in pieces of one second is not taken seriously.
 const MOST_SEGMENTS = 100_000;
 
+// Gives the number of segments.
 function refuseEndless(timeline, seconds, { duration, timescale = 1, endNumber }) {
   const counted = timeline ? timeline.reduce((sum, { r }) => sum + r + 1, 0) : duration > 0 ? (seconds * timescale) / duration : 1;
   if (!(Math.max(counted, Number(endNumber) || 0) <= MOST_SEGMENTS)) throw new UserError("errMpdNoTracks");
+  return counted;
 }
 
 // The timeline with every run's length written out. mpd-parser takes a run up to
@@ -327,7 +345,8 @@ export function dashSource(net, { url: mpdUrl, text: firstText }, { sourceOption
       fetchedAt = Date.now();
       if (answer.date) serverOffset = answer.date - fetchedAt;
     }
-    const { representationInfo: infos } = inheritAttributes(stringToMpdXml(text), { manifestUri: mpdUrl, NOW: Date.now(), clientOffset: serverOffset });
+    const { representationInfo: infos } = inheritAttributes(read(text), { manifestUri: mpdUrl, NOW: Date.now(), clientOffset: serverOffset });
+    let segments = 0; // of all versions, which mpd-parser writes out together
     for (const info of infos) {
       const { attributes: a, segmentInfo } = info;
       const clock = clockOf(info);
@@ -336,8 +355,9 @@ export function dashSource(net, { url: mpdUrl, text: firstText }, { sourceOption
       if (segmentInfo.segmentTimeline) {
         segmentInfo.segmentTimeline = runsOf(segmentInfo.segmentTimeline, (clock.presentationTimeOffset ?? 0) + sinceStart * (clock.timescale ?? 1), true);
       }
-      refuseEndless(segmentInfo.segmentTimeline, Math.min(sinceStart, a.timeShiftBufferDepth), clock);
+      segments += refuseEndless(segmentInfo.segmentTimeline, Math.min(sinceStart, a.timeShiftBufferDepth), clock);
     }
+    if (segments > 10 * MOST_SEGMENTS) throw new UserError("errMpdNoTracks");
     const variants = pickVariants(toM3u8({ dashPlaylists: toPlaylists(infos) }), quality);
     if (!variants.video && !variants.audio) throw new UserError("errMpdNoTracks");
     await Promise.all([resolveSidx(net, variants.video), resolveSidx(net, variants.audio)]);

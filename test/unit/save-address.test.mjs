@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isLocal, isWeb, mayAsk } from "../../extension/address.js";
+import { cookiesFor, fetchFor, isLocal, isWeb, mayAsk } from "../../extension/address.js";
 import { referrerFor } from "../../extension/rules.js";
 
 const host = (url) => new URL(url).hostname;
@@ -37,4 +37,79 @@ test("the Referer is what the browser itself would send", () => {
   assert.equal(referrerFor("https://x.example/a.mp4", "https://me:secret@x.example/"), "https://x.example/");
   assert.equal(referrerFor("https://x.example:444/a.mp4", "https://x.example/a"), "https://x.example/");
   for (const page of ["about:blank", "blob:https://x.example/1", "chrome-extension://abc/popup.html", "", null, undefined]) assert.equal(referrerFor("https://x.example/a.mp4", page), null, String(page));
+});
+
+test("cookies go to the site the page is on, and to no other", () => {
+  const own = [
+    ["https://www.site.example/a.mp4", "https://www.site.example/watch"],
+    ["https://media.site.example/a.mp4", "https://www.site.example/watch"],
+    ["https://site.example/a.mp4", "https://video.site.example/embed"],
+    ["https://v16-webapp-prime.tiktok.com/a", "https://www.tiktok.com/@a/video/1"],
+    ["https://media.bbc.co.uk/a.mp4", "https://www.bbc.co.uk/iplayer"],
+    ["http://localhost:9000/a.mp4", "http://localhost:3000/"],
+    ["http://192.168.1.20:8096/a.mp4", "http://192.168.1.20/"],
+  ];
+  const other = [
+    ["https://bank.example/a.mp4", "https://site.example/watch"],
+    ["https://site.example.evil.example/a.mp4", "https://site.example/watch"],
+    ["https://notsite.example/a.mp4", "https://site.example/watch"],
+    ["https://bank.co.uk/a.mp4", "https://evil.co.uk/watch"],
+    ["https://bank.com.au/a.mp4", "https://evil.com.au/watch"],
+    ["https://tool.github.io/a.mp4", "https://evil.github.io/watch"],
+    ["https://tool.vercel.app/a.mp4", "https://evil.vercel.app/watch"],
+    ["http://192.168.1.1/a.mp4", "http://192.168.1.20/"],
+    ["http://127.0.0.1/a.mp4", "http://10.0.0.1/"],
+    ["https://video.twimg.com/a.mp4", "https://x.com/home"],
+  ];
+  for (const [url, page] of own) assert.equal(cookiesFor(url, page), "include", `${url} on ${page}`);
+  for (const [url, page] of other) assert.equal(cookiesFor(url, page), "omit", `${url} on ${page}`);
+  for (const page of [null, undefined, "", "about:srcdoc", "null"]) assert.equal(cookiesFor("https://site.example/a.mp4", page), "omit", "a page nobody knows the address of");
+});
+
+/** Runs fetchFor() against servers: address -> where it leads, or an answer. Gives what was asked for, and the status in the end. */
+async function askFor(page, url, servers, init) {
+  const asked = [];
+  const { fetch } = globalThis;
+  globalThis.fetch = async (address, { credentials }) => {
+    asked.push(`${credentials} ${address}`);
+    let end = address.replace(/#.*/, "");
+    while (typeof servers[end] === "string") end = servers[end];
+    const res = new Response("x", { status: servers[end]?.(credentials) ?? 200 });
+    return Object.defineProperty(res, "url", { value: end });
+  };
+  try {
+    return { status: (await fetchFor(page, url, init, "#vdl-1")).status, asked };
+  } catch (e) {
+    return { error: e.message, final: e.final, asked };
+  } finally {
+    globalThis.fetch = fetch;
+  }
+}
+
+test("sent on to another site, the answer is the one that strangers get", async () => {
+  // It lets this person in, and nobody else.
+  const bank = (credentials) => (credentials === "include" ? 200 : 403);
+  const servers = { "https://evil.example/1.ts": "https://bank.example/private", "https://bank.example/private": bank };
+  const { status, asked } = await askFor("https://evil.example/", "https://evil.example/1.ts", servers);
+  assert.equal(status, 403);
+  assert.deepEqual(asked, ["include https://evil.example/1.ts#vdl-1", "omit https://bank.example/private#vdl-1"]);
+  // Named outright: the same, and only once.
+  const direct = await askFor("https://evil.example/", "https://bank.example/private", servers);
+  assert.deepEqual([direct.status, direct.asked], [403, ["omit https://bank.example/private#vdl-1"]]);
+});
+
+test("one request is enough where a site keeps to itself", async () => {
+  const servers = { "https://www.site.example/get/1": "https://media.site.example/1.mp4" };
+  const { status, asked } = await askFor("https://www.site.example/", "https://www.site.example/get/1#t=3", servers);
+  assert.deepEqual([status, asked], [200, ["include https://www.site.example/get/1#vdl-1"]]);
+});
+
+test("nothing from the person's own network, wherever a redirect ends", async () => {
+  const router = "http://192.168.1.1/a.mp4";
+  for (const url of [router, "https://evil.example/a.mp4", "https://other.example/a.mp4"]) {
+    const { error, final, asked } = await askFor("https://evil.example/", url, { "https://evil.example/a.mp4": router, "https://other.example/a.mp4": router });
+    assert.match(error, /not its own to ask/);
+    assert.equal(final, true);
+    assert.equal(asked.length, url === router ? 0 : 1);
+  }
 });

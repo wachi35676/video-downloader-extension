@@ -29,7 +29,7 @@ export async function startOf(net, segment) {
 
 // The playlist with `dates` (sequence number -> seconds) instead of its own.
 export function redate(text, dates) {
-  let sequence = Number(text.match(/^\s*#EXT-X-MEDIA-SEQUENCE:\s*(\d+)/m)?.[1] ?? 0);
+  let sequence = Number(text.match(/^[ \t]*#EXT-X-MEDIA-SEQUENCE:[ \t]*(\d+)/m)?.[1] ?? 0);
   const lines = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
