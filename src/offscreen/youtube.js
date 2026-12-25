@@ -1,17 +1,24 @@
-// YouTube, the way yt-dlp does it (via youtubei.js):
-//   YouTube's player reply for the MWEB client -> H.264 picture and AAC sound
-//   (youtube-formats.js) -> their addresses made valid by YouTube's own player
-//   script (in the sandbox) and the page player's token -> both files fetched
-//   side by side, in pieces (youtube-remote.js) -> joined while they arrive
-//   into one MP4 (finished.js, join.js).
-// Live streams use the player reply's HLS manifest instead, recorded like any
+// YouTube. There are two ways to a video, and they have little in common, so
+// that a change of YouTube's seldom breaks both.
+//
+// First, by the requests of the page's own player (youtube-backup.js): in the
+// best H.264 that YouTube has.
+//
+// When that fails, the way yt-dlp does it (via youtubei.js), below:
+//   YouTube's player reply for the MWEB client -> the formats that have an
+//   address in it (youtube-formats.js); since 2026 that is only a small one,
+//   360 lines with sound -> the address made valid by YouTube's own player
+//   script (in the sandbox) and the page player's token -> fetched in pieces
+//   (youtube-remote.js) -> joined while they arrive into one MP4 (finished.js,
+//   join.js).
+// Live streams use such a reply's HLS manifest instead, recorded like any
 // other live HLS stream; recording from the start goes through youtube-live.js.
 //
 // The page has everything a session needs (visitor id, player version), and
-// its player has the token for this video (extension/youtube-token.js). So a
-// save takes one request to YouTube before the download itself. None of these
-// requests carries the person's cookies: a video that only they may see is left
-// to the second way (backup()), which goes by their own player's requests.
+// its player has the token for this video (extension/youtube-token.js). So the
+// second way takes one request to YouTube before the download itself. None of
+// these requests carries the person's cookies: a video that only they may see
+// is for the first way, which goes by their own player's requests.
 
 import { CustomSource, Input, MP4, WEBM } from "mediabunny";
 import { Innertube, Platform, Player } from "youtubei.js/web";
@@ -19,9 +26,9 @@ import { fileName } from "../../extension/youtube-token.js";
 import { UserError } from "./errors.js";
 import { writeVideo } from "./finished.js";
 import { joinTracks } from "./join.js";
-import { AUDIO_BLOB_TYPE } from "./output.js";
 import { callSandbox } from "./sandbox-bridge.js";
-import { allProtected, chooseFormats } from "./youtube-formats.js";
+import { downloadBackup } from "./youtube-backup.js";
+import { allProtected, chooseFormats, lesser } from "./youtube-formats.js";
 import { Gate, RemoteFile, sizeOf } from "./youtube-remote.js";
 import { BotCheck, problemOf, Unplayable } from "./youtube-status.js";
 
@@ -154,15 +161,15 @@ async function openLive(info, ask, token) {
 /**
  * The token googlevideo wants for `parts`, as soon as the page's player shows
  * it. A player that is paused, or that has the whole video (a Short under 20
- * seconds), asks for no more: nothing to wait for then, only the second way is
- * left (backup()). While an advert runs, the video's turn is still to come.
+ * seconds), asks for no more: nothing to wait for then. While an advert runs,
+ * the video's turn is still to come.
  */
-async function waitForToken({ page, look, tokenFor }, all, parts, signal) {
+async function waitForToken({ page, look, tokenFor }, all, parts, { signal, patient }) {
   const files = [...(page?.files ?? []), ...all.map((f) => fileName(f.itag, f.last_modified_ms))];
   const small = parts.every((f) => f.content_length <= STAND_IN_BYTES);
   let now = page;
   let looked = Date.now();
-  for (let until = looked + TOKEN_WAIT; ; await wait(150)) {
+  for (let until = patient ? looked + TOKEN_WAIT : 0; ; await wait(150)) {
     signal.throwIfAborted();
     const found = await tokenFor(files);
     if (found?.real || (found && small)) return found.token;
@@ -174,8 +181,8 @@ async function waitForToken({ page, look, tokenFor }, all, parts, signal) {
   }
 }
 
-/** Downloads an open()ed video (not live) for `job` and returns the finished file. */
-async function download(job, video, quality) {
+/** Downloads an open()ed video (not live) for `job` and returns the finished file. `patient`: it may wait for the token. */
+async function download(job, video, { quality, patient }) {
   const { signal } = job.net;
   const script = await playerScript(video.page?.playerId);
   let { info } = video;
@@ -187,7 +194,7 @@ async function download(job, video, quality) {
   if (!chosen) throw allProtected(all) ? new Unplayable("errDrm") : new UserError(quality?.audioOnly ? "errNoAudio" : "errNoTracks");
   const parts = [chosen.video, chosen.audio].filter(Boolean);
 
-  const token = await waitForToken(video, all, parts, signal);
+  const token = await waitForToken(video, all, parts, { signal, patient });
   const files = await Promise.all(
     parts.map(async (f) => {
       const url = new URL(await f.decipher(script));
@@ -196,7 +203,8 @@ async function download(job, video, quality) {
       return { url: url.href, size: f.content_length || (await sizeOf(url.href, signal)) };
     })
   );
-  return join(job, files, { quality, promised: parts.some((f) => f.has_audio) });
+  const file = await join(job, files, { quality, promised: parts.some((f) => f.has_audio) });
+  return { ...file, lesser: lesser(all, chosen, quality, info.basic_info.duration) };
 }
 
 /** What the job says of itself from now on. */
@@ -225,27 +233,41 @@ async function join(job, files, options) {
   }
 }
 
-// --- Entry point --------------------------------------------------------------------
+async function byReply(job, { url, tabId, frameId, quality }, patient) {
+  const { signal } = job.net;
+  const id = new URL(url).searchParams.get("v");
+  const look = () => pageOf({ tabId, frameId }, id);
+  const video = await open(id, await look(), { tabId, signal, look });
+  return video.live ? { live: video.live } : await download(job, video, { quality, patient });
+}
 
-/**
- * A second, independent way to the same file, for when this one breaks (a new
- * player script, a refusal). Optional: the module exports
- * `downloadBackup(request, { quality, newFile, onProgress, signal })`,
- * returning a Blob or File. `request` is saveYouTube()'s, `newFile()` gives the
- * handle of a temporary file, `onProgress(done, total)` hears of bytes. A
- * UserError it throws is what the person gets to read.
- */
-async function backup() {
+// --- By the page's own player ---------------------------------------------------------
+
+// This long without a single byte, and the other way gets its turn. An advert
+// in front takes its own time: onProgress(0) says that there is a reason.
+const FIRST_BYTE = 12_000;
+
+async function byPlayer(job, request) {
+  const slow = new AbortController();
+  let timer;
+  const clock = (ms) => (clearTimeout(timer), (timer = ms && setTimeout(() => slow.abort(new Error("nothing came")), ms)));
+  clock(FIRST_BYTE);
   try {
-    return await import("./youtube-backup.js");
-  } catch {
-    return null;
+    return await downloadBackup(request, {
+      quality: request.quality,
+      newFile: job.newFile,
+      signal: AbortSignal.any([job.net.signal, slow.signal]),
+      onProgress(done, total) {
+        clock(done ? 0 : FIRST_BYTE);
+        tell(job, done, total);
+      },
+    });
+  } finally {
+    clock(0);
   }
 }
 
-// Is this the end of it? A bot check and protection always are. So is YouTube's
-// own "no", unless the person's own player is playing the video all the same.
-const final = (e, page) => e instanceof BotCheck || e.key === "errDrm" || (e instanceof Unplayable && !page?.playable);
+// --- Entry point --------------------------------------------------------------------
 
 /**
  * Saves the video of `request` ({ url, tabId, frameId, quality } from the
@@ -253,28 +275,23 @@ const final = (e, page) => e instanceof BotCheck || e.key === "errDrm" || (e ins
  * or { live } for a live stream (see open()).
  */
 export async function saveYouTube(job, request) {
-  const { url, tabId, quality } = request;
+  if (!new URL(request.url).searchParams.get("v")) throw new UserError("yt_errNoId");
   const { signal } = job.net;
-  const id = new URL(url).searchParams.get("v");
-  if (!id) throw new UserError("yt_errNoId");
-  const look = () => pageOf(request, id);
-  const page = await look();
+  let first;
   try {
-    const video = await open(id, page, { tabId, signal, look });
-    return video.live ? { live: video.live } : await download(job, video, quality);
+    return await byPlayer(job, request);
   } catch (e) {
     signal.throwIfAborted();
-    const other = final(e, page) ? null : await backup();
-    if (!other) throw e;
+    // YouTube's own "no", a question for a person, protection: that is the end of it.
+    if (e instanceof Unplayable || e.key === "errDrm") throw e;
     console.warn("YouTube: trying the other way", e);
-    const onProgress = (done, total) => tell(job, done, total);
-    onProgress(0, null);
-    try {
-      const file = await other.downloadBackup(request, { quality, newFile: job.newFile, onProgress, signal });
-      return quality?.audioOnly ? { blob: new Blob([file], { type: AUDIO_BLOB_TYPE }), ext: ".m4a" } : { blob: new Blob([file], { type: "video/mp4" }), ext: ".mp4" };
-    } catch (e2) {
-      signal.throwIfAborted();
-      throw e2 instanceof UserError ? e2 : e; // the one that says more
-    }
+    first = e;
+  }
+  try {
+    // No token came in all that time: it needs no second wait.
+    return await byReply(job, request, first.key !== "yt_errNoToken");
+  } catch (e) {
+    signal.throwIfAborted();
+    throw e instanceof UserError ? e : first; // the one that says more
   }
 }

@@ -111,7 +111,7 @@ export async function save(tab, { quality, during } = {}) {
         during?.(got / total, job.cancel);
       };
       try {
-        return { blob: await downloadBackup({ url: `https://www.youtube.com/watch?v=${videoId}`, tabId: 1, frameId: 0 }, { quality, newFile: job.newFile, onProgress, signal: job.net.signal }), ext: ".mp4" };
+        return await downloadBackup({ url: `https://www.youtube.com/watch?v=${videoId}`, tabId: 1, frameId: 0 }, { quality, newFile: job.newFile, onProgress, signal: job.net.signal });
       } catch (e) {
         error = e.key ?? e.message;
         throw e;

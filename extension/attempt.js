@@ -153,9 +153,6 @@ async function fetchFile(save, { hear, signal, again }) {
       ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look", "quick"),
       ...pick(save, "tabId", "frameId"),
       page: save.pageUrl,
-      // #if dev
-      ...(await chrome.storage.session.get("secondWay")), // see src/offscreen/main.js
-      // #endif
     };
     now.file = await doJob(job, (m) => (heard(m, hear), m.type === "stream-live" && leave()), { again: known });
     await keep();

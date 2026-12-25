@@ -4,9 +4,9 @@
 //   node test/e2e/youtube-backup.mjs             all checks
 //   node test/e2e/youtube-backup.mjs embed feed  only those whose name has one of these words
 //
-// The first way is switched off, but for one check at the end. Every clip has a
-// length and a tone of its own, so the saved file tells what is in it. The
-// media server knows the protocol's rules and writes down who breaks one.
+// Every clip has a length and a tone of its own, so the saved file tells what
+// is in it. The media server knows the protocol's rules and writes down who
+// breaks one. The other way (youtube.mjs) finds nothing here.
 
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -23,7 +23,6 @@ const words = process.argv.slice(2);
 const results = [];
 let media;
 
-const alone = (yes) => t.worker.evaluate((secondWay) => chrome.storage.session.set({ secondWay }), yes);
 const url = (kind, name, options = "") => `https://www.youtube.com/${kind}${clip(name).videoId}${options}`;
 const text = (key) => t.worker.evaluate((k) => chrome.i18n.getMessage(k), key);
 // What the button was told, with the texts it keeps to itself.
@@ -79,8 +78,6 @@ async function check(name, options, run) {
 const sum = ({ took, file, requests }) => `${took} s, ${file.mb} MB, ${requests} requests`;
 
 try {
-  await alone(true);
-
   await check("Short the player has whole before it has a token", { seconds: 20, startupLimit: 60 }, async () => {
     await t.open(url("shorts/", "short", "?never"), 2500);
     return sum(await saves("short"));
@@ -158,12 +155,6 @@ try {
   await check("no token, and the server wants one: said so", { seconds: 10, startupLimit: 20 }, async () => {
     await t.open(url("watch?v=", "long", "&never&paused"), 2500);
     await fails("yt_errNoToken");
-  });
-
-  await alone(false);
-  await check("the first way finds nothing: the second one saves it", {}, async () => {
-    await t.open(url("shorts/", "short"), 7000);
-    return sum(await saves("short"));
   });
 } finally {
   if (t.logs.length) console.log(t.logs.slice(-12).join("\n"));

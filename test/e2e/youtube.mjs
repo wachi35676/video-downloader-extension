@@ -1,6 +1,9 @@
 // YouTube, end to end in Edge, against the stand-in on this machine
 // (test/fixtures/youtube/site.mjs). Nothing here reaches the real site.
 //
+// The stand-in has no media the way the page's own player gets it, so every
+// save here goes the second way (youtube.js); youtube-backup.mjs has the first.
+//
 //   node test/e2e/youtube.mjs            all checks
 //   node test/e2e/youtube.mjs feed embed only those whose name has one of these words
 //
@@ -91,8 +94,7 @@ const seconds = (list) => `median ${[...list].sort((a, b) => a - b)[Math.floor(l
 async function check(name, run) {
   if (words.length && !words.some((w) => name.includes(w))) return;
   const from = Date.now();
-  site.answer = null;
-  Object.assign(site, { mbps: 300, delay: 30 });
+  Object.assign(site, { mbps: 300, delay: 30, every: false, answer: null });
   // The tab still knows the tokens of the videos it has shown before.
   await t.worker.evaluate(() => chrome.storage.session.remove("ytTokens"));
   try {
@@ -170,6 +172,7 @@ try {
     });
 
   await check("dubbed: the original language", async () => {
+    site.every = true;
     await t.open(url(`watch?v=${DUBBED.id}&late=0`), 2500);
     const { asked } = await saves(DUBBED);
     assert.deepEqual([...new Set(asked.filter((e) => e.itag === 140).map((e) => e.track))], ["original"]);
@@ -216,18 +219,22 @@ try {
     assert.match(file.name, /^Stand-in Channel - #tags #only/);
   });
 
-  for (const [name, address] of [
-    ["the player has the whole Short, and only the stand-in token", `shorts/${SHORTS[3].id}`],
-    ["paused, and only the stand-in token", `shorts/${SHORTS[12].id}?paused`],
-  ])
-    await check(`${name}: said at once, nothing asked for that won't come`, async () => {
-      await t.open(url(address), 1500);
-      const from = site.log.length;
-      const { took } = await fails("yt_errNoToken");
-      assert.equal(own(from).filter((e) => e.host.endsWith("googlevideo.com")).length, 0);
-      assert.ok(took < 5, `${took} s`);
-      return `${took} s`;
-    });
+  await check("paused, only the stand-in token, and a file too big for it: said at once, nothing asked for that won't come", async () => {
+    await t.open(url(`watch?v=${WATCH.id}&paused`), 1500);
+    const from = site.log.length;
+    const { took } = await fails("yt_errNoToken");
+    assert.deepEqual(own(from).filter((e) => e.from > 0 || e.to > 0), [], "at most the size was asked for");
+    assert.ok(took < 5, `${took} s`);
+    return `${took} s`;
+  });
+
+  await check("the first way hangs: the second one's turn after 12 seconds", async () => {
+    await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
+    site.answer = ({ host, req }) => host.endsWith("googlevideo.com") && req.method === "POST" && new Promise(() => {});
+    const { took } = await saves(SHORTS[13]);
+    assert.ok(took > 11 && took < 20, `${took} s`);
+    return `${took} s`;
+  });
 
   for (const [name, reason, key] of [
     ["a bot check: said so, and nothing else tried", "Sign in to confirm you\u2019re not a bot", "yt_errBotCheck"],
@@ -275,8 +282,8 @@ try {
     assert.ok(n > 2);
   });
 
-  await check("ordinary line (40 Mbit/s, 60 ms): the progress moves", async () => {
-    Object.assign(site, { mbps: 40, delay: 60 });
+  await check("ordinary line (40 Mbit/s, 60 ms), picture and sound apart: the progress moves", async () => {
+    Object.assign(site, { mbps: 40, delay: 60, every: true });
     await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
     const { took, messages, asked } = await saves(SHORTS[13]);
     const steps = new Set(messages.filter((m) => m.state === "downloading").map((m) => Math.round((m.progress ?? 0) * 100)));
@@ -285,8 +292,8 @@ try {
     return `${took} s for ${(bytes / 1e6).toFixed(1)} MB, of which ${((bytes * 8) / 40e6).toFixed(1)} s is the line; steps ${[...steps].join(" ")}`;
   });
 
-  await check("long: 10 minutes, 235 MB", async () => {
-    Object.assign(site, { mbps: 800 });
+  await check("long: 10 minutes, 235 MB, picture and sound apart", async () => {
+    Object.assign(site, { mbps: 800, every: true });
     await t.open(url(`watch?v=${LONG.id}`), 4000);
     const { took, file } = await saves(LONG, { options: { timeout: 170_000 } });
     return `${took} s, ${file.mb} MB`;
