@@ -177,14 +177,22 @@ so it collects facts from three sides and compares them (`match.js`):
 - `in-page.js`: functions that run in the frame only after a click. They read
   manifests from the browser's cache, look behind a `blob:` address, and ask the
   page's own player what it plays. No player is known by name except JW Player
-  and Video.js; any object that holds this `<video>` and an address counts.
+  and Video.js; any object that holds this `<video>` and an address counts. The
+  addresses they ask for end in `#t=0`: no server sees that, but the two above do,
+  and do not note them as something the player asked for.
 
 First goes out what cannot be it: another length, or asked for only when the
 player already had its film. What is left is compared, facts before hints: the
 seconds in the buffer against the pieces that were fetched, the length, the size
-of the picture; then what the player says, whose frame asked, and when. **If two
-films are left and nothing tells them apart, the answer is "can't tell"**, never
-the likelier one.
+of the picture; then what the player says, whose frame asked, and when. As soon as
+there is more than one film the length has to fit exactly: the next episode is as
+long as this one, but for a second. **If two films are left and nothing tells them
+apart, the answer is "can't tell"**, never the likelier one.
+`test/unit/generic-rivals.test.mjs` has the situations.
+
+What the page says next to the player ("1080p", "download") is offered only when it
+is as long as what plays, and one film: several of one size and format under
+different names are a list of films.
 
 `VideoInfo`, what `inspect()` returns:
 
@@ -194,7 +202,8 @@ the likelier one.
 | `duration`, `live`, `growing` | seconds or null; endless; a live stream that shows how much there has been so far |
 | `width`, `height`, `buffered` | of the picture; `[from, to][]` |
 | `since`, `ready` | when it last began to load something, and when it knew the length (ms, the worker's clock) |
-| `others` | the same of every other player that this frame has had |
+| `player` | a number for this `<video>` element |
+| `others` | the same of everything else that this frame's players have loaded; with the same `player`: what this element had before |
 | `requests` | what the frame asked for: `{ url, by, type, size, first, last, times, inside }`; `inside`: a service worker was asked first |
 | `addresses` | hints written near the player: `{ url, type, lines, by }`, `by` = `source`, `attribute`, `link`, `page` or `script` |
 | `camera`, `protected` | a camera, call or drawing; has keys for protected videos |
@@ -203,10 +212,12 @@ the likelier one.
 Options that only come from here, besides `file`, `stream` and `media`:
 
 - `{ kind: "page", url }`: only the page itself can load it (its service worker
-  answers for the address). `readInPage()` reads it there, piece by piece.
+  answers for the address). `readInPage()` reads it there, piece by piece, and has
+  a look at the beginning like at any other file.
 - `ext`: the file's ending, when the address does not have one (`blob:`).
 - `texts: { address: manifest }`: the page's own copy of the manifests, for
-  addresses that were good for one request only.
+  addresses that were good for one request only. Also a master of our own, when the
+  playlists of picture and sound were seen and the one that named both is gone.
 - `lines`: what a stream will be saved in: the biggest H.264 picture.
 
 When there is nothing to offer, `why` is the message that says so: `seenNotStarted`,

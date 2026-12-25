@@ -1,7 +1,7 @@
 // The name of a saved file comes from the page's title without the site's name.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterHeadline, siteless } from "../../src/button/titles.js";
+import { afterHeadline, siteless, titlesFor } from "../../src/button/titles.js";
 import { linesIn, linesInAddress } from "../../src/button/addresses.js";
 
 // [the page's title, what the site calls itself, the name]
@@ -55,4 +55,27 @@ test("lines in labels and addresses", () => {
     "https://x.example/100%/clip_720p.mp4": 720, // a "%" that is no escape
   };
   for (const [url, lines] of Object.entries(addresses)) assert.equal(linesInAddress(url), lines, url);
+});
+
+test("the page's name: which of its headline, its og: tags and the tab's title", () => {
+  const nameOf = ({ address, title, meta = {}, heads = [] }) => {
+    globalThis.location = new URL(address);
+    globalThis.document = {
+      title,
+      querySelector: (selector) => (meta[selector.match(/"([^"]+)"/)?.[1]] ? { content: meta[selector.match(/"([^"]+)"/)[1]] } : null),
+      querySelectorAll: () => heads.map((textContent) => ({ textContent })),
+    };
+    return titlesFor(null).title;
+  };
+  const cases = {
+    // The og: tags name the post without its joke, the headline is the joke.
+    "Kneading by hand": { address: "https://site.example/p/1", title: "Kneading by hand | Site", meta: { "og:title": "Kneading by hand" }, heads: ["Kneading by hand"] },
+    "Bread that knits itself together": { address: "https://www.pins.example/pin/12/", title: "Bread that knits itself together | Pins", meta: { "og:title": "Bread | Baking, Recipes" }, heads: ["Bread that knits itself together"] },
+    "the cat has opinions about bread": { address: "https://www.tumblr.example/baker/77", title: "the cat has opinions about bread – @baker on Tumblr", meta: { "og:title": "Post by @baker", "og:site_name": "Tumblr" } },
+    // The og: tags of the page that was here before (Twitch).
+    "A day in the life of a baker": { address: "https://site.example/clip/2", title: "A day in the life of a baker - Site", meta: { "og:title": "Something else", "og:url": "https://site.example/clip/1" } },
+    // The tab's title is only the site's name.
+    "Five minute bread": { address: "https://site.example/p/2", title: "Site", heads: ["Five minute bread"] },
+  };
+  for (const [name, page] of Object.entries(cases)) assert.ok(nameOf(page).startsWith(name), `${name}: ${nameOf(page)}`);
 });

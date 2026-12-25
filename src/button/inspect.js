@@ -14,11 +14,12 @@ import { titlesFor, titlesForFrame } from "./titles.js";
 
 const MAX_LOADS = 60;
 const MAX_REQUESTS = 500;
-const MAX_MANIFESTS = 100;
+const MAX_LASTING = 100;
 
 // --- Notes ---------------------------------------------------------------------
 
 const latest = new WeakMap(); // <video> -> its latest load
+let players = 0; // so far: a number for each
 const loads = []; // every load in this frame, oldest first, also of players that are gone by now
 
 const clock = (t) => Math.round(performance.timeOrigin + t); // the worker's clock
@@ -28,7 +29,7 @@ function noteLoad(event) {
   if (video?.localName !== "video") return;
   let load = latest.get(video);
   if (event.type === "loadstart" || !load) {
-    load = { since: clock(event.timeStamp), ready: null, protected: false };
+    load = { player: load?.player ?? ++players, since: clock(event.timeStamp), ready: null, protected: false };
     latest.set(video, load);
     loads.push(load);
     if (loads.length > MAX_LOADS) loads.shift();
@@ -45,7 +46,8 @@ for (const type of ["loadstart", "loadedmetadata", "durationchange", "encrypted"
 // observer is told about all of it. Started by the first video, so pages
 // without one cost nothing.
 const requests = new Map(); // address -> note
-const lasting = new Set(); // addresses that are never crowded out
+const manifests = new Set(); // addresses that are never crowded out
+const replies = new Set(); // … nor these
 let observer = null;
 
 function watchRequests() {
@@ -58,6 +60,7 @@ const isManifest = (url, type) => /\.(m3u8|mpd)(\?|#|$)/i.test(url) || /mpegurl|
 
 function noteRequest(e) {
   if (!/^(xmlhttprequest|fetch|video|audio|other|)$/.test(e.initiatorType) || !/^https?:/.test(e.name)) return;
+  if (e.name.endsWith("#t=0")) return; // the extension's own look (extension/in-page.js)
   const at = clock(e.startTime);
   const note = requests.get(e.name);
   if (note) {
@@ -68,11 +71,13 @@ function noteRequest(e) {
   // `inside`: a service worker of the page was asked first.
   const type = e.contentType ?? "";
   requests.set(e.name, { url: e.name, by: e.initiatorType, type, size: e.decodedBodySize || 0, first: at, last: at, times: 1, inside: e.workerStart > 0 });
-  // A manifest is asked for once, at the start, and wanted later. (Not all of
-  // them: live players may ask for theirs under a new address every second.)
-  if (lasting.size < MAX_MANIFESTS && isManifest(e.name, type)) lasting.add(e.name);
+  // A manifest is asked for once, at the start, and wanted later; so is a
+  // reply that may have one inside. (Not all of them: live players may ask for
+  // theirs under a new address every second.)
+  const kept = isManifest(e.name, type) ? manifests : /json|xml|text\/plain/i.test(type) ? replies : null;
+  if (kept?.size < MAX_LASTING) kept.add(e.name);
   if (requests.size <= MAX_REQUESTS) return;
-  for (const url of requests.keys()) if (!lasting.has(url)) return void requests.delete(url);
+  for (const url of requests.keys()) if (!manifests.has(url) && !replies.has(url)) return void requests.delete(url);
 }
 
 // --- Descriptions ----------------------------------------------------------------
@@ -84,12 +89,14 @@ const ranges = (r) => Array.from({ length: Math.min(r.length, 20) }, (_, i) => [
 const isCamera = (video) => video.srcObject instanceof MediaStream;
 const sourceOf = (video) => video.currentSrc || video.src || (video.srcObject && !isCamera(video) ? "blob:srcObject" : "");
 
-// `growing`: a live stream whose player shows how much of it there has been so far.
+// Live streams have no length. Shaka writes that as 2^32 seconds; others show
+// how much there has been so far (`growing`).
+const endless = (video) => video.duration > 1e8;
 const figures = (video) => ({
   streamed: /^blob:/.test(sourceOf(video)),
-  duration: Number.isFinite(video.duration) ? video.duration : null,
-  live: video.duration === Infinity,
-  growing: Number.isFinite(video.duration) && video.duration - latest.get(video)?.atFirst >= 1,
+  duration: Number.isFinite(video.duration) && !endless(video) ? video.duration : null,
+  live: endless(video),
+  growing: !endless(video) && video.duration - latest.get(video)?.atFirst >= 1,
   width: video.videoWidth,
   height: video.videoHeight,
 });
@@ -151,9 +158,11 @@ export function inspect(video, asked = requested()) {
     protected: !!video.mediaKeys || !!load?.protected,
     time: video.currentTime,
     buffered: ranges(video.buffered),
+    player: load?.player ?? null,
     since: load?.since ?? null,
     ready: load?.ready ?? null,
-    // The other things this frame's players loaded, to tell whose stream is whose.
+    // The other things this frame's players loaded, to tell whose stream is
+    // whose. Those with the same `player` number are earlier ones of this very element.
     others: [
       ...loads.filter((l) => l !== load && l.streamed),
       ...[...all].filter((v) => v !== video && !latest.has(v)).map((v) => ({ since: null, ready: null, ...figures(v) })).filter((l) => l.streamed),

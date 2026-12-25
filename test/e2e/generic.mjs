@@ -27,7 +27,7 @@ const CASES = [
   ["blob", "#a", { clip: "film", kind: "file", quiet: "/m/film" }],
   ["blob", "#b", { clip: "red", kind: "file" }],
   ["blob", "#c", { clip: "advert" }],
-  ["camera", "video", { why: "seenCamera" }],
+  ["camera", "video", { error: "no button" }], // there is nothing to save
   ["handle", "video", { clip: "red" }],
 
   ["several", "#a", { clip: "film" }],
@@ -205,12 +205,12 @@ if (args[0] === "--serve") {
         opened = name;
         const got = await save(t, selector, answer || expected.live);
         if (answer && expected.refused) continue;
-        const wrong = got.error ? [got.error] : answer && expected.clip ? leads(expected, got.seen) : verdict(expected, got);
+        const wrong = got.error || expected.error ? (got.error === expected.error ? [] : [got.error ?? "a button"]) : answer && expected.clip ? leads(expected, got.seen) : verdict(expected, got);
         const again = expected.quiet ? [...site.hits, ...other.hits].filter((h) => h.time >= got.from && h.path.startsWith(expected.quiet)) : [];
         if (again.length) wrong.push(`asked again for ${again[0].path}`);
         if (wrong.length) bad++;
         const first = got.seen?.options?.[0];
-        const what = got.file ? `${got.file.name}, ${got.file.seconds} s, ${got.file.video}` : first ? `${first.kind} ${first.url}` : got.seen?.why;
+        const what = got.file ? `${got.file.name}, ${got.file.seconds} s, ${got.file.video}` : first ? `${first.kind} ${first.url}` : (got.error ?? got.seen?.why);
         console.log(wrong.length ? "FAIL" : "ok  ", label, `${(got.took ?? 0).toFixed(1)} s`.padStart(7), wrong.length ? wrong.join("; ") : what);
         // For the unit tests: what the page and the browser had to say.
         fs.mkdirSync(path.join(t.shots, "../seen"), { recursive: true });

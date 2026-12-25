@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Browser, deadly, guarded, leadsTo, page, refused, silence, status, sticky, video } from "./browser.mjs";
+import { Browser, deadly, guarded, leadsTo, mp4, page, refused, silence, status, sticky, video } from "./browser.mjs";
 
 const A = "https://cdn.example/a.mp4";
 const B = "https://cdn.example/b.mp4";
@@ -247,6 +247,34 @@ test("a file only the page can load: read there, part by part", async () => {
   await edge.run(30_000);
   saved({ edge, button }, "Inside.mp4");
   assert.equal(parts, 3);
+});
+
+test("… is looked at there, too, and no further when it is not the one", async () => {
+  // To the worker the server says nothing; only the page gets an answer.
+  const inside = async (body, video = {}) => {
+    const edge = new Browser({ [A]: status(404) });
+    const button = edge.button();
+    const asked = [];
+    let dropped = 0;
+    Object.assign(edge.inPage, {
+      readPart: (url, from, step) => (asked.push(from), { blob: `blob:part-${from}`, size: Math.min(step, 20_000_000 - from), total: 20_000_000, type: "video/mp4" }),
+      keepPart: () => ({ start: asked.length > 1 ? "" : Buffer.from(body).toString("base64") }),
+      joinParts: () => (edge.blobs.set(HELD, { size: 20_000_000 }), HELD),
+      dropParts: () => void dropped++,
+    });
+    button.click({ video: { src: A, title: "Inside", ...video } });
+    await edge.run(30_000);
+    return { edge, button, asked: asked.length, dropped };
+  };
+  const good = await inside(mp4({ duration: 60 }), { duration: 60 });
+  saved(good, "Inside.mp4");
+  assert.deepEqual([good.asked, good.dropped], [3, 0]);
+  // (Of the two answers the person is told the one that says more: tell.js.)
+  for (const [what, body, reason] of [["protected", mp4({ encrypted: true }), "protected"], ["another film", mp4({ duration: 5 }), "gone"], ["a page", "<!doctype html>", "gone"]]) {
+    const result = await inside(body, { duration: 60 });
+    failed(result, reason);
+    assert.deepEqual([result.asked, result.dropped], [1, 1], what);
+  }
 });
 
 test("… and when the page cannot either", async () => {
