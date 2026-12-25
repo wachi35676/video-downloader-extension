@@ -108,6 +108,61 @@ For the test kit the button's element has `data-video-button` and `data-state`
 - `null` when the script cannot tell. Never guess: saving a neighbour's video is
   worse than failing.
 
+## Sites without a script
+
+`extension/seen.js` finds out which file or stream belongs to the clicked
+`<video>`. The toolbar popup asks the same function. Nothing says it outright,
+so it collects facts from three sides and compares them (`match.js`):
+
+- `inspect(video)` in `src/button/inspect.js`: what the element says of itself.
+  It takes notes from the start of the page (when each player began to load, what
+  the frame asked the network for) and never touches the page.
+- `background.js` ("Stream detection"): manifests and media files that each tab
+  loaded, with the frame's `documentId`; those of the site's own workers, which
+  belong to no tab, apart from them.
+- `in-page.js`: functions that run in the frame only after a click. They read
+  manifests from the browser's cache, look behind a `blob:` address, and ask the
+  page's own player what it plays. No player is known by name except JW Player
+  and Video.js; any object that holds this `<video>` and an address counts.
+
+First goes out what cannot be it: another length, or asked for only when the
+player already had its film. What is left is compared, facts before hints: the
+seconds in the buffer against the pieces that were fetched, the length, the size
+of the picture; then what the player says, whose frame asked, and when. **If two
+films are left and nothing tells them apart, the answer is "can't tell"**, never
+the likelier one.
+
+`VideoInfo`, what `inspect()` returns:
+
+| Field | |
+|---|---|
+| `src` | its address now; `blob:srcObject` when a MediaSource was given without one; `""` when it has none yet |
+| `duration`, `live`, `growing` | seconds or null; endless; a live stream that shows how much there has been so far |
+| `width`, `height`, `buffered` | of the picture; `[from, to][]` |
+| `since`, `ready` | when it last began to load something, and when it knew the length (ms, the worker's clock) |
+| `others` | the same of every other player that this frame has had |
+| `requests` | what the frame asked for: `{ url, by, type, size, first, last, times, inside }`; `inside`: a service worker was asked first |
+| `addresses` | hints written near the player: `{ url, type, lines, by }`, `by` = `source`, `attribute`, `link`, `page` or `script` |
+| `camera`, `protected` | a camera, call or drawing; has keys for protected videos |
+| `titles` | `own`, `near`, `page`, `document`: where a name can come from |
+
+Options that only come from here, besides `file`, `stream` and `media`:
+
+- `{ kind: "page", url }`: only the page itself can load it (its service worker
+  answers for the address). `readInPage()` reads it there, piece by piece.
+- `ext`: the file's ending, when the address does not have one (`blob:`).
+- `texts: { address: manifest }`: the page's own copy of the manifests, for
+  addresses that were good for one request only.
+- `lines`: what a stream will be saved in: the biggest H.264 picture.
+
+When there is nothing to offer, `why` is the message that says so: `seenNotStarted`,
+`seenCamera`, `seenProtected`, `seenPieces` (loaded in pieces that no list names),
+`seenUnsure` (several videos fit) or `seenNothing`.
+
+`test/bench/pages/generic-*.html` has a page for each way a site can feed its
+player. `node test/e2e/generic.mjs` clicks them all and checks the files;
+`--answer` only shows what would be offered, which takes a tenth of the time.
+
 ## Rules
 
 - **The clicked video is the saved video.** Feeds hold several players at once,
