@@ -52,6 +52,7 @@ test("lines in labels and addresses", () => {
     "https://x.example/mp4-360p-30fp-crf28/0/17?e=1080": 360,
     "https://x.example/photo/ae5Ag7B_460sv.mp4": 0,
     "https://x.example/2026/12/clip.mp4": 0,
+    "https://x.example/100%/clip_720p.mp4": 720, // a "%" that is no escape
   };
   for (const [url, lines] of Object.entries(addresses)) assert.equal(linesInAddress(url), lines, url);
 });

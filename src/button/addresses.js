@@ -28,9 +28,17 @@ export function linesIn(label) {
   return /\b(4k|uhd)\b/i.test(text) ? 2160 : /\bfhd\b/i.test(text) ? 1080 : /\bhd\b/i.test(text) ? 720 : /\bsd\b/i.test(text) ? 480 : 0;
 }
 
+const decoded = (text) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text; // "100%.mp4"
+  }
+};
+
 /** The same from a file's address: ".../clip_720p.mp4", ".../1080/clip.mp4". */
 export function linesInAddress(url) {
-  const path = decodeURIComponent(url.replace(/[?#].*/, "")).split("/").slice(-3).join("/");
+  const path = decoded(url.replace(/[?#].*/, "")).split("/").slice(-3).join("/");
   const named = path.match(/(?<![a-z\d])(\d{3,4})p(?![a-z])/i) ?? path.match(/(?<!\d)(?:\d{3,4})x(\d{3,4})(?!\d)/i) ?? path.match(/(?:^|[/_.-])(240|360|480|540|576|720|1080|1440|2160)(?=[/_.-])/);
   return Number(named?.[1]) || 0;
 }
