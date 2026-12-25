@@ -26,7 +26,7 @@ export const PLACES = {
   // Profiles, scrolling down
   nba: { url: "https://x.com/NBA" },
   science: { url: "https://x.com/Rainmaker1973" },
-  sports: { url: "https://x.com/SportsCenter" }, // a still picture of its own
+  sports: { url: "https://x.com/SportsCenter", then: elsewhereAndBack }, // still pictures the author chose
   quotes: { url: "https://x.com/elonmusk" }, // the videos are in quoted posts
   // Single posts
   several: { url: "https://x.com/UltimaShadowX/status/1577719286659006464" }, // four videos, and four in a reply
@@ -37,11 +37,8 @@ export const PLACES = {
   // Embedded: by itself, and in a frame on another site
   embed: { url: "https://platform.twitter.com/embed/Tweet.html?id=1958993831380050018" }, // of August 2025: X's files of that time froze in some players
   frame: { url: "/pages/x-embed.html" },
-  // 4K files, and broadcasts: those are streams of hours, so only the start is looked at. Late, because they go on.
+  // 4K files, and broadcasts: those are streams of hours, so only the start is looked at. Last, because they go on.
   space: { url: "https://x.com/SpaceX" },
-  // From a profile to a post and back, inside the app. Last, because X asks a
-  // visitor to log in here (25 December 2026), and that ends the run.
-  opened: { url: "https://x.com/NBA", most: 1, then: postAndBack },
 };
 
 const pictureOf = (url) => /pbs\.twimg\.com\/([^.?]+)/.exec(url ?? "")?.[1];
@@ -225,23 +222,27 @@ async function saveAll(t, truths, report, { most = 12 } = {}) {
   }
 }
 
-/** From the profile to one post, inside the app, and back. */
-async function postAndBack(t, truths, report) {
-  const video = (await look(t))[0] ?? null;
-  const post = truths.find((x) => video?.posts.includes(x.post)) ?? truths[0];
-  const link = t.page.locator(`article a[href$="/status/${post.post}"]`).first();
+/**
+ * From one profile to another inside the app, without loading a page, and back.
+ * (To open a post from a profile, X asks a visitor to log in.)
+ */
+async function elsewhereAndBack(t, truths, report) {
+  const here = new URL(t.page.url()).pathname;
+  const there = await t.page.locator('article a[href^="/"]').evaluateAll((links, here) => links.map((a) => a.getAttribute("href")).find((to) => /^\/\w+$/.test(to) && to.toLowerCase() !== here.toLowerCase()), here);
+  if (!there) throw new Error("no link to another account");
+  const link = t.page.locator(`article a[href="${there}"]`).first();
   await link.scrollIntoViewIfNeeded();
   await link.click();
-  for (let i = 0; i < 40 && !/\/status\//.test(t.page.url()); i++) {
+  for (let i = 0; i < 40 && new URL(t.page.url()).pathname !== there; i++) {
     await stopAtLogin(t);
     await t.wait(250);
   }
-  if (!/\/status\//.test(t.page.url())) throw new Error("the post did not open");
-  await t.wait(3500);
-  await saveAll(t, truths, (row) => report({ ...row, place: "opened, the post" }), { most: 1 });
+  if (new URL(t.page.url()).pathname !== there) throw new Error(`${there} did not open`);
+  await t.wait(5000);
+  await saveAll(t, truths, (row) => report({ ...row, place: `${here}, on to ${there}` }), { most: 1 });
   await t.page.goBack();
-  await t.wait(3500);
-  await saveAll(t, truths, (row) => report({ ...row, place: "opened, back" }), { most: 2 });
+  await t.wait(5000);
+  await saveAll(t, truths, (row) => report({ ...row, place: `${here}, back` }), { most: 2 });
 }
 
 /** @param {string[]} names of PLACES, or addresses */
@@ -267,8 +268,10 @@ export async function run(t, names, base) {
     await t.open(url, 0);
     for (let i = 0; i < 80 && !(await t.videos().catch(() => [])).length; i++) await t.wait(250);
     await t.wait(place.settle ?? 4000);
+    const before = rows.length;
     try {
-      await saveAll(t, truths, report, { most: place.most });
+      await saveAll(t, truths, report);
+      if (rows.length === before) await report({ ok: false, wrong: "no video to click on" });
       await place.then?.(t, truths, report);
       await stopAtLogin(t);
     } catch (e) {
