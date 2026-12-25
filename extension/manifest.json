@@ -71,6 +71,27 @@
       "run_at": "document_start",
       "all_frames": true,
       "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/bluesky.js"],
+      "matches": ["*://*.bsky.app/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/twitch.js"],
+      "matches": ["*://*.twitch.tv/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/vimeo.js"],
+      "matches": ["*://*.vimeo.com/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
     }
   ],
   "action": {
