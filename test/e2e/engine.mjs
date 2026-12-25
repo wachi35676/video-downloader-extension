@@ -1,5 +1,5 @@
 // The engine in the installed Edge: the real offscreen document, spoken to the
-// way the worker does, and real downloads.
+// way the worker does, and what it makes saved and played.
 //
 //   node test/e2e/engine.mjs [part of a name…]                 the cases below
 //   node test/e2e/engine.mjs one <type> <address> [address…]   one job and its numbers
@@ -21,11 +21,15 @@ export async function engineOf(t) {
       await chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["BLOBS"], justification: "test" });
     }
   });
+  // The worker takes back every download that it did not ask for itself, so a
+  // page of the extension saves the files.
+  const shelf = await t.ctx.newPage();
+  await shelf.goto(new URL("/manifest.json", t.worker.url()).href);
   let count = 0;
   const tell = (message) => t.worker.evaluate((m) => chrome.runtime.sendMessage({ target: "offscreen", ...m }).catch(() => null), message);
 
   /**
-   * Does one job and saves its file like the worker does. Resolves to
+   * Does one job and saves its file. Resolves to
    * { done | failed, ms, file, messages }. `during(message, engine)` hears the
    * job's messages about ten times a second; `referrer` is for its header rule.
    */
@@ -56,18 +60,14 @@ export async function engineOf(t) {
     else if (end.type === "stream-failed") result.failed = end;
     else {
       result.done = end;
-      const [{ url, ext }] = end.files;
-      result.file = await t.worker.evaluate(
-        async ([url, filename]) => {
-          const id = await chrome.downloads.download({ url, filename, conflictAction: "overwrite" });
-          for (;;) {
-            const [item] = await chrome.downloads.search({ id });
-            if (item.state !== "in_progress") return item.state === "complete" ? item.filename : null;
-            await new Promise((r) => setTimeout(r, 50));
-          }
-        },
-        [url, `${key}${ext}`]
-      );
+      const [{ url, ext, size }] = end.files;
+      const file = path.join(t.downloads, `${key}${ext}`);
+      fs.rmSync(file, { force: true });
+      await shelf.evaluate(([href, download]) => Object.assign(document.createElement("a"), { href, download }).click(), [url, path.basename(file)]);
+      for (const until = Date.now() + 60_000; !result.file && Date.now() < until; await t.wait(50)) {
+        if (fs.existsSync(file) && fs.statSync(file).size === size) result.file = file;
+      }
+      if (!result.file) throw new Error(`${path.basename(file)} was not saved: ${t.files().filter((f) => f.startsWith(key))}`);
       result.savedMs = Date.now() - from;
     }
     if (!keep) await tell({ type: "revoke", key });
@@ -104,6 +104,33 @@ async function one(type, ...urls) {
   console.log(steps.join("  "));
 }
 
+/** How a file on the bench plays in a page: { width, height, seconds, pictures, sound }, or { error }. */
+async function plays({ page }, url) {
+  if (new URL(page.url()).origin !== new URL(url).origin) await page.goto(new URL("/", url).href);
+  return page.evaluate(async (url) => {
+    const video = Object.assign(document.createElement("video"), { src: url, muted: true });
+    document.body.replaceChildren(video);
+    const until = Date.now() + 60_000;
+    const wait = async (ready) => {
+      while (!ready() && !video.error && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+      if (video.error) throw new Error(`${video.error.code} ${video.error.message}`);
+      if (!ready()) throw new Error("it does not play");
+    };
+    try {
+      await video.play();
+      await wait(() => video.currentTime > 1);
+      video.currentTime = video.duration - 1; // and it can jump
+      await wait(() => video.ended);
+      const { videoWidth: width, videoHeight: height, duration: seconds } = video;
+      return { width, height, seconds, pictures: video.getVideoPlaybackQuality().totalVideoFrames, sound: video.webkitAudioDecodedByteCount };
+    } catch (e) {
+      return { error: String(e?.message ?? e) };
+    } finally {
+      video.remove();
+    }
+  }, url);
+}
+
 // First every job in the browser, then, without it, a look at the files.
 async function all(wanted) {
   const site = await serve(0, { streams: true });
@@ -131,6 +158,15 @@ async function all(wanted) {
     if (!r.failed) return [r.timeout ? "no answer" : "it saved a file"];
     return r.failed.reason === reason && r.failed.error.key === key ? [] : [`${r.failed.reason} ${r.failed.error.key}`];
   };
+  // A recording that was stopped: in step wherever it began.
+  async function recorded(r) {
+    if (!r.file) return [JSON.stringify(r.failed ?? "no answer")];
+    const p = await probe(r.file);
+    const [f, b] = [await flashes(r.file), await beeps(r.file)];
+    const step = f.filter((x) => b.some((y) => near(x, y, 0.03))).length;
+    return r.messages.some((m) => m.type === "stream-live") && p.seconds > 4 && step >= 3 ? [] : [`${p.seconds} s, flashes ${f}, beeps ${b}`];
+  }
+  const stopAfter = (seconds) => ({ during: (m, engine) => m.type === "stream-progress" && m.live && m.seconds > seconds && engine.tell({ type: "stop", key: m.key }) });
   const guarded = `${site.url}/guarded/streams`;
   const referrer = `${site.url}/pages/x.html`;
   const stream = (url, more) => ({ type: "stream", url, ...more });
@@ -178,32 +214,49 @@ async function all(wanted) {
       { during: (m, engine) => m.type === "stream-progress" && m.bytes && engine.tell({ type: "stop", key: m.key }) },
       refused("stopped", "errAborted"),
     ],
-    "live: until stopped": [
-      stream(`${site.url}/live/${Date.now()}/streams/live-ts/master.m3u8`),
-      { during: (m, engine) => m.type === "stream-progress" && m.live && m.seconds > 9 && engine.tell({ type: "stop", key: m.key }) },
+    "live: until stopped": [stream(`${site.url}/live/${Date.now()}/streams/live-ts/master.m3u8`), stopAfter(9), recorded],
+    "live: sound apart": [stream(`${site.url}/live/${Date.now()}b/streams/live-apart/master.m3u8`), stopAfter(9), recorded],
+    "WebM stays WebM": [
+      stream(`${S}/clip.webm`),
+      {},
       async (r) => {
-        if (!r.file) return [JSON.stringify(r.failed ?? "no answer")];
-        const p = await probe(r.file);
-        const [f, b] = [await flashes(r.file), await beeps(r.file)];
-        const step = f.filter((x) => b.some((y) => near(x, y, 0.03))).length;
-        return r.messages.some((m) => m.type === "stream-live") && p.seconds > 4 && step >= 3 ? [] : [`${p.seconds} s, flashes ${f}, beeps ${b}`];
+        const p = r.file && (await probe(r.file));
+        return p?.picture?.codec_name === "vp9" && p.sound?.codec_name === "opus" && r.file.endsWith(".webm") ? [] : [`${r.file} ${JSON.stringify(r.failed ?? p)}`];
       },
     ],
+    "a video that lies on its side": [stream(`${S}/turned/master.m3u8`), {}, async (r) => (r.file && (await probe(r.file)).picture ? [] : [JSON.stringify(r.failed ?? "nothing")])],
   };
   const names = Object.keys(list).filter((name) => !wanted.length || wanted.some((w) => name.includes(w)));
 
-  const { results, kept } = await browser(async (engine) => {
+  const out = path.join(MEDIA, "engine-out"); // the bench shows them to the browser
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out, { recursive: true });
+  const { results, kept, played, together, alone, left } = await browser(async (engine, t) => {
     const results = new Map();
+    const played = new Map();
     for (const name of names) {
       const [message, options] = list[name];
-      results.set(name, await engine.ask(message, options));
+      const r = await engine.ask(message, options);
+      results.set(name, r);
+      if (!r.file) continue;
+      const copy = `${results.size}${path.extname(r.file)}`;
+      fs.copyFileSync(r.file, path.join(out, copy));
+      played.set(name, await plays(t, `${site.url}/media/engine-out/${copy}`));
     }
+    // Several at once from one server, and one of them given up on the way.
+    const slow = `${site.url}/delay/300/streams`;
+    const alone = (await engine.ask(stream(`${slow}/apart/master.m3u8`))).ms;
+    const jobs = ["ts", "apart", "fmp4", "apart-ts"].map((name) => engine.ask(stream(`${slow}/${name}/master.m3u8`)));
+    const dropped = engine.ask(stream(`${slow}/packed/master.m3u8`), { during: (m) => m.bytes > 0 && engine.tell({ type: "stop", key: m.key }) });
+    const together = [await Promise.all(jobs), await dropped];
     // The last message of a job stays until it is revoked.
     const r = await engine.ask(stream(`${S}/ts/master.m3u8`), { keep: true });
     const own = async () => (await engine.tell({ type: "jobs" })).filter((m) => m.key === r.key).map((m) => m.type);
     const before = await own();
     await engine.tell({ type: "revoke", key: r.key });
-    return { results, kept: [...before, ...(await own())] };
+    await t.wait(500);
+    const left = await t.worker.evaluate(async () => Array.fromAsync((await navigator.storage.getDirectory()).keys()));
+    return { results, played, together, alone, left, kept: [...before, ...(await own())] };
   });
   await site.close();
 
@@ -212,7 +265,17 @@ async function all(wanted) {
     if (problems.length) bad++;
     console.log(problems.length ? "FAIL" : "ok  ", name.padEnd(30), problems.join("; ") || note);
   };
-  for (const [name, r] of results) say(name, await list[name][2](r), `${r.ms} ms`);
+  for (const [name, r] of results) {
+    const p = played.get(name);
+    say(name, [...(await list[name][2](r)), ...(p?.error ? [`the browser: ${p.error}`] : [])], `${r.ms} ms${p ? `, plays: ${p.width}x${p.height}, ${p.seconds.toFixed(2)} s, ${p.pictures} pictures, ${p.sound} bytes of sound` : ""}`);
+  }
+  const [jobs, dropped] = together;
+  const wrong = [];
+  for (const r of jobs) wrong.push(...(await whole(r)));
+  if (dropped.failed?.reason !== "stopped") wrong.push("the one that was stopped was not");
+  say("four at once, a fifth stopped", wrong, `${Math.max(...jobs.map((r) => r.ms))} ms, one alone ${alone} ms`);
+  say("nothing left in the file store", left.length ? [left.join()] : [], "");
+  fs.rmSync(out, { recursive: true, force: true });
   say("jobs: the last message", kept.join() === "stream-done" ? [] : [kept.join() || "none"], "");
   process.exitCode = bad ? 1 : 0;
 }

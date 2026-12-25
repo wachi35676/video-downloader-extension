@@ -19,6 +19,7 @@
 //   /live/<id>/<file>           playlists as if the stream had started with the
 //                               first request for this id; /live/<id>-end-<s>/
 //                               ends after s seconds, -die- stops growing then
+//   /endless/<file>             playlists that are complete and do not say so
 //   /long/<minutes>/<file>      an fMP4 stream of that length, made of one
 
 import { execFileSync } from "node:child_process";
@@ -378,6 +379,11 @@ export const areas = {
     const first = Math.max(0, count - 5);
     const body = [...head, `#EXT-X-MEDIA-SEQUENCE:${first}`, ...all.slice(first, count).flat(), ...(over && way === "end" ? ["#EXT-X-ENDLIST"] : [])];
     res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" }).end(body.join("\n") + "\n");
+  },
+  endless(req, res, rest, { media, send }) {
+    const file = path.join(media, ...rest);
+    if (!isPlaylist(file)) return send(req, res, file);
+    res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(fs.readFileSync(file, "utf8").replace("#EXT-X-ENDLIST", ""));
   },
   long(req, res, [minutes, ...rest], { media, send }) {
     const name = rest.at(-1);

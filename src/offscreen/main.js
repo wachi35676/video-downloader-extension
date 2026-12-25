@@ -86,7 +86,7 @@ async function runYouTube(key, pageUrl, poBodies, liveFrom, quality) {
 // #endif
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.target !== "offscreen") return;
+  if (message.target !== "offscreen" || sender.tab) return; // only the worker's; no page has business here
   if (message.type === "stream") run(message.key, message.url, message);
   // #if youtube
   if (message.type === "youtube") runYouTube(message.key, message.url, message.poBodies, message.liveFrom, message.quality);
