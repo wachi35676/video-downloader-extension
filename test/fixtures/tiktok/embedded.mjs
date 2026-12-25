@@ -1,6 +1,5 @@
-// A post the way the player for other sites gets it (/embed/v2/<id> and
-// /player/v1/<id>). Taken from what that player's own code reads, December
-// 2026; TikTok's server gave this PC no real one ("request quota exceeded").
+// A post of posts.json the way the player for other sites gets it (/embed/v2/<id>
+// and /player/v1/<id>). embedded.json is a real one, from December 2026.
 export const embedded = ({ id, desc, author, video }) => ({
   id_str: id,
   desc,

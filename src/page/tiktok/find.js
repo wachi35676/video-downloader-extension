@@ -69,12 +69,13 @@ const inProps = (video, id) => fromReact(video, (props) => Object.values(props).
 function inEmbed(video) {
   const item = fromReact(video, ({ itemInfo: i }) => (i?.id_str && i.video_info && !i.image_post_info ? i : null));
   if (!item) return null;
-  const { url_list: UrlList, profiles } = item.video_info;
+  const { url_list: UrlList, profiles, meta } = item.video_info;
   return {
     id: item.id_str,
     desc: item.desc,
     author: item.author_info?.unique_id,
     video: {
+      duration: meta?.duration,
       bitrateInfo: profiles?.map(({ play_addr: a, ...p }) => ({
         PlayAddr: { UrlList: a?.url_list, Width: a?.width, Height: a?.height },
         CodecType: p.codec_type,

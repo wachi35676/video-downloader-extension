@@ -173,6 +173,17 @@ test("an embedded player holds its post in another shape", async () => {
   assert.deepEqual(page.requests, []);
 });
 
+test("a real post of an embedded player", async () => {
+  const item = JSON.parse(fs.readFileSync(new URL("../fixtures/tiktok/embedded.json", import.meta.url), "utf8"));
+  const { title, options } = toSource(await findPost(player([{}], [{ itemInfo: item }], 11.766667)), 11.766667);
+  assert.equal(title.trim(), "embedded_user_1 - Do you see the glass as half full or half empty??");
+  // Three files, H.264 all of them. The first is the one with the most bits.
+  assert.deepEqual(options.map(({ url, bitrate }) => [new URL(url).hostname.split(".")[0], bitrate]).slice(0, 4), [["v19-webapp-prime", 1421731], ["v16-webapp-prime", 1421731], ["www", 1421731], ["v19-webapp-prime", 866268]]);
+  assert.deepEqual([options.length, options[0].codec, options[0].width, options[0].height], [9, "h264", 576, 1090]);
+  // The next one of a playlist, while the components still hold this one.
+  await assert.rejects(findPost(player([{}], [{ itemInfo: item }], 21.4)), /the player shows 21.4 s/);
+});
+
 test("photos in an embedded player have no video, only music", async () => {
   const photos = { ...embedded(feed), aweme_type: 150, image_post_info: { images: [{ display_image: { url_list: ["https://p16-sign.tiktokcdn.com/1.jpeg"] } }] } };
   assert.equal(await findPost(player([{}], [{ itemInfo: photos }], 13.27)), null);
