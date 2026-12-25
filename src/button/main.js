@@ -185,7 +185,9 @@ const cover = new IntersectionObserver(
 function leave() {
   last = current;
   left = now();
-  parked = pointer && view.hit(pointer.x, pointer.y) ? pointer : null;
+  // Scrolled away under the pointer, which has not moved: that counts, too.
+  const wasUnder = !!pointer && !!under && left - under.at < 1000 && Math.hypot(pointer.x - under.x, pointer.y - under.y) < 3;
+  parked = wasUnder || (pointer && view.hit(pointer.x, pointer.y)) ? pointer : null;
   current = null;
   shape.disconnect();
   cover.disconnect();
@@ -203,6 +205,7 @@ let checked = 0; // when that spot was last known to be free
 let wasOn = false; // the pointer was on the button
 let surprise = null; // { x, y, until }: the button has just come up under the pointer there
 let parked = null; // the pointer was on the button when that went: from post to post of a feed it waits there for the next
+let under = null; // { x, y, at }: where the pointer was when it was last on the button
 let menuOf = null; // the video whose menu was opened, see `cover`
 let doing = "save"; // what a click on the button does …
 let turned = -Infinity; // … and since when, if that has changed before the person's eyes
@@ -263,6 +266,7 @@ function arrange(video, visible) {
   if (pointer && !resting) {
     const isUnder = view.hit(pointer.x, pointer.y);
     view.hover(isUnder && !pointer.touch);
+    if (isUnder) under = { x: pointer.x, y: pointer.y, at: t };
     const isParked = !!parked && Math.hypot(pointer.x - parked.x, pointer.y - parked.y) < 3;
     if (isUnder && !wasThere && !isParked) surprise = { x: pointer.x, y: pointer.y, until: t + NOTICE };
   }
@@ -291,7 +295,8 @@ function refresh() {
 function facing(save, moved) {
   const looks = face(save);
   const { does = "save" } = looks;
-  if (does !== doing && !moved) turned = now();
+  if (moved) turned = -Infinity; // what the video before said is over
+  else if (does !== doing) turned = now();
   doing = does;
   return looks;
 }

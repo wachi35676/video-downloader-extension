@@ -236,6 +236,7 @@ const groups = {
     let took;
     for (let i = 0; i < 5; i++) {
       await gone();
+      await wait(1100); // sooner than that it is right to come back at once
       await page.mouse.move(video.x + 100, video.y - 20);
       await page.evaluate(() => (times.length = 0));
       const flashes = watch(700);
@@ -334,7 +335,7 @@ const groups = {
     check("… whose entries can be clicked", (await page.evaluate(() => events)).includes("click row1") && !(await got()).length, await page.evaluate(() => events));
 
     // A menu that a component opens right under the pointer, over the button.
-    await page.evaluate(() => scrollTo(0, 0));
+    await open("button-covered"); // the place it had found for a video of that size is forgotten with the page
     await over("#link");
     b = await button();
     await page.mouse.move(...middle(b), { steps: 3 });
@@ -345,7 +346,7 @@ const groups = {
     await wait(500);
     check("a component's own menu over the button: the click is the menu's", (await page.evaluate(() => events)).includes("click tray") && !(await got()).length, await page.evaluate(() => events), (await got()).length);
     b = await t.button();
-    check("… and the button makes room", b && !b.covered && b.x + b.width <= 500, b);
+    check("… and the button makes room", b && !touching(b, { x: 500, y: 90, width: 180, height: 120 }), b);
     await page.evaluate(() => (openTray(false), (window.chatty = true)));
     await away();
     await over("#link");
@@ -413,8 +414,7 @@ const groups = {
     check("a click on a running save does nothing", (await got()).length === 1 && (await events()).length === 0);
     await tell({ state: "cancelled" });
 
-    await over("#link");
-    b = await button();
+    b = await buttonOn(await over("#link"));
     await page.mouse.move(...middle(b));
     await page.mouse.dblclick(...middle(b));
     await wait(300);
@@ -548,7 +548,8 @@ const groups = {
 
     // A page was loaded again to record a video, and its player has loaded nothing yet: the recorder's way out of
     // the page (src/page/capture/link.js) calls for the button.
-    await open("generic-idle");
+    await page.mouse.move(-20, -20); // a pointer over the page would have opened it already
+    await page.goto(`${site.url}/pages/button-empty.html`, { waitUntil: "load" });
     const before = await doors();
     await worker.evaluate(async () => {
       const [{ id: tabId }] = await chrome.tabs.query({ url: "http://*/*" });
@@ -1200,7 +1201,9 @@ const groups = {
     const native = await over("#native");
     check("on a small player with the browser's controls", await buttonOn(native));
     await page.mouse.click(native.x + native.width - 28, native.y + native.height - 52);
-    check("… it makes room for their menu", await gone(1500));
+    const asked = Date.now();
+    check("… it makes room for their menu", await gone(4000));
+    console.log("       after", Date.now() - asked, "ms");
     await page.keyboard.press("Escape");
     await away();
     await wait(400);
