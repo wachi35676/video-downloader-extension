@@ -366,10 +366,6 @@
       }
     }
   },
-  "buttonLetPlay": {
-    "message": "Let the video play",
-    "description": "On-video button, second line under buttonRecording: what the person has to do"
-  },
   "buttonWaiting": {
     "message": "Waiting for the video",
     "description": "On-video button: a recording begins as soon as the video plays"
@@ -379,8 +375,14 @@
     "description": "On-video button, second line under buttonWaiting"
   },
   "buttonRecord": {
-    "message": "Reload the page and record it",
-    "description": "On-video button, second line under the reason of a failure: what a click does. There is no file to download, but the video can be recorded while it plays; for that the page is loaded again"
+    "message": "Reload the page and record it, about $TIME$",
+    "description": "On-video button, second line under the reason of a failure: what a click does. There is no file to download, but the video can be recorded while it plays; for that the page is loaded again. TIME is how long that takes",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "3 min"
+      }
+    }
   },
   "buttonGone": {
     "message": "The site no longer has this video",
@@ -394,13 +396,9 @@
     "message": "The extension didn't answer",
     "description": "On-video button, a failure: its own background process does not react"
   },
-  "buttonUpdated": {
-    "message": "The extension was updated",
-    "description": "On-video button, for screen readers, before buttonReload"
-  },
   "buttonReload": {
-    "message": "Reload to download",
-    "description": "On-video button on a page that was open during an update of the extension: a click reloads the page"
+    "message": "Reload the page, then try again",
+    "description": "What to do about it; a click on the button reloads the page"
   },
   "qualityTip": {
     "message": "Quality",
@@ -508,5 +506,35 @@
   },
   "rec_holes": {
     "message": "Parts of the video did not load"
+  },
+  "buttonTyped": {
+    "message": "What you typed on this page will be lost",
+    "description": "On-video button, third line under buttonRecord, when there is text in a field of the page"
+  },
+  "buttonStopped": {
+    "message": "The extension was stopped",
+    "description": "Label on the video: a click could not be taken, because the extension was updated, switched off or removed while the page was open"
+  },
+  "buttonKeepOpen": {
+    "message": "Keep this page open, or click to stop",
+    "description": "Under 'Recording 42%': the page plays the video for the recording, so it must not be closed, left or reloaded. A click on the button gives the recording up"
+  },
+  "buttonAfterAdvert": {
+    "message": "Recording starts after the advert",
+    "description": "Under 'Waiting for the video': the site is showing an advert first; the recording starts by itself after it"
+  },
+  "buttonStopping": {
+    "message": "Stopping",
+    "description": "A recording is being given up, after a click on the button"
+  },
+  "buttonLesser": {
+    "message": "Only in $LINES$p",
+    "description": "Under 'Downloaded': the site has the video in better quality, but it could not be had",
+    "placeholders": {
+      "lines": {
+        "content": "$1",
+        "example": "360"
+      }
+    }
   }
 }
