@@ -121,6 +121,6 @@ function userOf(id) {
 /** Addresses work for two days; a tab can be older than that. */
 function isStale({ video }) {
   const url = String([video.PlayAddrStruct?.UrlList ?? video.playAddr].flat()[0] ?? "");
-  const until = Number(url.match(/[?&]expire=(\d+)/)?.[1] ?? `0x${url.match(/^https:\/\/[^/]+\/[0-9a-f]{32}\/([0-9a-f]{8})\//)?.[1]}`);
+  const until = Number(url.match(/[?&]expire=(\d+)/)?.[1] ?? `0x${url.match(/^https?:\/\/[^/]+\/[0-9a-f]{32}\/([0-9a-f]{8})\//)?.[1]}`);
   return until * 1000 < Date.now();
 }
