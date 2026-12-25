@@ -84,9 +84,12 @@ function readYouTubePlayer() {
   const playing = player?.getVideoData?.();
   // An advert in front is a video of its own.
   const id = player?.classList.contains("ad-showing") ? loaded?.videoId : (playing?.video_id ?? loaded?.videoId);
-  // "1080p60" -> 1080
-  const levels = (player?.getAvailableQualityData?.() ?? []).map((q) => parseInt(q.qualityLabel, 10)).filter((n) => n > 0);
-  return id ? { id, live: playing?.isLive === true, dvr: loaded?.isLiveDvrEnabled === true, levels } : null;
+  const live = playing?.isLive === true;
+  // "1080p60" -> 1080. What the ordinary player shows can be had only in 360p
+  // when it is longer than a minute (src/offscreen/youtube.js says why).
+  const isSmallOnly = !live && player?.id === "movie_player" && Number(loaded?.lengthSeconds) > 60;
+  const levels = (player?.getAvailableQualityData?.() ?? []).map((q) => parseInt(q.qualityLabel, 10)).filter((n) => n > 0 && (n <= 360 || !isSmallOnly));
+  return id ? { id, live, dvr: loaded?.isLiveDvrEnabled === true, levels } : null;
 }
 // #endif
 

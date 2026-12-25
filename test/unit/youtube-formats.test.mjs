@@ -17,6 +17,20 @@ test("normal sound, not the stable-volume copy with the higher bitrate", () => {
   assert.equal(chooseFormats(parsed()).audio.is_drc, false);
 });
 
+test("stereo, as on YouTube's own page, not the surround sound with the higher bitrate", () => {
+  assert.equal(pick({ surround: true }).audio, 140);
+  assert.equal(pick({ surround: true }, { audioOnly: true }).audio, 140);
+  assert.equal(chooseFormats(parsed({ surround: true }).filter((f) => f.itag === 137 || f.itag === 258)).audio.itag, 258, "if there is nothing else");
+});
+
+test("a wide film: 1080p is what YouTube calls 1080p", () => {
+  const wide = parsed({ tall: false });
+  for (const f of wide) if (f.height) f.height = Math.round(f.height * 0.744);
+  assert.equal(chooseFormats(wide, { maxLines: 1080 }).video.itag, 137, "not 1440p, though that has 1072 lines");
+  const all = withAddress(wide, 18);
+  assert.equal(lesser(all, chooseFormats(all)), 360);
+});
+
 test("the popup asked for a resolution only VP9 and AV1 have", () => {
   assert.deepEqual(pick({}, { maxLines: 2160 }), { video: 313, audio: 140, language: null, lines: 2160 });
   assert.equal(pick({ hdr: true }, { maxLines: 2160 }).video, 313, "ordinary colours before HDR");

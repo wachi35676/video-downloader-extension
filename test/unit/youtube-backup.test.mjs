@@ -221,7 +221,8 @@ test("what the page says about it decides", async () => {
   await withServer({}, async (server) => {
     const said = async (player) => (await save(tabWith("short", { player }))).error;
     assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Sign in to confirm you\u2019re not a bot" }), "yt_errBotCheck");
-    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Melde dich an" }), "yt_errSignIn");
+    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "" }), "yt_errSignIn");
+    assert.equal(await said({ status: "LOGIN_REQUIRED", reason: "Dieses Video ist privat" }), "yt_errUnplayable"); // and why, in YouTube's words
     assert.equal(await said({ status: "UNPLAYABLE", reason: "Nur in Frankreich" }), "yt_errUnplayable");
     assert.match(await said({ live: true }), /live/);
     assert.equal(server.log.length, 0, "the server is not asked at all");

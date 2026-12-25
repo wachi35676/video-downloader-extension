@@ -22,7 +22,7 @@ const AAC = 'audio/mp4; codecs="mp4a.40.2"';
 const OPUS = 'audio/webm; codecs="opus"';
 
 /** `seconds` and `stamp` make the list one particular video's. */
-export function formatsOf({ seconds = 37, stamp = "1700000000000000", tall = true, top = 2160, dubs = false, h264 = true, dash = true, sr = false, hdr = false, drm = false, otf = false, muxed = true } = {}) {
+export function formatsOf({ seconds = 37, stamp = "1700000000000000", tall = true, top = 2160, dubs = false, h264 = true, dash = true, sr = false, hdr = false, drm = false, otf = false, muxed = true, surround = false } = {}) {
   const raw = [];
   const common = { lastModified: stamp, approxDurationMs: String(seconds * 1000), signatureCipher: "s=x&sp=sig&url=https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback%3Fc%3DMWEB", ...(drm && { drmFamilies: ["WIDEVINE"] }) };
   const video = (itag, mimeType, lines, bitrate, more = {}) => {
@@ -52,6 +52,7 @@ export function formatsOf({ seconds = 37, stamp = "1700000000000000", tall = tru
       const more = track ? { xtags: xtags({ acont: track[0], lang: track[1] }), audioTrack: { id: `${track[1]}.4`, displayName: track[2], audioIsDefault: track[3] } } : {};
       audio(140, AAC, 130_000, more);
       audio(251, OPUS, 160_000, more);
+      if (surround) audio(258, AAC, 388_000, { ...more, audioChannels: 6 });
       if (!track) audio(140, AAC, 131_000, { isDrc: true, xtags: xtags({ drc: "1" }) });
     }
   }
