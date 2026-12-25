@@ -157,6 +157,27 @@ test("the page shifts its pieces in time", async () => {
   sameFrames(packets(file, "video"), [...expected.slice(180).map(([t, h]) => [t - 6000, h]), ...expected.slice(0, 180).map(([t, h]) => [t + 6000, h])], "picture");
 });
 
+test("the page has everything outside a window of time thrown away", async () => {
+  const cut = async (at) => {
+    const f = film();
+    await f.append(V, init(0));
+    await f.append(A, init(3));
+    // Piece 4 lies from 6 s to 8 s: its beginning comes from one window, its end from the next.
+    for (const [n, window] of [...[1, 2, 3, 4].map((n) => [n, { to: at }]), ...[4, 5, 6].map((n) => [n, { from: at }])]) {
+      await f.append(V, segment(0, n), window);
+      await f.append(A, segment(3, n), window);
+    }
+    return f;
+  };
+  // Nothing is missing, and nothing is there twice; also where the cut is not at a key frame.
+  for (const at of [7, 6.5]) {
+    const { file, tracks } = await save(await cut(at), "window");
+    for (const t of tracks) assert.deepEqual([t.holes, t.strange], [[], []]);
+    sameFrames(packets(file, "video"), packets(all(0), "video"), "picture");
+    sameFrames(packets(file, "audio"), packets(all(3), "audio"), "sound");
+  }
+});
+
 test("the browser puts the pieces one behind the other (sequence mode)", async () => {
   const f = film();
   await f.append(V, init(0));
