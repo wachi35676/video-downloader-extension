@@ -43,12 +43,15 @@ export async function frameNow(t, video) {
   return fromCanvas;
 }
 
-function greyAt(file, time) {
+/** Small grey pictures of the file from a second before `time` to a second after. One run of ffmpeg: starting it is what takes long on a busy PC. */
+function greysAround(file, time) {
   try {
-    const raw = execFileSync("ffmpeg", ["-v", "error", "-ss", String(Math.max(0, time).toFixed(3)), "-i", file, "-frames:v", "1", "-vf", `scale=${SIDE}:${SIDE}:flags=area,format=gray`, "-f", "rawvideo", "-"], { maxBuffer: 1e7 });
-    return raw.length >= SIDE * SIDE ? [...raw.subarray(0, SIDE * SIDE)] : null;
+    const from = Math.max(0, time - 1);
+    const filter = `fps=20,scale=${SIDE}:${SIDE}:flags=area,format=gray`;
+    const raw = execFileSync("ffmpeg", ["-v", "error", "-ss", from.toFixed(3), "-t", (time + 1.1 - from).toFixed(3), "-i", file, "-an", "-vf", filter, "-f", "rawvideo", "-"], { maxBuffer: 1e7 });
+    return Array.from({ length: Math.floor(raw.length / SIDE ** 2) }, (_, i) => [...raw.subarray(i * SIDE ** 2, (i + 1) * SIDE ** 2)]);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -71,11 +74,6 @@ function likeness(a, b) {
 /** 1 = the same picture, about 0 = unrelated. null when there was nothing to compare. */
 export function compare(seen, file) {
   if (!seen?.grey || !fs.existsSync(file)) return null;
-  let best = -1;
-  for (const d of [0, 0.1, -0.1, 0.2, -0.2, 0.35, -0.35, 0.5, -0.5, 0.75, -0.75, 1, -1]) {
-    const grey = greyAt(file, seen.time + d);
-    if (grey) best = Math.max(best, likeness(seen.grey, grey));
-    if (best > 0.97) break;
-  }
+  const best = greysAround(file, seen.time).reduce((most, grey) => Math.max(most, likeness(seen.grey, grey)), -1);
   return +best.toFixed(3);
 }
