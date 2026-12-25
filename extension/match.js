@@ -111,6 +111,7 @@ const FACTS = [
   (a, b) => yes(a.fits, b.fits),
 ];
 const HINTS = [
+  (a, b) => a.named - b.named, // the player says so, but nobody could read it
   (a, b) => a.own - b.own, // asked for by the player's own frame
   (a, b) => b.theirs - a.theirs, // could be another player's
   (a, b) => a.began - b.began, // asked for while this player was loading
@@ -128,14 +129,14 @@ function beats(a, b) {
 }
 
 /**
- * Without the playlists that a master names: they are parts of it, not videos
- * of their own. Live sites (Twitch) rotate those addresses, so next to a live
+ * Without subtitles, and without the playlists that a master names: they are
+ * parts of it, not videos of their own. Live sites (Twitch) rotate those addresses, so next to a live
  * master any other live playlist is one of its parts too.
  */
 export function wholeFilms(streams) {
   const children = streams.flatMap((s) => s.children);
   const liveMaster = streams.some((s) => s.master && s.live);
-  return streams.filter((s) => s.master || !(children.some((c) => sameStream(c.url, s.url)) || (liveMaster && s.live && s.type === "HLS" && !s.named)));
+  return streams.filter((s) => s.master || !(s.text || children.some((c) => sameStream(c.url, s.url)) || (liveMaster && s.live && s.type === "HLS" && !s.named)));
 }
 
 /**
@@ -148,7 +149,7 @@ export function wholeFilms(streams) {
  */
 export function match(video, streams) {
   let left = wholeFilms(streams).filter((s) => !clash(s, video));
-  if (left.some((s) => s.named)) left = left.filter((s) => s.named);
+  if (left.some((s) => s.named && !s.unknown)) left = left.filter((s) => s.named);
   // From another frame, or from a worker nobody can place: only with proof.
   left = left.filter((s) => !s.elsewhere || s.named || off(s, video) != null || (s.live && video.live));
   if (!left.length) return { streams: [], why: null };
@@ -178,6 +179,7 @@ export function match(video, streams) {
       agrees: most(film.map((s) => agrees(s, video))),
       lately: lately ? most(film.map((s) => agrees(s, video, lately))) : null,
       fits: most(film.map((s) => fits(s, video))),
+      named: film.some((s) => s.named),
       own: film.some((s) => !s.elsewhere),
       touched: most(film.map((s) => (s.files?.length ? +video.requests?.some((r) => s.files.includes(bare(r.url))) : null))),
       began: since ? most(film.map((s) => (s.first >= since ? 2 : s.time >= since ? 1 : 0))) : 0,
@@ -199,8 +201,11 @@ export function match(video, streams) {
   }
   if (!best) return { streams: [], why: "seenUnsure" };
   if (best.surelyTheirs) return { streams: [], why: null };
-  const lines = (s) => s.levels[0] ?? 0;
-  return { streams: best.film.sort((a, b) => a.unknown - b.unknown || b.master - a.master || lines(b) - lines(a) || b.time - a.time), why: null };
+  // Feeds load the next clips ahead, and those are often about as long. Where
+  // there are several players, a stream has to be as long as this one's film.
+  const exact = Math.max(0.35, video.duration * 0.003, ...best.film.map((s) => s.slop ?? 0));
+  if (others.length && best.off > exact) return { streams: [], why: "seenUnsure" };
+  return { streams: best.film.sort((a, b) => a.unknown - b.unknown || b.master - a.master || b.lines - a.lines || b.time - a.time), why: null };
 }
 
 /**

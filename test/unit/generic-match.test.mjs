@@ -98,6 +98,12 @@ describe("several players in one frame", () => {
     picks(player({ since: 30_000, ready: 30_500, others: [other()] }), streams, "b");
   });
   test("one stream in two players", () => picks(player({ others: [other()] }), [stream("film")], "film"));
+  test("only a neighbour's stream was seen, and it is nearly as long", () => {
+    const clicked = player({ duration: 13.37, others: [other({ duration: 40 })] });
+    unsure(clicked, [stream("next", { duration: 13.9 })]);
+    picks(clicked, [stream("own", { duration: 13.4 })], "own");
+    picks(player({ duration: 13.37 }), [stream("the only one there is", { duration: 13.9 })], "the only one there is");
+  });
   test("its own stream was missed: not the neighbour's", () => {
     nothing(player({ duration: 60, others: [other({ duration: 61 })] }), [stream("b", { duration: 61 })]);
     nothing(player({ duration: 600, others: [other({ duration: 602.5 })] }), [stream("b", { duration: 602.52 })]);
@@ -190,6 +196,9 @@ describe("requests from somewhere else", () => {
 
 describe("what the page's player says", () => {
   test("decides between equals", () => picks(player({ others: [other()] }), [stream("a"), stream("b", { named: true })], "b"));
+  test("nobody could read the one it names: one that fits is better", () => picks(player(), [stream("named", { named: true, unknown: true, duration: null, sizes: [] }), stream("film")], "film"));
+  test("… but it is better than another one nobody could read", () =>
+    picks(player(), [stream("a", { unknown: true, duration: null, sizes: [] }), stream("b", { named: true, unknown: true, duration: null, sizes: [] })], "b"));
   test("is not believed against the length", () => picks(player(), [stream("a"), stream("b", { named: true, duration: 300 })], "a"));
 });
 

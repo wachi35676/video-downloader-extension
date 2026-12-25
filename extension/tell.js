@@ -41,7 +41,7 @@ const RECORDABLE = ["network", "refused", "gone", "notVideo", "notFound", "other
 function reasonOf({ failures, why }) {
   const [worst] = failures.toSorted((a, b) => TELLING.indexOf(a.reason) - TELLING.indexOf(b.reason));
   if (!worst) return why === "seenProtected" ? { reason: "protected" } : { reason: "notFound", text: why && why !== "seenNothing" ? chrome.i18n.getMessage(why) : null };
-  const special = failures.find(({ text }) => text?.key?.startsWith("yt_"));
+  const special = failures.find(({ text }) => /^(yt|rec)_/.test(text?.key));
   if (special) return { reason: special.reason, text: t(special.text) };
   return { reason: { wrong: "notFound", silent: "notFound", lost: "other" }[worst.reason] ?? (worst.reason in TEXTS ? worst.reason : "other") };
 }

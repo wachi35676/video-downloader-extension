@@ -205,7 +205,7 @@ test("the site's options failed: never what else the tab has loaded", async () =
   };
   const result = await click({ source: { ...source(file(A)), duration: 13.37 }, video: clip });
   failed(result, "refused");
-  assert.ok(!result.edge.requests.some((r) => r.url === B || r.by !== "look"), JSON.stringify(result.edge.requests));
+  assert.deepEqual([...new Set(result.edge.requests.map((r) => r.url))], [A], "nothing else is even asked for");
 });
 
 test("the page itself knows more: its title, and why there is nothing", async () => {
@@ -416,6 +416,22 @@ test("recording goes on in the page that was loaded again", async () => {
   assert.deepEqual([reloaded.state, reloaded.last.id], ["done", id]);
   assert.equal(edge.files.length, 1);
   assert.deepEqual(edge.notifications, []);
+});
+
+test("a recording that cannot be made is not offered again, and says why", async () => {
+  failed(await save({}, { record: true, look: null, canRecord: true }), "notFound");
+  const { edge, button } = await save({ [SITE + "post/1"]: status(500) }, { record: true, look: {}, canRecord: true });
+  assert.deepEqual([button.state, button.last.record, edge.remains], ["failed", undefined, []]);
+});
+
+test("recordings take no place from other saves", async () => {
+  const pages = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`${SITE}r/${i}`, video(90e6, { speed: 1e6 })]));
+  const edge = new Browser({ ...pages, [M3U8]: video() });
+  for (let i = 0; i < 6; i++) edge.button({ tabId: 20 + i, url: `${SITE}r/${i}` }).click({ record: true, look: {} });
+  const button = edge.button();
+  button.click({ source: source({ kind: "stream", url: M3U8 }) });
+  await edge.run(10_000);
+  assert.equal(button.state, "done");
 });
 
 // --- The person ---------------------------------------------------------------------------------------

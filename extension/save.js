@@ -39,7 +39,7 @@ import { checkDownloads, drop, dropBroken, giveUp, isOurs, noteNaming, settled }
 import { Cancelled, Failure } from "./failure.js";
 import { checkJobs, close, keepJobs, revokeJob, stopJob, sweep } from "./jobs.js";
 import { dropRule, keepRules } from "./rules.js";
-import { seen } from "./seen.js";
+import { ownFile, seen } from "./seen.js";
 import { all, keep, loaded, number, running, store } from "./store.js";
 import { announce, announceRecording, showBadge, tell, verdict, view } from "./tell.js";
 
@@ -101,7 +101,7 @@ function fromButton(message, sender) {
     // When everything else has failed, the person can have the page loaded
     // again and its video recorded: that is another click, with this one option.
     ...(record === true
-      ? { record, searched: true, options: [{ kind: "capture", url: documentUrl, look, quick }] }
+      ? { record, searched: true, options: look ? [{ kind: "capture", url: documentUrl, look, quick }] : [] }
       : { canRecord: canRecord === true, options: options.map((option) => (silent ? { ...option, silent } : option)) }),
   };
 }
@@ -239,22 +239,21 @@ async function next(save) {
   }
   if (save.searched) return null;
   save.searched = true;
+  // What a tab loaded is matched to the player by what can be observed. When the
+  // site's script has said which video it is, that is not good enough: feeds
+  // load the next videos ahead, and a wrong one would get this one's name. Then
+  // only what the player itself is at counts.
   const { video, tabId, frameId, asked } = save;
-  const { options, title, why } = await seen(video, tabId, frameId, asked[0].documentId);
+  const { options, title, why } = await (save.sure ? ownFile : seen)(video, tabId, frameId, asked[0].documentId);
   if (title) save.otherTitle = title;
   save.why = why;
   for (const option of options) {
-    // The player is at this very address: the browser let the page load it, and
-    // if it has no sound, there is none.
-    if (option.url === video.src) {
-      // An advert may be playing where the site's script found the film.
-      if (!save.sure || !anotherLength(option.duration, save.duration)) save.options.push({ ...option, silent: true });
-    }
-    // The rest is matched to the player by what can be observed. When the site's
-    // script has said which video it is, that is not good enough: feeds load
-    // the next videos ahead, and the wrong one would get this one's name.
-    // An address may also only be written in the page. blob: is data it holds.
-    else if (!save.sure && (option.url.startsWith("blob:") || mayAsk(option.url, save.pageUrl))) save.options.push(option);
+    // An advert may be playing where the site's script found the film.
+    if (save.sure && anotherLength(option.duration, save.duration)) continue;
+    // The player's own address: the browser let the page load it, and if it has
+    // no sound, there is none. Any other may only be written in the page.
+    if (option.url === video.src) save.options.push({ ...option, silent: true });
+    else if (option.url.startsWith("blob:") || mayAsk(option.url, save.pageUrl)) save.options.push(option);
   }
   return next(save);
 }

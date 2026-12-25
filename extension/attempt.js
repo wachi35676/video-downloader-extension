@@ -134,7 +134,8 @@ async function fetchFile(save, { hear, signal, again }) {
   const { now } = save;
   if (now.file) return;
   const { n, option } = now;
-  const leave = await take("offscreen", save, signal);
+  // A recording takes as long as the film, and mostly waits: it needs no place.
+  const leave = option.kind === "capture" ? () => {} : await take("offscreen", save, signal);
   try {
     const known = again && !!now.job;
     now.job = `${save.key}.${n}`;
@@ -179,7 +180,7 @@ async function setHeaders(save) {
   // A library makes these requests, so they do not carry the tag.
   if (option.kind === "youtube") return setRule(n, "https://www.youtube.com/", { origin: true, domains: ["youtube.com", "googlevideo.com"] });
   // #endif
-  const referrer = referrerFor(option.url, save.documentUrl);
+  const referrer = option.kind === "capture" ? null : referrerFor(option.url, save.documentUrl);
   if (referrer) await setRule(n, referrer, { origin: option.kind !== "file" });
 }
 

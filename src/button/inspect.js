@@ -192,6 +192,7 @@ globalThis.videoButton = {
     const area = ({ box }) => box.width * box.height;
     const listed = all.length > MAX_LISTED ? all.toSorted((a, b) => onScreen(b.box) - onScreen(a.box) || area(b) - area(a)).slice(0, MAX_LISTED) : all;
     return {
+      url: location.href,
       title: titlesFor(null).title,
       requests: requested(),
       videos: listed.map(({ video, index, box }) => ({

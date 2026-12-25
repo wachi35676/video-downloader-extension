@@ -11,15 +11,15 @@
 //
 // and lets the facts decide (match.js). When they do not, there is no answer.
 
+import { isWeb, mayAsk } from "./address.js";
 import { askPlayers, findInside, joinParts, keepPart, measure, openBlob, readPart, readTexts, run } from "./in-page.js";
-import { bare, isManifest, isStreamType, isStreamUrl, parseManifest, sameStream } from "./manifests.js";
+import { bare, formatOf, isManifest, isStreamType, isStreamUrl, parseManifest, sameStream } from "./manifests.js";
 import { fetchedFiles, match, sameLength, wholeFilms } from "./match.js";
 
 export { isStreamType, isStreamUrl, sameStream } from "./manifests.js";
 
 const MAX_READ = 16; // manifests read for one answer
 const MAX_TEXTS = 300_000; // characters of manifests an option may carry just in case
-const isWeb = (url) => /^https?:\/\//i.test(url ?? "");
 const isInline = (url) => /^data:[^,]*(mpegurl|dash)/i.test(url);
 const EXTENSIONS = { "video/webm": ".webm", "video/quicktime": ".mov", "video/x-matroska": ".mkv", "video/ogg": ".ogv" };
 
@@ -38,9 +38,12 @@ const EXTENSIONS = { "video/webm": ".webm", "video/quicktime": ".mov", "video/x-
  *   why: the message (_locales) that says why there is nothing
  */
 export async function seen(video, tabId, frameId, documentId, cache = new Map()) {
-  const frame = { tabId, frameId, cache };
+  const frame = { tabId, frameId, cache, url: video.frameUrl };
   const [title, said] = await Promise.all([nameFor(video, frame), run(frame, askPlayers, [video.path ?? null, video.src], { world: "MAIN" })]);
-  const hints = [...(said ?? []).map((h) => ({ ...h, by: "player" })), ...(video.addresses ?? [])];
+  // What is only written in a page of the internet must not lead into the
+  // person's own network. (What its player loaded, the browser let it load.)
+  const allowed = ({ url }) => (/^(blob|data):/i.test(url) ? true : mayAsk(url, video.frameUrl));
+  const hints = [...(said ?? []).map((h) => ({ ...h, by: "player" })), ...(video.addresses ?? [])].filter(allowed);
   const { options = [], streams = [], why } = await find(video, frame, documentId, hints);
   const answer = { options, title, why: options.length ? null : (why ?? "seenNothing"), streams };
   // #if dev
@@ -49,23 +52,39 @@ export async function seen(video, tabId, frameId, documentId, cache = new Map())
   return answer;
 }
 
+/**
+ * Only what the player itself is at: the file at its own address, or the data
+ * behind it that the page holds. For a video that its site's own script has
+ * named, when every address from there failed: nothing else may be saved in its
+ * place, however well it seems to match.
+ */
+export async function ownFile(video, tabId, frameId, documentId) {
+  const frame = { tabId, frameId };
+  if (video.camera || video.protected) return { options: [] };
+  if (isWeb(video.src)) return { options: atAddress(video, await recorded(video, frame, documentId)) };
+  const held = await heldBy(video, frame);
+  return { options: held?.option ? [held.option] : [] };
+}
+
 async function find(video, frame, documentId, hints) {
   if (video.camera) return { why: "seenCamera" };
   const record = await recorded(video, frame, documentId);
   if (!video.src) return notStarted(video, frame, hints);
   const isStream = isStreamUrl(video.src) || record.manifests.some((m) => m.url === video.src);
   if (isWeb(video.src) && !isStream) return video.protected ? { why: "seenProtected" } : { options: await filesFor(video, frame, hints, record) };
-
-  let held = null;
-  if (video.src.startsWith("blob:") && video.src !== "blob:srcObject") {
-    held = await run(frame, openBlob, [video.src]);
-    if (held && !held.text && !/^text|json/.test(held.type)) {
-      // The page holds the whole film: nothing to load a second time.
-      if (video.protected) return { why: "seenProtected" };
-      return { options: [{ kind: "file", url: video.src, ext: EXTENSIONS[held.type] ?? ".mp4", size: held.size, ...lengthOf(video) }] };
-    }
-  }
+  const held = await heldBy(video, frame);
+  if (held?.option) return video.protected ? { why: "seenProtected" } : { options: [held.option] };
   return streamsFor(video, frame, hints, record, held?.text);
+}
+
+// What a page holds behind the player's blob: address, if it can be read back:
+// the whole film ({ option }), so nothing has to be loaded a second time, or a
+// manifest ({ text }).
+async function heldBy(video, frame) {
+  if (!video.src.startsWith("blob:") || video.src === "blob:srcObject") return null;
+  const held = await run(frame, openBlob, [video.src]);
+  if (!held || held.text || /^text|json/.test(held.type)) return held;
+  return { option: { kind: "file", url: video.src, ext: EXTENSIONS[held.type] ?? ".mp4", size: held.size, ...lengthOf(video) } };
 }
 
 const lengthOf = ({ duration }) => (duration ? { duration } : {});
@@ -97,7 +116,7 @@ export async function recorded(video, { tabId, frameId }, documentId) {
   const { streams = {}, media = {} } = await chrome.storage.session.get(["streams", "media"]);
   // A frame that went on to another page keeps its number, not its documentId.
   const mine = (r) => (r.documentId && documentId ? r.documentId === documentId : r.frameId === frameId);
-  const gone = (r) => r.frameId === frameId && !mine(r);
+  const gone = (r) => !mine(r) && (r.frameId === frameId || r.old);
   const worker = (r) => r.initiator === originOf(video.frameUrl) && r.time >= video.opened;
 
   const manifests = [];
@@ -110,16 +129,16 @@ export async function recorded(video, { tabId, frameId }, documentId) {
 
 /**
  * For the popup, which lists what it cannot place too: the streams a frame
- * loaded in its present view and that none of its videos claims (`claimed`).
+ * at `url` loaded in its present view and that none of its videos claims (`claimed`).
  */
-export async function unclaimed(tabId, { frameId, documentId, cache }, claimed) {
+export async function unclaimed(tabId, { frameId, documentId, url, cache }, claimed) {
   const { streams = {} } = await chrome.storage.session.get("streams");
   const manifests = [];
   for (const r of streams[tabId] ?? []) if (r.frameId === frameId && r.documentId === documentId && !r.old) note(manifests, r, false);
   const isClaimed = (m) => claimed.some((s) => [s, ...s.children].some(({ url }) => sameStream(url, m.url)));
   // Parts of a claimed stream, whose addresses have changed since.
   const partOf = (m) => claimed.some((s) => s.master && !m.master && s.live === m.live && (s.live || sameLength(s.duration, m.duration, 0.1)));
-  const parsed = await readAll({ tabId, frameId, cache }, manifests.filter((m) => !isClaimed(m)).slice(-MAX_READ));
+  const parsed = await readAll({ tabId, frameId, url, cache }, manifests.filter((m) => !isClaimed(m)).slice(-MAX_READ));
   return wholeFilms(parsed).filter((m) => !m.unknown && !partOf(m));
 }
 
@@ -140,7 +159,8 @@ async function readAll(frame, entries, requests = []) {
     // The page's service worker may be the only one who knows them.
     const inside = missing.filter((url) => entries.some((e) => e.url === url && e.inside));
     if (inside.length) keep(inside, await run(frame, readTexts, [inside], { world: "MAIN" }));
-    missing = missing.filter((url) => isWeb(url) && !cache.has(url));
+    // The worker may ask where the page may not, so it is told no by the same rule.
+    missing = missing.filter((url) => !cache.has(url) && mayAsk(url, frame.url));
     if (missing.length) keep(missing, await readTexts(missing));
   };
   const parse = (url) => parseManifest(url, isManifest(cache.get(url) ?? "") ? cache.get(url) : null);
@@ -159,7 +179,7 @@ async function readAll(frame, entries, requests = []) {
     const variants = taken(m).map(parse).filter((v) => !v.unknown);
     if (!variants.length) continue;
     const [v] = variants;
-    Object.assign(m, { live: v.live, duration: v.duration, slop: v.slop, aes: m.aes || v.aes, drm: m.drm || v.drm, pieces: variants.flatMap((x) => x.pieces), files: variants.flatMap((x) => x.files) });
+    Object.assign(m, { live: v.live, duration: v.duration, slop: v.slop, formats: m.formats.length ? m.formats : v.formats, aes: m.aes || v.aes, drm: m.drm || v.drm, pieces: variants.flatMap((x) => x.pieces), files: variants.flatMap((x) => x.files) });
   }
   for (const s of streams) {
     const used = [s.url, ...(s.master ? taken(s) : [])].filter((url) => cache.has(url));
@@ -170,8 +190,11 @@ async function readAll(frame, entries, requests = []) {
 
 // --- Files -----------------------------------------------------------------------
 
-// MP4 with H.264, which every chat app plays, as far as type and name tell.
-const playsAnywhere = ({ url, type = "" }) => !/webm|ogg|matroska|flv|hvc1|hev1|hevc|av01|vp0?[89]|dvh/i.test(type) && !/\.(webm|ogv|mkv|avi|flv)$|(hevc|[hx]265|av1|vp9)(?![a-z\d])/i.test(bare(url));
+// The files are for sending to people, and many chat apps play MP4 with H.264
+// and nothing else. Is it that, as far as type and name tell? (An MP4 that does
+// not say what is in it has H.264.) Takes files, and streams from manifests.js.
+const playsAnywhere = ({ url, type = "", formats }) =>
+  formats ? !formats.length || formats.includes("avc") : [null, "avc"].includes(formatOf(type)) && !/webm|ogg|matroska|flv/i.test(type) && !/\.(webm|ogv|mkv|avi|flv)$|(hevc|[hx]265|av1|vp9)(?![a-z\d])/i.test(bare(url));
 
 const best = (a, b) => playsAnywhere(b) - playsAnywhere(a) || b.lines - a.lines;
 const asFile = ({ url, width, height, duration }) => ({ kind: "file", url, ...(width && { width, height }), ...lengthOf({ duration }) });
@@ -191,24 +214,31 @@ async function otherFiles(video, frame, hints, worthwhile = () => true) {
   const files = hints.filter((h) => isWeb(h.url) && h.url !== video.src && !isStreamUrl(h.url) && !isStreamType(h.type) && worthwhile(h));
   const tried = files.sort(best).slice(0, 5);
   const facts = tried.length ? await run(frame, measure, [tried.map((f) => f.url), video.duration ? 3000 : 6000]) : null;
+  const slack = (f) => (NEAR.includes(f.by) ? Math.max(0.4, video.duration * 0.005) : 0.2);
   return tried
     .map((f, i) => ({ ...f, ...(facts?.[i] ?? { width: 0 }) }))
-    .filter((f) => f.width > 0 && (!video.duration || (sameLength(f.duration, video.duration, NEAR.includes(f.by) ? undefined : 0.2) && sameShape(f, video))))
+    .filter((f) => f.width > 0 && (!video.duration || (sameLength(f.duration, video.duration, slack(f)) && sameShape(f, video))))
     .map((f) => ({ ...f, lines: Math.min(f.width, f.height) }));
+}
+
+// The file at the player's own address, twice: loaded by the browser, and read
+// by the page. When only the page's service worker answers for the address
+// (Telegram, WhatsApp), nothing outside the page can load it.
+function atAddress(video, record) {
+  const { src, width, height } = video;
+  const inside = video.requests?.some((r) => r.url === src && r.inside) && !record.files.some((f) => bare(f.url) === bare(src));
+  const options = [{ kind: "file", url: src, ...(width && { width, height }), ...lengthOf(video) }, { kind: "page", url: src, ...lengthOf(video) }];
+  return inside ? options.reverse() : options;
 }
 
 // A player with a plain address.
 async function filesFor(video, frame, hints, record) {
   const type = hints.find((h) => h.url === video.src)?.type ?? "";
-  const now = { url: video.src, type, width: video.width, height: video.height, lines: Math.min(video.width, video.height), duration: video.duration };
-  const better = (h) => NEAR.includes(h.by) && (playsAnywhere(h) > playsAnywhere(now) || (playsAnywhere(h) === playsAnywhere(now) && (!h.lines || h.lines > now.lines)));
-  const files = [now, ...(await otherFiles(video, frame, hints, better))].sort(best);
-  // An address that only the page's own service worker answers (Telegram,
-  // WhatsApp): nothing outside the page can load it.
-  const inside = video.requests?.some((r) => r.url === video.src && r.inside) && !record.files.some((f) => bare(f.url) === bare(video.src));
-  const byPage = { kind: "page", url: video.src, ...lengthOf(video) };
-  const options = files.filter((f) => !inside || f !== now).map(asFile);
-  return inside ? [byPage, ...options] : [...options, byPage];
+  const now = { url: video.src, type, lines: Math.min(video.width, video.height) };
+  const better = (h) => NEAR.includes(h.by) && best(h.lines ? h : { ...h, lines: Infinity }, now) < 0;
+  const others = (await otherFiles(video, frame, hints, better)).sort(best);
+  const isBetter = (f) => best(f, now) < 0;
+  return [...others.filter(isBetter).map(asFile), ...atAddress(video, record), ...others.filter((f) => !isBetter(f)).map(asFile)];
 }
 
 // Does the address carry the page's own id (".../clip_01J8RG…/playlist.m3u8" on
@@ -304,12 +334,14 @@ async function streamsFor(video, frame, hints, record, heldText) {
   const clear = found.streams.filter((s) => !s.drm);
   if (found.streams.length && !clear.length) return { why: "seenProtected", streams: found.streams };
   if (video.protected && !clear.some((s) => !s.unknown)) return { why: "seenProtected" };
+  if (clear.length) clear.unshift(...(await betterStreams(video, frame, hints, clear[0], read)));
   const options = await streamOptions(frame, clear);
 
   // One plain file of the same film is simpler than a stream, if it is no smaller.
-  const lines = clear[0]?.levels[0] ?? 0;
-  const files = await otherFiles(video, frame, hints, (h) => (h.by === "script" ? !options.length : !h.lines || h.lines >= lines));
-  const good = files.filter((f) => playsAnywhere(f) && f.lines >= lines);
+  const now = clear[0] ?? { formats: ["none"], lines: 0 };
+  const simpler = (f) => best(f, now) <= 0;
+  const files = await otherFiles(video, frame, hints, (h) => (h.by === "script" ? !options.length : simpler({ ...h, lines: h.lines || Infinity })));
+  const good = files.filter((f) => playsAnywhere(f) && simpler(f));
   options.unshift(...good.map(asFile));
   options.push(...files.filter((f) => !good.includes(f)).map(asFile));
 
@@ -319,10 +351,26 @@ async function streamsFor(video, frame, hints, record, heldText) {
   return { options, streams: clear, why: found.why ?? whole.why ?? (inPieces(video) ? "seenPieces" : null) };
 }
 
+/**
+ * The same film in another stream that the player's own settings name: in
+ * H.264 where the browser took AV1 (New York Times), or in more lines.
+ */
+async function betterStreams(video, frame, hints, now, read) {
+  const named = hints.filter((h) => NEAR.includes(h.by) && isWeb(h.url) && (isStreamUrl(h.url) || isStreamType(h.type)) && !sameStream(h.url, now.url));
+  if (!named.length || now.unknown || now.live) return [];
+  const mine = (s) => !s.unknown && !s.live && !s.drm && !s.text && !now.children.some((c) => sameStream(c.url, s.url)) && sameLength(s.duration, now.duration);
+  const others = (await read(named.slice(0, 6).map(({ url }) => ({ url })))).filter(mine);
+  // A playlist of one size does not say which: the browser plays it, so ask that.
+  const silent = others.filter((s) => !s.levels.length);
+  const facts = silent.length ? await run(frame, measure, [silent.map((s) => s.url), 4000]) : [];
+  silent.forEach((s, i) => facts?.[i]?.width && (s.levels = [(s.lines = Math.min(facts[i].width, facts[i].height))]));
+  return others.filter((s) => best(s, now) < 0).sort((a, b) => best(a, b) || b.formats.length - a.formats.length);
+}
+
 async function streamOptions(frame, streams) {
   const options = await Promise.all(
     streams.slice(0, 4).map(async (s) => {
-      const option = { kind: "stream", url: s.url, ...(s.live ? { live: true } : lengthOf(s)), ...(s.levels[0] && { lines: s.levels[0] }) };
+      const option = { kind: "stream", url: s.url, ...(s.live ? { live: true } : lengthOf(s)), ...(s.lines && { lines: s.lines }) };
       const own = { ...option, texts: s.texts };
       if (s.made) return [own];
       if (s.live || !s.texts[s.url]) return [option];

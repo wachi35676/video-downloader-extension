@@ -3,31 +3,37 @@
 // The shapes come from real pages (survey of 25 December 2026), the addresses
 // are made up.
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { describe, test } from "node:test";
-import { seen } from "../../extension/seen.js";
+import { ownFile, seen } from "../../extension/seen.js";
 
 const NOW = 1_800_000_000_000;
 const DOC = "DOCUMENT-1";
 const playlist = (seconds, name = "s", extra = "") => `#EXTM3U\n#EXT-X-TARGETDURATION:4\n${extra}${Array.from({ length: Math.ceil(seconds / 4) }, (_, i) => `#EXTINF:${Math.min(4, seconds - i * 4).toFixed(3)},\n${name}${i}.ts\n`).join("")}#EXT-X-ENDLIST\n`;
 const master = (...variants) => `#EXTM3U\n${variants.map(([w, h]) => `#EXT-X-STREAM-INF:BANDWIDTH=${w * h},RESOLUTION=${w}x${h}\n${Math.min(w, h)}.m3u8\n`).join("")}`;
 
+const inFrame = new AsyncLocalStorage(); // is a function running in the page just now?
+
 /**
- * @param net      address -> text, or { text, type?, uses? } (uses: how many requests it answers)
+ * @param net      address -> text, or { text, type?, uses?, byWorkerOnly? } (uses: how many requests it answers)
  * @param cached   addresses the page's cache still holds
  * @param files    address -> [seconds, width, height], what a <video> finds out about a file
  * @param player   what the page's own player says (askPlayers)
  * @param blob     what is behind the player's blob: address (openBlob)
  */
 function browser({ net = {}, cached = [], files = {}, player = null, blob = null, streams = [], workers = [], media = [], outer = null }) {
-  const asked = [];
+  const asked = []; // by anybody
+  const byWorker = [];
   const uses = {};
   const copies = new Map(cached.map((url) => [url, net[url].text ?? net[url]]));
   globalThis.fetch = async (url, { cache } = {}) => {
     url = String(url);
     if (cache === "force-cache" && copies.has(url)) return new Response(copies.get(url));
     asked.push(url);
+    if (!inFrame.getStore()) byWorker.push(url);
     const entry = net[url];
     const answer = typeof entry === "string" ? { text: entry } : entry;
+    if (answer?.byWorkerOnly && inFrame.getStore()) throw new TypeError("no CORS");
     uses[url] = (uses[url] ?? 0) + 1;
     if (!answer || uses[url] > (answer.uses ?? Infinity)) return new Response("no", { status: 403 });
     if (cache !== "no-store") copies.set(url, answer.text);
@@ -44,11 +50,11 @@ function browser({ net = {}, cached = [], files = {}, player = null, blob = null
     scripting: {
       executeScript: async ({ func, args, target }) => {
         if (target.frameIds[0] === 0 && !func.name) return [{ result: outer }]; // the page around a frame
-        return [{ result: await (inPage[func.name] ?? func)(...args) }];
+        return [{ result: await inFrame.run(true, () => (inPage[func.name] ?? func)(...args)) }];
       },
     },
   };
-  return { asked };
+  return { asked, byWorker };
 }
 
 const video = (more = {}) => ({
@@ -101,7 +107,7 @@ describe("a plain address", () => {
     browser({});
     const src = "https://web.example/stream/77.mp4";
     const v = video({ src, requests: [{ url: src, by: "video", type: "video/mp4", inside: true, first: NOW, last: NOW }] });
-    assert.deepEqual(urls(await ask(v)), [`page ${src}`]);
+    assert.deepEqual(urls(await ask(v)), [`page ${src}`, `file ${src}`]);
   });
 
   test("… but not when the worker only passed it on", async () => {
@@ -151,6 +157,13 @@ describe("a stream", () => {
     assert.deepEqual(await ask(video()).then(({ options, why }) => [options, why]), [[], "seenNothing"]);
   });
 
+  test("of another frame in an earlier view: not ours, though the length fits", async () => {
+    const url = "https://cdn.example/before/index.m3u8";
+    browser({ net: { [url]: playlist(60) }, streams: [{ url, frameId: 5, documentId: "OTHER", old: true }] });
+    assert.deepEqual(urls(await ask(video())), []);
+    browser({ net: { [url]: playlist(60) }, streams: [{ url, frameId: 5, documentId: "OTHER" }] });
+    assert.deepEqual(urls(await ask(video()))[0], `stream ${url}`);
+  });
   test("loaded by a worker of the site: only with the right length", async () => {
     const workers = [{ url: `${base}/master.m3u8`, initiator: "https://site.example", first: NOW + 100, time: NOW + 100 }];
     browser({ net, workers });
@@ -216,5 +229,95 @@ describe("names", () => {
   test("a frame with a real title keeps it", async () => {
     browser({ outer: { title: "Lesson 4" } });
     assert.equal((await ask({ ...framed({ page: "Kneading" }), title: "Kneading" }, 3)).title, "Kneading");
+  });
+});
+
+describe("only what the player itself is at (ownFile)", () => {
+  const own = async (v, more) => {
+    const { asked } = browser({ streams: [{ url: "https://cdn.example/a/master.m3u8" }], media: [{ url: "https://cdn.example/next.mp4", size: 4e6 }], ...more });
+    const { options } = await ownFile(v, 7, 0, DOC);
+    assert.deepEqual(asked, []);
+    return urls({ options });
+  };
+  const src = "https://web.example/77.mp4";
+  const others = [{ url: "https://web.example/77-1080.mp4", type: "video/mp4", lines: 1080, by: "player" }];
+
+  test("its address, by the browser or else by the page", async () => {
+    assert.deepEqual(await own(video({ src, streamed: false, addresses: others })), [`file ${src}`, `page ${src}`]);
+    const requests = [{ url: src, by: "video", type: "video/mp4", inside: true, first: NOW, last: NOW }];
+    assert.deepEqual(await own(video({ src, streamed: false, requests })), [`page ${src}`, `file ${src}`]);
+  });
+  test("data that the page holds", async () => {
+    const v = video();
+    assert.deepEqual(await own(v, { blob: { type: "video/mp4", size: 2e6 } }), [`file ${v.src}`]);
+  });
+  test("nothing for a player fed in pieces, a protected one, a camera or an empty one", async () => {
+    assert.deepEqual(await own(video()), []);
+    assert.deepEqual(await own(video(), { blob: { text: playlist(60) } }), []);
+    assert.deepEqual(await own(video({ src, protected: true })), []);
+    assert.deepEqual(await own(video({ src: "blob:srcObject", camera: true })), []);
+    assert.deepEqual(await own(video({ src: "", addresses: others })), []);
+  });
+});
+
+describe("the person's own network", () => {
+  const inside = ["http://192.168.1.1/list.m3u8", "http://127.0.0.1:8123/list.m3u8", "http://router.local/list.m3u8"];
+
+  test("an address that is only written in a page of the internet is not asked for", async () => {
+    for (const by of ["player", "source", "attribute", "link", "page", "script"]) {
+      const hints = inside.map((url) => ({ url, type: "application/x-mpegurl", lines: 0, by }));
+      const { asked } = browser({ net: Object.fromEntries(inside.map((url) => [url, playlist(60)])), player: by === "player" ? hints : null });
+      const idle = { src: "", streamed: false, duration: null, width: 0, height: 0, since: null, ready: null };
+      for (const v of [video({ ...idle, addresses: hints }), video({ addresses: hints })]) assert.deepEqual(urls(await ask(v)), [], by);
+      assert.deepEqual(asked, [], by);
+    }
+  });
+
+  test("nor one that a manifest names: the page may write that, too", async () => {
+    const url = "https://cdn.example/master.m3u8";
+    const net = { [url]: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\nhttp://192.168.1.1/720.m3u8\n" };
+    const { byWorker } = browser({ net, streams: [{ url }] });
+    await ask(video());
+    assert.deepEqual(byWorker, []);
+  });
+
+  test("a page of that network may", async () => {
+    const [url] = inside;
+    const { byWorker } = browser({ net: { [url]: { text: playlist(60), byWorkerOnly: true } }, streams: [{ url }] });
+    assert.equal(urls(await ask(video({ frameUrl: "http://192.168.1.20/cameras" })))[0], `stream ${url}`);
+    assert.deepEqual(byWorker, [url]);
+  });
+});
+
+describe("pictures that chat apps play", () => {
+  // New York Times: the browser took the first <source>.
+  const at = "https://vp.example/video";
+  const one = (seconds, ending) => `#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:9\n${Array.from({ length: seconds / 8 }, (_, i) => `#EXTINF:8.000,\nx-${i}.${ending}\n`).join("")}#EXT-X-ENDLIST\n`;
+  const net = {
+    [`${at}/hlsfmp4/1_wg_av1-1080p/master.m3u8`]: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2707111,RESOLUTION=608x1080,CODECS="av01.0.04M.08,mp4a.40.2"\n${at}/media/1_wg_av1-1080p.m3u8\n`,
+    [`${at}/media/1_wg_av1-1080p.m3u8`]: one(80, "fmp4"),
+    [`${at}/hlsfmp4/1_wg/index-f1-v1-a1.m3u8`]: one(80, "m4s"),
+    [`${at}/hls/1_wg/index-f1-v1-a1.m3u8`]: one(80, "ts"),
+  };
+  const [av1, , fragments, ts] = Object.keys(net);
+  const source = (url, type) => ({ url, type, lines: 0, by: "source" });
+  const sources = [source(av1, 'video/mp4; codecs="av01.0.04M.08, mp4a.40.2"'), source(fragments, "application/vnd.apple.mpegurl"), source(ts, "application/vnd.apple.mpegurl"), source(`${at}/1_wg_av1-1080p.mp4`, 'video/mp4; codecs="av01.0.04M.08, mp4a.40.2"')];
+  const playing = (more) => video({ src: av1, streamed: false, duration: 80, width: 608, height: 1080, addresses: sources, ...more });
+  const known = { [ts]: [80, 608, 1080], [fragments]: [80, 608, 1080], [`${at}/1_wg_av1-1080p.mp4`]: [80, 608, 1080] };
+
+  test("H.264 from another <source> before the AV1 that plays", async () => {
+    browser({ net, streams: [{ url: av1 }], files: known });
+    const { options } = await ask(playing());
+    const inOrder = options.filter((o) => !o.texts).map((o) => `${o.kind} ${o.url}`);
+    assert.deepEqual(inOrder, [`stream ${ts}`, `stream ${fragments}`, `stream ${av1}`]);
+  });
+  test("… unless it lasts longer: that is another film", async () => {
+    browser({ net: { ...net, [ts]: one(88, "ts"), [fragments]: one(88, "m4s") }, streams: [{ url: av1 }], files: known });
+    assert.equal(urls(await ask(playing()))[0], `stream ${av1}`);
+  });
+  test("a plain H.264 file before an AV1 stream, even if it is smaller", async () => {
+    const mp4 = `${at}/1_wg_480p.mp4`;
+    browser({ net, streams: [{ url: av1 }], files: { [mp4]: [80, 270, 480] } });
+    assert.equal(urls(await ask(playing({ addresses: [sources[0], source(mp4, "video/mp4")] })))[0], `file ${mp4}`);
   });
 });
