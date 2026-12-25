@@ -13,7 +13,8 @@
 // sound }, promised } with addresses. Live streams give { live }, for live.js
 // to follow: { picture, sound, variables } with playlists as { url, text,
 // segments }, or { mpd } with a DASH manifest as { url, text }. `next`, if
-// there, is the `skip` that gives the next best version.
+// there, is the `skip` that gives the next best version, and `lesser` how many
+// lines this one has, if the best could not be had.
 
 import { codecsOf, isSoundOnly, linesOf, sortSounds, sortVersions } from "./choose.js";
 import { isMpd, planDash } from "./dash.js";
@@ -92,7 +93,8 @@ async function planHls(net, url, text, quality, skip) {
     try {
       const [picture, own] = await Promise.all([follow(version.url), apart ? follow(sound.url) : null]);
       const { video, audio } = codecsOf(version.codecs);
-      return { ...(await planOf(picture, own, sound || audio ? true : video ? false : null)), next };
+      const lesser = linesOf(version) < linesOf(versions[0]) ? linesOf(version) : null;
+      return { ...(await planOf(picture, own, sound || audio ? true : video ? false : null)), next, lesser };
     } catch (e) {
       if (!(e instanceof HttpError) || next == null) throw e;
     }
