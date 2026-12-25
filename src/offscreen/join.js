@@ -268,13 +268,13 @@ function channelsOf({ description, numberOfChannels }) {
 /** A silent AAC frame that fits the track, or null. */
 export function silentFrame({ codec, config }) {
   const frame = codec === "aac" && SILENCE[channelsOf(config)];
-  if (!frame) return null;
+  // No other rate exists, and one of 16 MHz would make an hour 56 million frames.
+  const rate = RATES.indexOf(config.sampleRate);
+  if (!frame || rate < 0) return null;
   if (config.description) return Uint8Array.from(frame);
   // Frames from MPEG-TS and .aac carry an ADTS header each; all must.
   const length = frame.length + 7;
   const profile = 1; // LC
-  const rate = RATES.indexOf(config.sampleRate);
-  if (rate < 0) return null;
   const channels = config.numberOfChannels;
   return Uint8Array.from([
     0xff,

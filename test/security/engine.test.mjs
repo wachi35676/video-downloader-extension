@@ -8,6 +8,8 @@ import { load } from "./which.mjs";
 
 const { Net } = await load("src/offscreen/net.js");
 const { parseHls } = await load("src/offscreen/hls.js");
+const { sortVersions } = await load("src/offscreen/choose.js");
+const { silentFrame } = await load("src/offscreen/join.js");
 
 /** Answers every request with `answer(url)` and notes what was asked. */
 function network(answer) {
@@ -55,18 +57,36 @@ test("a long line of a playlist takes time in proportion to its length", () => {
   assert.ok(long < 8 * Math.max(short, 2), `10,000 characters: ${short.toFixed(0)} ms, 40,000: ${long.toFixed(0)} ms`);
 });
 
-test("the person's cookies go to the page's own site and the playlist's, and to no other", async () => {
+test("choosing among many versions takes no time to speak of", () => {
+  // Every comparison used to read both lists of codecs anew: 0.8 MB of playlist
+  // took eight seconds, and after 20 the worker closes the document, with every
+  // save that is running in it.
+  const versions = Array.from({ length: 300 }, (_, i) => ({ width: 640, height: 360, bandwidth: (i * 7919) % 100_003, codecs: ",".repeat(1000) }));
+  const from = performance.now();
+  const [best] = sortVersions(versions);
+  const took = performance.now() - from;
+  assert.equal(best.bandwidth, Math.max(...versions.map((v) => v.bandwidth)));
+  assert.ok(took < 1000, `${took.toFixed(0)} ms`);
+});
+
+test("silence is only put into sound of a rate that exists", () => {
+  const track = (sampleRate) => ({ codec: "aac", config: { sampleRate, numberOfChannels: 2, description: Uint8Array.of(0x11, 0x90) } });
+  assert.ok(silentFrame(track(48_000)));
+  assert.equal(silentFrame(track(16_000_000)), null, "an hour without sound would be 56 million frames");
+});
+
+test("the person's cookies go to the page's own site and to no other, the stream's included", async () => {
   const asked = network(() => ({ body: "x" }));
   const net = new Net(quick);
   net.manifest?.("https://cdn.example/list.m3u8?token=1");
   for (const url of ["https://video.example/a.ts", "https://media.video.example/b.ts", "https://cdn.example/c.ts", "https://another.example/private/d.ts"]) await net.bytes(url);
   const included = asked.filter(({ init }) => init.credentials === "include").map(({ url }) => new URL(url).hostname);
-  assert.ok(!included.includes("another.example"), `with cookies: ${included.join(", ")}`);
+  assert.deepEqual(included, ["video.example", "media.video.example"]);
 });
 
-test("a request for a page of the internet may only end in the internet", async () => {
-  // Edge itself refuses the rest then, redirects and names of the person's own network included.
-  const asked = network(() => ({ body: "x" }));
-  await new Net(quick).bytes("https://video.example/a.ts");
-  assert.equal(asked[0].init.targetAddressSpace, "public");
+// (Edge itself could refuse the request already, with targetAddressSpace: "public".
+// Behind a proxy on this PC it then refuses every request, so it is left out.)
+test("what a request finds in the person's own network after a redirect is not used", async () => {
+  network(() => ({ body: "secret", landed: "http://192.168.1.1/status" }));
+  await assert.rejects(new Net(quick).bytes("https://video.example/a.ts"));
 });
