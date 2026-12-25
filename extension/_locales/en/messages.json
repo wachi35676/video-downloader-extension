@@ -243,5 +243,24 @@
   },
   "btnStopSave": {
     "message": "Stop and save"
+  },
+  "seenProtected": {
+    "message": "This video is protected",
+    "description": "Button on a video, after a click: why it can't be saved (this and the seen… messages below)"
+  },
+  "seenUnsure": {
+    "message": "Can't tell which video this is. Reload the page, play only this one, then try again"
+  },
+  "seenNotStarted": {
+    "message": "Play the video first, then try again"
+  },
+  "seenPieces": {
+    "message": "This player loads its video in pieces that can't be put together"
+  },
+  "seenCamera": {
+    "message": "This is a camera or a call, not a video"
+  },
+  "seenNothing": {
+    "message": "No video found here. Start playback, then try again"
   }
 }
