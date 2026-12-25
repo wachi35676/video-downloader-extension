@@ -49,10 +49,26 @@ export class Film {
   async append(id, bytes, { offset = 0, from = 0, to = Infinity } = {}) {
     const buffer = this.buffers.get(id);
     if (!buffer) return;
+    buffer.latest = this.runs.length;
     for (const { kind, bytes: whole } of buffer.cutter.push(bytes)) {
       if (kind === "init") buffer.init = this.#init(whole);
       else await this.#piece(id, buffer, whole, { offset, from, to });
     }
+  }
+
+  /**
+   * In "sequence" mode the browser itself puts each lump behind the one
+   * before, and only says afterwards by how much it moved it.
+   */
+  settle(id, offset) {
+    const { latest = this.runs.length } = this.buffers.get(id) ?? {};
+    for (const run of this.runs.slice(latest)) {
+      const piece = this.pieces[run.piece];
+      const by = offset - piece.offset;
+      if (!by) continue;
+      for (let i = 0; i < run.at.length; i++) run.at[i] += by;
+    }
+    for (const n of new Set(this.runs.slice(latest).map((run) => run.piece))) this.pieces[n].offset = offset;
   }
 
   #init(bytes) {

@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Another video on the second visit</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const video = document.querySelector("video");
+const again = sessionStorage.getItem("again");
+sessionStorage.setItem("again", 1);
+play(video, { film: again ? "other" : "film", way: ways.once });
+</script>

@@ -1,0 +1,179 @@
+// Records the videos of the bench's capture pages in the installed Edge, the
+// way a person would: click, accept the offer, wait. Then compares every frame
+// of the file, its data and its time, with the film the page played.
+//
+//   node test/e2e/capture.mjs [--calm] [page…]     --calm: as it plays, nothing jumps
+//
+// A page that is not named here is not run: each says what has to come out.
+
+import fs from "node:fs";
+import path from "node:path";
+import { serveCapture, whole } from "../bench/capture.mjs";
+import { probe, ROOT, start } from "../kit.mjs";
+import { packets, pictures } from "../unit/capture-media.mjs";
+
+const PAGES = {
+  tokens: { film: "film" },
+  scrambled: { film: "film" },
+  adaptive: { film: "film" },
+  mixed: { film: "film", mixed: true },
+  evicts: { film: "film" },
+  sequence: { film: "film" },
+  uneven: { film: "uneven" },
+  short: { film: "short" },
+  resume: { film: "film" },
+  shadow: { film: "film" },
+  advert: { film: "film", ready: 40 },
+  worker: { film: "film" },
+  two: { film: "other", nth: 1 },
+  swap: { film: "other", nth: 1 },
+  frame: { film: "film" },
+  click: { film: "film", play: true },
+  webm: { film: "webm", play: true, codecs: ["vp9", "opus"] },
+  protected: { offer: false },
+  "turns-protected": { error: /DRM|protect/i },
+  changes: { error: /another video|other video|errOtherVideo/i },
+  long: { film: "long", timeout: 900_000, only: true }, // when it is asked for by name
+};
+
+const args = process.argv.slice(2);
+const calm = args.includes("--calm");
+const named = args.filter((a) => !a.startsWith("--"));
+const names = named.length ? named : Object.keys(PAGES).filter((name) => !PAGES[name].only);
+
+/** What is wrong with the file; empty: nothing. */
+function compare(file, { film, mixed, codecs = ["h264", "aac"] }) {
+  const wrong = [];
+  const is = probe(file);
+  if (is.error) return [is.error];
+  if (!is.video?.startsWith(codecs[0]) || is.audio !== codecs[1]) wrong.push(`${is.video} ${is.audio}`);
+  const original = (track, type) => packets(whole(film, track), type);
+  const check = (what, got, wanted) => {
+    const [first] = wanted;
+    const off = wanted.findIndex(([at, hash], i) => !got[i] || (hash && got[i][1] !== hash) || Math.abs(got[i][0] - got[0][0] - (at - first[0])) > 2);
+    if (off >= 0 || got.length !== wanted.length) wrong.push(`${what}: ${got.length} of ${wanted.length} frames, the first that differs is ${off}: ${got[off]} instead of ${wanted[off]}`);
+  };
+  const [picture, sound] = [packets(file, "video"), packets(file, "audio")];
+  const best = original("v0", "video");
+  // In a film of several qualities the frames are compared as they are shown.
+  check("picture", picture, mixed ? best.map(([at]) => [at, null]) : best);
+  if (mixed) {
+    const { frames, complaints } = pictures(file);
+    const all = ["v0", "v1", "v2"].map((track) => pictures(whole(film, track)).frames.map(String));
+    const odd = frames.findIndex((frame, i) => !all.some((track) => track[i] === String(frame)));
+    if (complaints || odd >= 0) wrong.push(`picture ${odd} is none of the film's; ${complaints.slice(0, 200)}`);
+  }
+  check("sound", sound, original("a0", "audio"));
+  const apart = (list) => list[1][0] - list[0][0];
+  const lag = Math.min(...picture.map(([at]) => at)) - sound[0][0] - (Math.min(...best.map(([at]) => at)) - original("a0", "audio")[0][0]);
+  if (Math.abs(lag) > 25) wrong.push(`picture and sound are ${lag} ms apart (${apart(sound)})`);
+  return wrong;
+}
+
+const site = await serveCapture();
+// A copy of the extension: it may be built again while this runs.
+const extension = path.join(ROOT, ".test", "capture-extension");
+fs.rmSync(extension, { recursive: true, force: true });
+fs.cpSync(path.join(ROOT, "extension"), extension, { recursive: true });
+const t = await start("p-capture", { extension });
+const errors = [];
+t.page.on("pageerror", (e) => errors.push(String(e)));
+t.page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+
+const press = async (nth) => {
+  const videos = (await t.videos()).sort((a, b) => a.y - b.y);
+  await t.point(videos[nth]);
+  const b = await t.button();
+  if (!b || b.covered) throw new Error(b ? "the button is covered" : "no button");
+  await t.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+};
+const state = async () => (await t.button())?.state;
+/** What the offscreen document had to say since the last call (devLog). */
+const story = () => t.worker.evaluate(() => globalThis.devLogs.splice(0));
+const until = async (test, ms) => {
+  for (const end = Date.now() + ms; Date.now() < end; await t.wait(100)) {
+    const value = await test();
+    if (value) return value;
+  }
+  return null;
+};
+const player = (nth) =>
+  t.videos().then(async (videos) => {
+    const v = videos.sort((a, b) => a.y - b.y)[nth];
+    return v && { duration: v.duration, time: v.time, ...(await v.frame.evaluate(() => ({ native: /native code/.test(SourceBuffer.prototype.appendBuffer), own: Object.hasOwn(document.querySelector("video") ?? {}, "muted"), muted: document.querySelector("video")?.muted }))) };
+  });
+
+let bad = 0;
+try {
+  if (calm) await t.worker.evaluate(() => void (globalThis.recordCalmly = true));
+  for (const name of names) {
+    const page = PAGES[name];
+    const { nth = 0 } = page;
+    const say = (ok, text) => {
+      if (!ok) bad++;
+      console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(16)} ${text}`);
+    };
+    try {
+      errors.length = 0;
+      await story();
+      const from = site.hits.length;
+      await t.open(`${site.url}/pages/capture-${name}.html`, 800);
+      const play = async () => page.play && name === "click" && (await t.page.mouse.click(400, 260));
+      await play();
+      const ready = await until(async () => ((p) => p?.duration > 0 && p.time > 1 && (!page.ready || Math.abs(p.duration - page.ready) < 0.5))(await player(nth)), 30_000);
+      if (!ready) throw new Error("the page itself does not play");
+      const field = name === "frame" && t.page.locator("input");
+      if (field) await field.fill("typed by a person");
+      await press(nth);
+      const offered = await until(async () => ["offer", "failed"].includes(await state()) && state(), 30_000);
+      if (page.offer === false) {
+        say(offered === "failed", `state ${offered}, no offer to record`);
+        continue;
+      }
+      if (offered !== "offer") throw new Error(`no offer, but ${offered}`);
+      const before = await player(nth);
+      const had = new Set(t.files());
+      const clicked = Date.now();
+      await press(nth);
+      let recording = false;
+      let touched = false;
+      const file = await until(async () => {
+        const now = await state();
+        recording ||= now === "recording";
+        // It waits for somebody to press play. (Also where that does not help: then the page is asked for its other codecs.)
+        if (page.play && !touched && Date.now() - clicked > 9000) {
+          touched = true;
+          await t.page.mouse.click(400, 260);
+        }
+        await t.page.mouse.move(300 + (Date.now() % 7), 240 + nth * 360);
+        return now === "failed" ? "failed" : t.files().find((f) => !had.has(f));
+      }, page.timeout ?? 120_000);
+      const took = ((Date.now() - clicked) / 1000).toFixed(1);
+      if (page.error) {
+        const why = (await story()).findLast((line) => line.startsWith("failed")) ?? "";
+        say(file === "failed" && page.error.test(why), `${file} after ${took} s: ${why.slice(0, 160)}`);
+        continue;
+      }
+      if (!file || file === "failed") throw new Error(`${file ?? "nothing"} after ${took} s, recording was ${recording ? "seen" : "never seen"}\n${(await story()).map((line) => `       ${line.slice(0, 600)}`).join("\n")}`);
+      await t.wait(700);
+      const wrong = compare(path.join(t.downloads, file), page);
+      const loads = site.hits.slice(from).filter((h) => h.path === `/pages/capture-${name === "frame" ? "tokens" : name}.html`).length;
+      const after = await player(nth);
+      if (loads !== (name === "webm" ? 3 : 2)) wrong.push(`the page was loaded ${loads} times`);
+      if (field && (await field.inputValue()) !== "typed by a person") wrong.push("the page around the frame was loaded again, too");
+      if (!recording) wrong.push("nobody saw it recording");
+      if (!after.native || after.own) wrong.push("the recorder is still there");
+      if (!calm && Math.abs(after.time - before.time) > 1.5) wrong.push(`the video is at ${after.time.toFixed(1)} s, it was at ${before.time.toFixed(1)} s`);
+      const { seconds, mb, video, audio } = probe(path.join(t.downloads, file));
+      say(!wrong.length, `${took} s for ${seconds} s, ${mb} MB, ${video}, ${audio}${wrong.length ? ` — ${wrong.join("; ")}` : ""}${errors.length ? ` (page errors: ${errors.slice(0, 2).join(" | ").slice(0, 200)})` : ""}`);
+    } catch (e) {
+      say(false, String(e.message ?? e));
+      await t.shot(`capture-${name}`).catch(() => {});
+    }
+  }
+  if (t.logs.length) console.log(t.logs.slice(-20).join("\n"));
+} finally {
+  await t.close();
+  await site.close();
+}
+process.exitCode = bad ? 1 : 0;

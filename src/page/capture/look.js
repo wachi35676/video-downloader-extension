@@ -1,11 +1,11 @@
-// Can this <video> be captured, and how will its copy be recognised?
+// Can this <video> be recorded, and how will it be recognised afterwards?
 //
 // Runs next to the person's player, on a click. It only reads.
 
 import { pictureOf } from "./likeness.js";
 
 /**
- * The cheap answer: null when the last resort could save this video, else why not:
+ * The instant answer: null when the last resort could save this video, else why not:
  * "file" (it has an address of its own), "camera", "protected", "live" or "empty" (nothing loaded yet).
  */
 export function whyNot(video) {
@@ -17,20 +17,31 @@ export function whyNot(video) {
   return video.duration > 0 ? null : "empty";
 }
 
-/** What the hidden copy needs to know; null when it would be of no use. */
+/**
+ * What it takes to find this video again once the page was loaded again; null when it cannot be recorded.
+ * @typedef {object} Look
+ * @property {number} duration
+ * @property {number} time       where it was
+ * @property {number[]|null} picture  what it showed there, very small (likeness.js)
+ * @property {{ x, y, width, height }} box
+ * @property {{ x, y }} scroll
+ * @returns {Look|null}
+ */
 export function lookAt(video) {
   if (whyNot(video)) return null;
   const { x, y, width, height } = video.getBoundingClientRect();
-  return {
-    duration: video.duration,
-    time: video.currentTime,
-    picture: pictureOf(video),
-    box: { x, y, width, height },
-    view: { width: innerWidth, height: innerHeight },
-    scroll: { x: scrollX, y: scrollY },
-    url: location.href,
-    origin: location.origin,
-    referrer: document.referrer,
-    cookies: document.cookie,
-  };
+  return { duration: video.duration, time: video.currentTime, picture: pictureOf(video), box: { x, y, width, height }, scroll: { x: scrollX, y: scrollY } };
+}
+
+/** The way to an element from the document through open shadow roots, to find it from the extension's own world. */
+export function pathTo(element) {
+  const path = [];
+  for (let node = element; node; node = node.getRootNode().host) path.unshift([...node.getRootNode().querySelectorAll(node.localName)].indexOf(node), node.localName);
+  return path;
+}
+
+export function elementAt(path) {
+  let element = null;
+  for (let i = 0, root = document; i < path.length && root; i += 2, root = element?.shadowRoot) element = root.querySelectorAll(path[i + 1])[path[i]] ?? null;
+  return element;
 }

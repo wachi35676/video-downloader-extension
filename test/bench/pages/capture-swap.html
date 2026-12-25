@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Two of the same length that change places</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video><br><video autoplay muted controls></video>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const [first, second] = document.querySelectorAll("video");
+const again = sessionStorage.getItem("again");
+sessionStorage.setItem("again", 1);
+play(first, { film: again ? "other" : "film", way: ways.once });
+play(second, { film: again ? "film" : "other", way: ways.once });
+</script>

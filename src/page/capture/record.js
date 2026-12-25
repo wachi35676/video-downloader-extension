@@ -6,41 +6,7 @@
 // page: the browser's own functions run first, with the same arguments,
 // results and errors. (Proxies keep their name, length and source text.)
 
-import { join } from "./ranges.js";
-
-/** Calls `note(self, args, result)` after each successful call of the browser's own function. */
-export function after(object, name, note) {
-  const own = object?.[name];
-  if (typeof own !== "function") return;
-  object[name] = new Proxy(own, {
-    apply(target, self, args) {
-      const result = Reflect.apply(target, self, args);
-      quietly(() => note(self, args, result));
-      return result;
-    },
-  });
-}
-
-/** The same for writing to a property that lives on the prototype (video.src = …). */
-export function afterSet(prototype, name, note) {
-  const own = Object.getOwnPropertyDescriptor(prototype, name);
-  if (!own?.set || !own.configurable) return;
-  Object.defineProperty(prototype, name, {
-    ...own,
-    set(value) {
-      own.set.call(this, value);
-      quietly(() => note(this, value));
-    },
-  });
-}
-
-function quietly(f) {
-  try {
-    f();
-  } catch (e) {
-    console.debug(`[video button] capture: ${e}`);
-  }
-}
+import { join, without } from "./ranges.js";
 
 const ranges = (buffered) => Array.from({ length: buffered.length }, (_, i) => [buffered.start(i), buffered.end(i)]);
 
@@ -54,58 +20,98 @@ const copy = (data) =>
  *   { type: "buffer", source, buffer, mime }          a SourceBuffer was made (or its type changed: same buffer again)
  *   { type: "append", source, buffer, n, offset, from, to, mode, bytes }
  *   { type: "appended", source, buffer, n, offset, ranges }   the browser has taken append n in; what the buffer holds now
+ *   { type: "refused", source, buffer, n }            … or could not make sense of it
  *   { type: "reset", source, buffer }                 abort(): a piece that was begun will not be finished
  *
  * @param {(event: object, transfer?: Transferable[]) => void} tell
  */
 export function record(tell) {
+  let on = true;
   let count = 0;
+  const undo = [];
   const sources = new WeakMap(); // MediaSource, or its handle, -> number
   const buffers = new WeakMap(); // SourceBuffer -> { source, id, n }
   const addresses = new Map(); // blob: address -> number
-  const had = new Map(); // number of a MediaSource -> { object, ranges: Map(buffer id -> everything it ever held) }
+  const had = new Map(); // number of a MediaSource -> { object, buffers: Map(SourceBuffer -> everything it ever held) }
   const number = (source) => sources.get(source) ?? (sources.set(source, ++count), count);
 
+  // Nothing that goes wrong here may reach the page.
+  const quietly = (f) => {
+    if (!on) return;
+    try {
+      f();
+    } catch (e) {
+      tell({ type: "error", text: String(e?.stack ?? e) });
+    }
+  };
+
+  /** Calls `note(self, args, result)` after each successful call of the browser's own function. */
+  const after = (object, name, note) => {
+    const own = Object.getOwnPropertyDescriptor(object ?? {}, name);
+    if (typeof own?.value !== "function" || !own.configurable) return;
+    const ours = new Proxy(own.value, {
+      apply(target, self, args) {
+        const result = Reflect.apply(target, self, args);
+        quietly(() => note(self, args, result));
+        return result;
+      },
+    });
+    Object.defineProperty(object, name, { ...own, value: ours });
+    // The page may have put something of its own around it; then it stays, and does nothing.
+    undo.push(() => object[name] === ours && Object.defineProperty(object, name, own));
+  };
+
   after(URL, "createObjectURL", (_, [object], address) => {
-    if (object instanceof MediaSource) addresses.set(address, number(object));
+    if (sources.has(object) || object instanceof MediaSource) addresses.set(address, number(object));
   });
-  // A MediaSource given as srcObject goes through its handle.
-  const handle = Object.getOwnPropertyDescriptor(MediaSource.prototype, "handle");
-  if (handle?.get)
-    Object.defineProperty(MediaSource.prototype, "handle", {
-      ...handle,
-      get() {
-        const value = handle.get.call(this);
-        if (value) quietly(() => sources.set(value, number(this)));
+  // ManagedMediaSource, where there is one, inherits from MediaSource.
+  const { prototype } = MediaSource;
+  // A MediaSource given as srcObject goes through its handle, or is given itself.
+  const handle = Object.getOwnPropertyDescriptor(prototype, "handle");
+  if (handle?.get && handle.configurable) {
+    const get = new Proxy(handle.get, {
+      apply(target, self, args) {
+        const value = Reflect.apply(target, self, args);
+        if (value) quietly(() => sources.set(value, number(self)));
         return value;
       },
     });
+    Object.defineProperty(prototype, "handle", { ...handle, get });
+    undo.push(() => Object.getOwnPropertyDescriptor(prototype, "handle")?.get === get && Object.defineProperty(prototype, "handle", handle));
+  }
 
-  after(MediaSource.prototype, "addSourceBuffer", (source, [mime], buffer) => {
+  after(prototype, "addSourceBuffer", (source, [mime], buffer) => {
     const its = { source: number(source), id: ++count, n: 0 };
     buffers.set(buffer, its);
-    if (!had.has(its.source)) had.set(its.source, { object: source, ranges: new Map() });
-    had.get(its.source).ranges.set(its.id, []);
+    if (!had.has(its.source)) had.set(its.source, { object: source, buffers: new Map() });
+    had.get(its.source).buffers.set(buffer, []);
     tell({ type: "buffer", source: its.source, buffer: its.id, mime: String(mime) });
-    buffer.addEventListener("updateend", () =>
+    const heard = (e) =>
       quietly(() => {
         if (!its.n) return;
+        if (e.type === "error") return tell({ type: "refused", source: its.source, buffer: its.id, n: its.n });
         const now = ranges(buffer.buffered);
-        const { ranges: all } = had.get(its.source);
-        all.set(its.id, join([...all.get(its.id), ...now], 0.02));
+        const { buffers: all } = had.get(its.source);
+        all.set(buffer, join([...all.get(buffer), ...now], 0.02));
         tell({ type: "appended", source: its.source, buffer: its.id, n: its.n, offset: buffer.timestampOffset, ranges: now });
-      })
-    );
+      });
+    buffer.addEventListener("updateend", heard);
+    buffer.addEventListener("error", heard);
+    undo.push(() => {
+      buffer.removeEventListener("updateend", heard);
+      buffer.removeEventListener("error", heard);
+    });
   });
-  after(SourceBuffer.prototype, "changeType", (buffer, [mime]) => {
+  const { prototype: buffer } = SourceBuffer;
+  after(buffer, "changeType", (buffer, [mime]) => {
     const its = buffers.get(buffer);
     if (its) tell({ type: "buffer", source: its.source, buffer: its.id, mime: String(mime) });
   });
-  after(SourceBuffer.prototype, "abort", (buffer) => {
+  after(buffer, "abort", (buffer) => {
     const its = buffers.get(buffer);
     if (its) tell({ type: "reset", source: its.source, buffer: its.id });
   });
-  after(SourceBuffer.prototype, "appendBuffer", (buffer, [data]) => {
+  after(buffer, "appendBuffer", (buffer, [data]) => {
     const its = buffers.get(buffer);
     if (!its) return;
     const bytes = copy(data);
@@ -114,13 +120,36 @@ export function record(tell) {
   });
 
   return {
+    /** The number of the MediaSource a player shows, or null: it plays something else. */
     sourceOf(video) {
       const object = video.srcObject;
-      if (object && sources.has(object)) return sources.get(object);
+      if (object) return sources.get(object) ?? null;
       return addresses.get(video.currentSrc) ?? addresses.get(video.src) ?? null;
     },
     /** Everything each SourceBuffer of this MediaSource was ever given, as stretches of time. */
-    have: (source) => [...(had.get(source)?.ranges.values() ?? [])],
+    have: (source) => [...(had.get(source)?.buffers.values() ?? [])],
     ended: (source) => had.get(source)?.object.readyState === "ended",
+    /** Has any player asked for anything yet? */
+    any: () => had.size > 0,
+    /** Counts a stretch as never given, and takes it out of the browser's hands, so that the player fetches it again. */
+    async forget(source, from, to) {
+      const { buffers: all } = had.get(source) ?? {};
+      for (const [buffer, ranges] of all ?? []) {
+        all.set(buffer, without(ranges, from, to));
+        for (let i = 0; buffer.updating && i < 40; i++) await new Promise((r) => setTimeout(r, 50));
+        try {
+          const done = new Promise((r) => buffer.addEventListener("updateend", r, { once: true }));
+          buffer.remove(from, to);
+          await done;
+        } catch {} // it has been taken away meanwhile
+      }
+    },
+    /** From here on the page is as it was. */
+    stop() {
+      on = false;
+      for (const f of undo.splice(0)) f();
+      had.clear();
+      addresses.clear();
+    },
   };
 }

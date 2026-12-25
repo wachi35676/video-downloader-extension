@@ -6,7 +6,9 @@ import { BufferTarget } from "mediabunny";
 import { Film, ProtectedError } from "../../src/offscreen/capture/film.js";
 import { plan, write } from "../../src/offscreen/capture/join.js";
 import { concat } from "../../src/offscreen/capture/cut.js";
+import { differences, missing } from "../../src/offscreen/capture/compare.js";
 import { isProtected } from "../../src/offscreen/capture/protected.js";
+import { gaps, join, without } from "../../src/page/capture/ranges.js";
 import { DIR, bytes, init, media, memoryStore, packets, pictures, segment } from "./capture-media.mjs";
 
 media();
@@ -150,6 +152,55 @@ test("the page shifts its pieces in time", async () => {
   for (const t of tracks) assert.deepEqual(t.holes, []);
   const expected = packets(all(0), "video");
   sameFrames(packets(file, "video"), [...expected.slice(180).map(([t, h]) => [t - 6000, h]), ...expected.slice(0, 180).map(([t, h]) => [t + 6000, h])], "picture");
+});
+
+test("the browser puts the pieces one behind the other (sequence mode)", async () => {
+  const f = film();
+  await f.append(V, init(0));
+  await f.append(A, init(3));
+  // Pieces 4, 5, 6 lie at 6 s to 12 s in their film; the browser moves them to
+  // the front, and says by how much only when it has taken each of them in.
+  for (const [n, offset] of [[4, -6], [5, -6], [6, -6]]) {
+    for (const [id, track] of [[V, 0], [A, 3]]) {
+      const bytes = segment(track, n);
+      await f.append(id, bytes.slice(0, 3000), { offset: 0 });
+      f.settle(id, 0);
+      await f.append(id, bytes.slice(3000), { offset: 0 });
+      f.settle(id, offset);
+    }
+  }
+  const { file, seconds } = await save(f, "sequence");
+  assert.ok(Math.abs(seconds - 6) < 0.05, `${seconds} s`);
+  sameFrames(packets(file, "video"), packets(all(0), "video").slice(180).map(([t, h]) => [t - 6000, h]), "picture");
+});
+
+test("what was laid out is compared with what the browser had", async () => {
+  const f = film();
+  await f.append(V, init(0));
+  await f.append(A, init(3));
+  for (let n = 1; n <= 6; n++) {
+    await f.append(V, segment(0, n));
+    await f.append(A, segment(3, n));
+  }
+  const tracks = plan(f, SOURCE);
+  const says = (video, audio = [[0, 12]]) => differences(f, tracks, new Map([[V, video], [A, audio]]));
+  assert.deepEqual(says([[0, 12]]), []);
+  assert.deepEqual(says([[0.07, 11.9]]), [], "both ends are not that exact");
+  assert.equal(says([[1, 13]]).length, 2, "all of it a second later: one too many at the front, one too few at the end");
+  assert.equal(says([[0, 5], [6, 12]]).length, 1, "a second of ours that it never had");
+  assert.deepEqual(missing(tracks, 12, 0.25), []);
+  assert.deepEqual(missing(tracks, 14, 0.25).map((r) => r.map(Math.round)), [[12, 14]]);
+});
+
+test("stretches of time", () => {
+  assert.deepEqual(join([[5, 6], [0, 1], [1.1, 2]], 0.2), [[0, 2], [5, 6]]);
+  assert.deepEqual(without([[0, 10]], 3, 4), [[0, 3], [4, 10]]);
+  assert.deepEqual(without([[0, 1], [2, 3]], 0.5, 2.5), [[0, 0.5], [2.5, 3]]);
+  const picture = [[0, 10]];
+  assert.deepEqual(gaps([picture, [[0, 4], [6, 9.8]]], 10, 0.25), [[4, 6]]);
+  assert.deepEqual(gaps([[[2, 7]]], 10, 0.25), [[0, 2], [7, 10]]);
+  assert.deepEqual(gaps([[[0, 7]]], 10, 0.25, true), [], "the player said that there is no more");
+  assert.deepEqual(gaps([[]], 10, 0.25, true), [[0, 10]], "nothing at all is not the end");
 });
 
 test("WebM: VP9 and Opus", async () => {

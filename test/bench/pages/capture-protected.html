@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Protected</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const video = document.querySelector("video");
+// Clear Key: the browser's own protection, with a key that the page knows.
+video.addEventListener("encrypted", async ({ initDataType, initData }) => {
+  if (video.mediaKeys) return;
+  const config = [{ initDataTypes: ["cenc", "keyids"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.64001e"' }], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }];
+  const access = await navigator.requestMediaKeySystemAccess("org.w3.clearkey", config);
+  const keys = await access.createMediaKeys();
+  await video.setMediaKeys(keys);
+  const session = keys.createSession();
+  const text = btoa(String.fromCharCode(...Array(16).keys())).replace(/=+$/, "").replaceAll("+", "-").replaceAll("/", "_");
+  session.addEventListener("message", () => session.update(new TextEncoder().encode(JSON.stringify({ keys: [{ kty: "oct", kid: text, k: text }], type: "temporary" }))));
+  await session.generateRequest("keyids", new TextEncoder().encode(JSON.stringify({ kids: [text] })));
+});
+play(video, { film: "protected", way: ways.plain });
+</script>

@@ -1,25 +1,33 @@
-// Plays the wanted video through in the hidden copy, so that its player fetches
-// all of it and hands all of it over.
+// Has the wanted video played through, so that its player fetches all of it
+// and hands all of it over.
 //
-// Not by playing fast: at 16x a player believes it runs dry and drops to its
-// worst quality. The playhead instead jumps along inside what is already
-// loaded, always keeping some seconds in hand. The player sees a comfortable
-// buffer and fetches as fast as the line allows.
+// Calmly: it plays as always, with its sound; only what is missing at the
+// beginning, or was skipped, is gone back to. Or quickly, without sound. Then
+// not by playing fast: at 16x a player believes that it runs dry, and drops to
+// its worst quality. The playhead jumps along inside what is already loaded and
+// always keeps some seconds in hand. So the player sees a comfortable buffer
+// and fetches as fast as the line allows.
+//
+// This happens in front of somebody. Their clicks come first: when they pause
+// the video or go somewhere else in it, it is theirs until they let it play on.
+// In the end it is where it was, as loud and as fast as before.
 
+import { hush } from "./hush.js";
 import { detail, likeness, pictureOf } from "./likeness.js";
-import { covers, gaps, join } from "./ranges.js";
+import { pathTo } from "./look.js";
+import { gaps, join } from "./ranges.js";
 
-const TICK = 100;
+const TICK = 100; // ms
 const SAME_LENGTH = 0.6; // s: the same film in another quality can differ a little
 const ALIKE = 0.8; // see likeness()
 const PLAIN = 6; // pictures with less detail than this say nothing
 const HOLE = 0.25; // s; shorter ones are in the film itself, players skip them
 const STUCK = 6000; // ms without anything new
+const THEIRS = 10_000; // ms: after a click of theirs the video is left alone
+const TAIL = 3000; // ms to wait for a last piece that is shorter than what gaps() lets pass
 
 const later = window.setTimeout.bind(window);
 const wait = (ms) => new Promise((resolve) => later(resolve, ms));
-const media = HTMLMediaElement.prototype;
-const time = Object.getOwnPropertyDescriptor(media, "currentTime");
 
 /** All players of this document, also inside open shadow roots. */
 function players(root = document, found = []) {
@@ -32,167 +40,196 @@ function players(root = document, found = []) {
 
 /**
  * @param {object} options
- * @param {object} options.look  what the person clicked on: { duration, time, picture, box, scroll }
+ * @param {import("./look.js").Look} options.look  what the person clicked on
+ * @param {boolean} options.quick  jump along, without sound
  * @param {ReturnType<import("./record.js").record>} options.recorder
- * @param {{ rate(video, value): void }} options.silent
  * @param {(message: object) => void} options.tell
+ *   waiting   no such video is playing yet; the person may have to start it
+ *   nothing   … they did, and still no player has asked for anything
+ *   other     a video of the same length, with other pictures
+ *   found     { source, duration, likeness, path }
+ *   progress  { covered }  0…1
+ *   covered   everything has been handed over
+ *   stuck     { at }  the player does not go on
  * @param {AbortSignal} options.signal
+ * @returns {{ again(ranges: [number, number][]): void, over: Promise<void> }}
+ *   again: has these stretches fetched once more; over: the video has been given back
  */
-export async function drive({ look, recorder, silent, tell, signal }) {
-  const known = new Set(); // players the page has started, wherever they are
-  const { play } = media;
-  media.play = new Proxy(play, {
-    apply(target, self, args) {
-      if (self instanceof HTMLVideoElement) known.add(self);
-      return Reflect.apply(target, self, args);
-    },
-  });
+export function drive({ look, quick, recorder, tell, signal }) {
+  let theirs = -Infinity; // when the person last did something with the video
+  let resting = false; // they have paused it
+  let wanted = []; // stretches to be fetched once more
+  let wake = null;
+  const again = (ranges) => {
+    wanted = ranges;
+    wake?.();
+  };
 
-  const video = await find();
-  if (!video || signal.aborted) return;
-  await playThrough(video, 0);
+  const refused = new WeakSet(); // other videos
+  const over = (async () => {
+    while (!signal.aborted) {
+      const video = await find();
+      if (!video) return;
+      const giveBack = take(video);
+      try {
+        if (await record(video)) return;
+      } finally {
+        giveBack();
+      }
+      refused.add(video);
+    }
+  })();
+  return { again, over };
+
+  /** False when it is another video. */
+  async function record(video) {
+    const same = await compare(video);
+    if (same === false) tell({ type: "other" });
+    if (same === false) return false;
+    if (!signal.aborted) tell({ type: "found", source: recorder.sourceOf(video), duration: video.duration, likeness: same, path: pathTo(video) });
+    while (!signal.aborted && (await playThrough(video))) {
+      tell({ type: "covered" });
+      await new Promise((resolve) => {
+        wake = resolve;
+        signal.addEventListener("abort", resolve, { once: true });
+      });
+      const source = recorder.sourceOf(video);
+      for (const [from, to] of wanted.splice(0)) await recorder.forget(source, from, to);
+    }
+    return true;
+  }
 
   // --- Which player? -----------------------------------------------------------
 
   async function find() {
-    const refused = new WeakSet();
     const began = Date.now();
-    let pressed = 0;
+    let said = false;
+    let touched = 0;
+    for (const type of ["pointerup", "keyup"]) addEventListener(type, (e) => e.isTrusted && (touched ||= Date.now()), { capture: true, passive: true, signal });
     for (; !signal.aborted; await wait(TICK * 2)) {
       if (document.readyState === "loading") continue;
-      if (look.scroll && scrollY !== look.scroll.y && Date.now() - began < 5000) {
-        scrollTo(look.scroll.x, look.scroll.y);
-        dispatchEvent(new Event("scroll"));
+      const fitting = players().filter((video) => !refused.has(video) && recorder.sourceOf(video) !== null && Math.abs(video.duration - look.duration) <= SAME_LENGTH);
+      // Several of the same length: the one where it was. The picture has the last word.
+      const distance = (video) => {
+        const { x, y, width, height } = video.getBoundingClientRect();
+        return Math.hypot(x + width / 2 + scrollX - look.box.x - look.box.width / 2 - look.scroll.x, y + height / 2 + scrollY - look.box.y - look.box.height / 2 - look.scroll.y);
+      };
+      const [video] = fitting.sort((a, b) => distance(a) - distance(b));
+      if (video) return video;
+      if (!said && Date.now() - began > 5000) {
+        said = true;
+        tell({ type: "waiting" });
       }
-      for (const each of new Set([...known, ...players()])) {
-        if (refused.has(each)) continue;
-        const source = recorder.sourceOf(each);
-        if (!Number.isFinite(each.duration)) {
-          if (each.paused && Date.now() - began > 2500) each.play().catch(() => {});
-          continue;
-        }
-        if (Math.abs(each.duration - look.duration) > SAME_LENGTH) {
-          // An advert before the film: get it over with.
-          if (!each.paused && source !== null) silent.rate(each, 16);
-          continue;
-        }
-        if (source === null) continue;
-        silent.rate(each, 1);
-        const alike = await compare(each);
-        if (signal.aborted) return null;
-        if (alike === false) {
-          refused.add(each);
-          tell({ type: "other", duration: each.duration });
-          continue;
-        }
-        tell({ type: "found", source, duration: each.duration, alike });
-        return each;
-      }
-      if (Date.now() - began > 4000 + pressed * 4000 && pressed < 3) press(pressed++);
+      // They pressed play, and the site has nothing for a browser with H.264 alone.
+      if (touched && Date.now() - touched > 8000 && !recorder.any()) return void tell({ type: "nothing" });
     }
     return null;
   }
 
-  /** True or false when the pictures say so, null when they cannot. */
+  /** How alike the two pictures are; false: another video; null: it cannot be told. */
   async function compare(video) {
     if (!look.picture || detail(look.picture) < PLAIN) return null;
-    video.play().catch(() => {});
-    let best = -1;
+    let best = null;
     // The frame on the screen and the time beside it can be a few frames apart.
     for (const shift of [0, -0.05, -0.1, 0.05, 0.1]) {
-      const at = Math.min(Math.max(look.time + shift, 0), video.duration - 0.05);
-      time.set.call(video, at);
-      for (const until = Date.now() + 15_000; Date.now() < until && !signal.aborted; await wait(30)) {
+      video.currentTime = Math.min(Math.max(look.time + shift, 0), video.duration - 0.05);
+      for (const until = Date.now() + 20_000; Date.now() < until && !signal.aborted; await wait(30)) {
         if (!video.seeking && video.readyState >= 2) break;
       }
       const picture = pictureOf(video);
-      if (picture) best = Math.max(best, likeness(picture, look.picture));
+      if (picture) best = Math.max(best ?? -1, likeness(picture, look.picture));
       if (best > 0.95) break;
     }
-    tell({ type: "compared", likeness: best });
-    return best < 0 ? null : best >= ALIKE;
+    return best === null || best >= ALIKE ? best : false;
   }
 
-  /** The page waits to be told: press what lies in the middle of the player, as the person did. */
-  function press(n) {
-    const video = players().sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
-    const r = video?.getBoundingClientRect() ?? look.box;
-    if (!r) return;
-    const [clientX, clientY] = [r.x + r.width / 2, r.y + r.height / 2];
-    const target = document.elementFromPoint(clientX, clientY) ?? video;
-    if (!target || target === document.documentElement || target.closest?.("a[href]:not([href^='#'])")) return;
-    const options = { bubbles: true, cancelable: true, composed: true, view: window, clientX, clientY, button: 0, detail: 1 };
-    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
-      target.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, options));
-    }
-    tell({ type: "pressed", n, on: target.localName });
+  // --- Whose video is it? -----------------------------------------------------------
+
+  /** Takes the player over; returns how to give it back. */
+  function take(video) {
+    const { loop } = video;
+    const loud = quick ? hush(video) : () => {};
+    const isTheirs = (e) => e.target === video && navigator.userActivation.isActive;
+    const heard = (e) => {
+      if (!isTheirs(e)) return;
+      if (e.type === "seeking" || e.type === "play") theirs = Date.now();
+      if (e.type !== "seeking") resting = e.type === "pause" && !video.ended;
+    };
+    const events = ["pause", "play", "seeking"];
+    for (const type of events) addEventListener(type, heard, true);
+    video.loop = false;
+    return () => {
+      for (const type of events) removeEventListener(type, heard, true);
+      video.loop = loop;
+      if (Date.now() - theirs < THEIRS) return loud();
+      // The browser stops a video that turns loud without a click of theirs, so it is stopped here.
+      if (quick) video.pause();
+      if (quick) video.currentTime = look.time;
+      loud();
+    };
   }
 
   // --- Playing it through ---------------------------------------------------------
 
+  /** True when everything has been handed over. */
   async function playThrough(video) {
     let most = 0; // s: how far ahead this player loads
-    let total = 0;
+    let total = -1;
     let news = Date.now(); // when something new last arrived
     let nudges = 0;
-    let sought = -1;
-    let soughtAt = 0;
+    let sought = { to: -1, at: 0 };
+    let whole = 0; // when nothing but perhaps a last bit was missing
+    const seek = (to) => (video.currentTime = Math.min(Math.max(to, 0), video.duration));
     for (; !signal.aborted; await wait(TICK)) {
       const source = recorder.sourceOf(video);
       const { duration } = video;
-      if (source === null || !Number.isFinite(duration)) continue; // an advert in between has taken the player over
-      const have = recorder.have(source); // per SourceBuffer, everything it was ever given
+      if (source === null || Math.abs(duration - look.duration) > SAME_LENGTH) continue; // an advert in between has the player
+      const have = recorder.have(source);
       if (!have.length) continue;
       const missing = gaps(have, duration, HOLE, recorder.ended(source));
-      const seconds = have.reduce((all, ranges) => all + ranges.reduce((s, [a, b]) => s + b - a, 0), 0) / have.length;
+      const seconds = duration - missing.reduce((sum, [a, b]) => sum + b - a, 0);
       if (seconds > total + 0.05) {
         total = seconds;
         news = Date.now();
         nudges = 0;
         tell({ type: "progress", covered: Math.min(1, total / duration) });
       }
-      if (!missing.length) break;
-
-      const now = time.get.call(video);
-      const next = missing[0][0];
-      const here = join(Array.from({ length: video.buffered.length }, (_, i) => [video.buffered.start(i), video.buffered.end(i)]), HOLE).find(([a, b]) => a <= now + HOLE && b >= now);
-      const ahead = here ? here[1] - now : 0;
-      most = Math.max(most, ahead);
-      if (video.paused && !video.ended) video.play().catch(() => {});
-      if (video.seeking) {
-        if (Date.now() - news > STUCK) nudge(video, next);
+      if (!missing.length) {
+        const end = Math.min(...have.map((ranges) => ranges.at(-1)?.[1] ?? 0));
+        whole ||= Date.now();
+        if (duration - end < 0.05 || recorder.ended(source) || Date.now() - whole > TAIL) return true;
+      }
+      if (resting || Date.now() - theirs < THEIRS) {
+        news = Date.now();
         continue;
       }
 
-      const loadingHere = here && next >= here[0] - 0.5 && next <= here[1] + 0.5;
-      if (!loadingHere) {
-        // What is missing next is somewhere else.
-        if (sought !== next || Date.now() - soughtAt > 3000) {
-          sought = next;
-          soughtAt = Date.now();
-          time.set.call(video, Math.max(0, next - 0.1));
-        }
-      } else {
-        const keep = Math.min(12, Math.max(2, most / 2));
-        if (ahead >= Math.min(most - 0.5, keep * 2) && ahead > keep + 1) time.set.call(video, here[1] - keep);
+      const now = video.currentTime;
+      const next = missing[0]?.[0] ?? duration - 0.05;
+      const loaded = join(Array.from({ length: video.buffered.length }, (_, i) => [video.buffered.start(i), video.buffered.end(i)]), HOLE);
+      const here = loaded.find(([a, b]) => a <= now + HOLE && b >= now);
+      const ahead = here ? here[1] - now : 0;
+      most = Math.max(most, ahead);
+      if (video.paused) video.play().catch(() => {});
+      // A player that has enough in hand waits, too, until the playhead comes nearer.
+      if (Date.now() - news > STUCK && (quick || ahead < 1)) {
+        news = Date.now();
+        if (++nudges > 6) return void tell({ type: "stuck", at: next });
+        tell({ type: "nudge", n: nudges, at: next });
+        // What gets players going again: a little further, a little back, away and back.
+        seek([next + 0.1, next - 4, next + 30, next - 1, next + 0.5, next - 8][nudges - 1]);
+        continue;
       }
-      if (Date.now() - news > STUCK) nudge(video, next);
+      if (video.seeking) continue;
+      if (here && next >= here[0] - 0.5 && next <= here[1] + 0.5) {
+        const keep = Math.min(12, Math.max(2, most / 2));
+        if (quick && ahead >= Math.min(most - 0.5, keep * 2) && ahead > keep + 1) seek(here[1] - keep);
+      } else if (sought.to !== next || Date.now() - sought.at > 3000) {
+        // What is missing next is somewhere else.
+        sought = { to: next, at: Date.now() };
+        seek(next - 0.1);
+      }
     }
-    if (!signal.aborted) {
-      video.pause();
-      tell({ type: "covered" });
-    }
-
-    function nudge(video, next) {
-      news = Date.now();
-      nudges++;
-      tell({ type: "nudge", n: nudges, at: next });
-      if (nudges > 6) return tell({ type: "stuck", at: next });
-      if (nudges === 1) time.set.call(video, next + 0.1);
-      else if (nudges === 2) time.set.call(video, Math.max(0, next - 4));
-      else if (nudges === 3) time.set.call(video, Math.min(video.duration - 1, next + 30));
-      else time.set.call(video, Math.max(0, next - 0.5 * nudges));
-      video.play().catch(() => {});
-    }
+    return false;
   }
 }
