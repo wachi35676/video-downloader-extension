@@ -155,6 +155,8 @@ function build() {
 }
 
 const isUp = () => !!source && !closing;
+/** Does the event name the button itself? With no pointer, that is a key or a screen reader. */
+export const isHost = (target) => !!host && target === host;
 export const isFocused = () => !!host?.isConnected && host.getRootNode().activeElement === host;
 /** Is it the button that an event is about? When it is inside a component, the event only names that. */
 export function isOurs(target) {
@@ -276,4 +278,13 @@ function close() {
   closing = 0;
   source = null;
   if (host.matches(":popover-open")) host.hidePopover();
+}
+
+/** Leaves nothing of it in the page. */
+export function remove() {
+  clearTimeout(closing);
+  closing = 0;
+  source = null;
+  visible = false;
+  host?.remove();
 }

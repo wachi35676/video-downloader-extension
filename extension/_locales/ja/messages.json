@@ -229,9 +229,6 @@
       }
     }
   },
-  "buttonLetPlay": {
-    "message": "動画を再生したままにしてください"
-  },
   "buttonWaiting": {
     "message": "動画を待っています"
   },
@@ -250,11 +247,8 @@
   "buttonSilence": {
     "message": "拡張機能が応答しませんでした"
   },
-  "buttonUpdated": {
-    "message": "拡張機能が更新されました"
-  },
   "buttonReload": {
-    "message": "再読み込みしてダウンロード"
+    "message": "ページを再読み込みしてからもう一度試す"
   },
   "qualityTip": {
     "message": "画質"
@@ -314,5 +308,26 @@
   },
   "btnStopSave": {
     "message": "停止して保存"
+  },
+  "buttonStopped": {
+    "message": "拡張機能が停止しました"
+  },
+  "buttonKeepOpen": {
+    "message": "ページを開いたままにしてください。クリックで中止"
+  },
+  "buttonAfterAdvert": {
+    "message": "広告のあとに録画が始まります"
+  },
+  "buttonStopping": {
+    "message": "中止しています"
+  },
+  "buttonLesser": {
+    "message": "画質は$LINES$pのみ",
+    "placeholders": {
+      "lines": {
+        "content": "$1",
+        "example": "360"
+      }
+    }
   }
 }

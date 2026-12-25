@@ -12,7 +12,7 @@ export function markOf(video) {
   const address = video.hasAttribute("src") ? video.src : video.networkState ? video.currentSrc : "";
   return {
     stream: video.srcObject || address || null,
-    poster: video.poster || null,
+    poster: /^(data|about):/.test(video.poster) ? null : video.poster || null, // a placeholder is no mark
     duration: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null,
     page: video.ownerDocument.URL,
   };
@@ -50,18 +50,35 @@ export function addSave(video, id = newId()) {
     reason: null,
     text: null,
     heard: performance.now(), // … and when that was
+    known: false, // has the worker said that it has it?
     ended: 0,
   };
   saves.push(save);
   if (saves.length > 200) saves.shift();
+  // Embedded players often load nothing before they are started. What such a
+  // one loads first is what was clicked; from then on the stream tells.
+  if (!mark.stream) video.addEventListener("loadstart", () => isUntouched(mark, markOf(video)) && (mark.stream = markOf(video).stream), { once: true });
   return save;
 }
 
+/** Has a player that was empty at the click been given to another video since? */
+const isUntouched = (clicked, now) => clicked.page === now.page && clicked.poster === now.poster;
+
 /** Is this what the save is of? */
 function covers(save, video, mark) {
-  if (save.marks.some((m) => same(m, mark))) return true;
-  // Clicked during an advert: the video itself starts later in the same place.
-  return near(save.length, mark.duration, 1) && save.marks[0].page === mark.page && save.video.deref() === video;
+  const own = save.marks.find((m) => same(m, mark));
+  if (own?.page === mark.page) own.duration ??= mark.duration; // clicked before it was known
+  if (own) return true;
+  if (save.video.deref() !== video) return false;
+  if (save.marks.some((m) => !m.stream && isUntouched(m, mark))) return true;
+  // Adverts play in the same element: the video itself starts after the click, or
+  // goes on later. Its length alone would not do, because the posts of a feed take
+  // turns in one element, too, and many are of one length. So something else must
+  // have been playing at the click, or the page's address must name the video.
+  const [clicked] = save.marks;
+  const id = save.source?.split(":")[1];
+  const wasAdvert = clicked.duration != null && !near(clicked.duration, save.length, 1);
+  return (wasAdvert || (!!id && mark.page.includes(id))) && near(save.length, mark.duration, 1) && clicked.page === mark.page;
 }
 
 /** The latest save of what this element plays now, if any. */
@@ -87,8 +104,8 @@ export function forget(save) {
  * @returns the save to go on with, or null when there is nothing left to do
  */
 export function named(save, source) {
-  save.source = source?.id ?? null;
-  save.length = source?.duration ?? null;
+  save.source = typeof source?.id === "string" ? source.id : null;
+  save.length = Number(source?.duration) || null;
   const twin = save.source && saves.find((other) => other !== save && other.source === save.source && running(other));
   if (!twin) return save;
   twin.marks.push(...save.marks);
