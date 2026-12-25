@@ -64,27 +64,27 @@ test("a long one: every request asks for what comes next, and says what is there
 
 // --- Every no is the end --------------------------------------------------------------------
 
-// Those marked true are YouTube's own word: the caller tries no other way either.
+// Those with a text for the person are YouTube's own no: the caller tries no other way either.
 const REFUSALS = [
-  ["status 3", { refuse: 2 }, {}, "yt_errRefused", true],
-  ["status 3, and only the stand-in token", { refuse: 2 }, { sent: { real: false } }, "yt_errNoToken", true],
-  ["HTTP 403", { fail: { on: 2, status: 403 } }, {}, "yt_errRefused", true],
-  ["HTTP 429", { fail: { on: 2, status: 429 } }, {}, "yt_errRefused", true],
-  ["HTTP 400", { fail: { on: 2, status: 400 } }, {}, "yt_errRefused"],
-  ["the page has to be loaded again", { reload: 2 }, {}, "yt_errRefused"],
+  ["status 3", { refuse: 2 }, {}, "yt_errRefused"],
+  ["status 3, and only the stand-in token", { refuse: 2 }, { sent: { real: false } }, "yt_errNoToken"],
+  ["HTTP 403", { fail: { on: 2, status: 403 } }, {}, "yt_errRefused"],
+  ["HTTP 429", { fail: { on: 2, status: 429 } }, {}, "yt_errRefused"],
+  ["HTTP 400", { fail: { on: 2, status: 400 } }, {}, /HTTP 400/],
+  ["the page has to be loaded again", { reload: 2 }, {}, "yt_errReload"],
   ["sent to another address by HTTP", { fail: { on: 2, status: 302, headers: { location: "https://rr1---sn-stand-in.googlevideo.com/videoplayback?sabr=1" } } }, {}, /sent on by HTTP/],
   ["an error of the protocol", { sabrError: 2 }, {}, /sabr\.malformed_config/],
   ["a file that was not asked for", { foreign: 2 }, {}, /was not asked for/],
   ["another video", { wrongVideo: 1 }, {}, /came instead of/],
   ["compressed media", { gzip: 2 }, {}, /compressed/],
 ];
-for (const [name, options, more, wanted, final = false] of REFUSALS)
+for (const [name, options, more, wanted] of REFUSALS)
   test(`${name}: over, and nothing else is tried`, async () => {
     await withServer({ seconds: 4, ...options }, async (server) => {
       const { error } = await download("short", more);
       if (wanted instanceof RegExp) assert.match(error.message, wanted);
       else assert.equal(error?.key, wanted, server.story());
-      assert.equal(error instanceof Unplayable, final);
+      assert.equal(error instanceof Unplayable, typeof wanted === "string");
       assert.equal(server.log.length, Object.values(options)[0]?.on ?? Object.values(options)[0]);
     });
   });
@@ -92,7 +92,8 @@ for (const [name, options, more, wanted, final = false] of REFUSALS)
 test("a server that keeps silent about the reason: three replies without media are the end", async () => {
   await withServer({ seconds: 4, silentAfter: 6 }, async (server) => {
     const { error } = await download("short");
-    assert.equal(error.key, "yt_errRefused");
+    assert.equal(error.key, "yt_errNotSent");
+    assert.ok(error instanceof Unplayable);
     assert.deepEqual(server.log.slice(-4).map((e) => e.segments.length > 0), [true, false, false, false]);
   });
 });

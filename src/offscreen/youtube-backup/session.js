@@ -2,11 +2,11 @@
 // there, ask again, until every file is whole. The server decides how much it
 // sends at a time (10 to 20 seconds of video) and how long to wait.
 //
-// Only what may be an accident of the line is tried again. A no of the
-// server's is the end: nothing here asks once more in some other way, and an
-// Unplayable tells the caller not to do so either.
+// Only what may be an accident of the line is tried again. When the server
+// says no, or falls silent about the video, that is the end: nothing here asks
+// once more in some other way, and an Unplayable tells the caller not to do so
+// either.
 
-import { UserError } from "../errors.js";
 import { Unplayable } from "../youtube-status.js";
 import { keyOf, PART, say, writeRequest } from "./request.js";
 import { Parts, readNumber } from "./ump.js";
@@ -129,9 +129,9 @@ export class Session {
       } else if (this.#waitMs && this.#sending.size) {
         // An advert: the video comes when that would be over.
         waited += this.#waitMs;
-        if (waited > LONGEST_WAIT) throw this.#refusal();
+        if (waited > LONGEST_WAIT) throw this.#no("yt_errNotSent");
       } else {
-        if (++fruitless === FRUITLESS) throw this.#refusal();
+        if (++fruitless === FRUITLESS) throw this.#no("yt_errNotSent");
         await pause(this.retryAfter, signal);
       }
     }
@@ -150,10 +150,10 @@ export class Session {
     this.real = newest.real;
   }
 
-  // Without the real token it helps to let the video play for a while. `said`:
-  // the server has said no in so many words.
-  #refusal(said) {
-    return new (said ? Unplayable : UserError)(this.real ? "yt_errRefused" : "yt_errNoToken");
+  // What the person is told. Without the real token it helps to let the video
+  // play for a while.
+  #no(key) {
+    return new Unplayable(this.real ? key : "yt_errNoToken");
   }
 
   async #ask(n) {
@@ -194,7 +194,8 @@ export class Session {
       // Another server is named in the reply itself (part 43). HTTP's way would ask there without the body.
       if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) throw new Error("sent on by HTTP");
       if (res.status >= 500) throw new Broken(`HTTP ${res.status}`);
-      if (!res.ok) throw Object.assign(this.#refusal([401, 403, 429].includes(res.status)), { cause: `HTTP ${res.status}` });
+      if ([401, 403, 429].includes(res.status)) throw Object.assign(this.#no("yt_errRefused"), { cause: `HTTP ${res.status}` });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const type = res.headers.get("content-type") ?? "nothing";
       if (!type.startsWith("application/vnd.yt-ump")) throw new Error(`${type} came instead of video`);
       const parts = new Parts();
@@ -249,7 +250,7 @@ export class Session {
         break;
       case PART.PROTECTION:
         this.#status = said.status;
-        if (said.status === 3) throw this.#refusal(true);
+        if (said.status === 3) throw this.#no("yt_errRefused");
         break;
       case PART.REDIRECT: {
         const to = URL.parse(said.url);
@@ -268,8 +269,8 @@ export class Session {
         for (const t of said.stop) this.#sending.delete(t);
         for (const t of said.discard) this.#contexts.delete(t);
         break;
-      case PART.RELOAD: // this address is used up; playing on, the page's player gets another
-        throw this.#refusal();
+      case PART.RELOAD: // this address is used up
+        throw new Unplayable("yt_errReload");
       case PART.ERROR:
         throw new Error(`the server says ${said.type} (${said.code})`);
       case PART.LIVE:
