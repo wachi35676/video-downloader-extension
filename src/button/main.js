@@ -431,19 +431,20 @@ let clicked = null; // … and where it did so the last time: { x, y, at }
 on("pointerdown mousedown pointerup mouseup click dblclick auxclick contextmenu pointercancel touchstart touchend", onPress);
 
 function onPress(e) {
+  if (!e.isTrusted) return; // made up by a script
   // No pointer gets to the button itself: this is a key, or a screen reader that presses it.
   const isAsked = view.isHost(e.target) || (e.type === "click" && e.detail === 0 && view.isOurs(e.target));
   if (e.type === "pointerdown" && !isAsked) {
     tabbed = false;
     if (e.pointerType === "touch") onPointer(e);
     const { clientX: x, clientY: y } = e;
-    const isOn = e.isTrusted && !!current && view.hit(x, y) && isMeant(e);
+    const isOn = !!current && view.hit(x, y) && isMeant(e);
     const video = isOn ? underButton() : null;
     press = isOn && !isUnderPopover(x, y, video ?? current) ? { video, main: e.button === 0 } : null;
     if (press?.main) {
       view.press(true);
       clicked = { x, y, at: now() };
-    } else if (!press && e.isTrusted && clicked && now() - clicked.at < GROUND && Math.hypot(x - clicked.x, y - clicked.y) < 12) {
+    } else if (!press && clicked && now() - clicked.at < GROUND && Math.hypot(x - clicked.x, y - clicked.y) < 12) {
       // The second click, by habit, after "Try again" has made way for a shorter word: not for the page either.
       press = { video: null, main: false };
     }
@@ -456,7 +457,7 @@ function onPress(e) {
   }
   e.stopImmediatePropagation();
   if (e.cancelable) e.preventDefault();
-  if (isAsked) return void (e.type === "click" && e.isTrusted && activate(current));
+  if (isAsked) return void (e.type === "click" && activate(current));
   if (e.type !== "pointerup" && e.type !== "pointercancel") return;
   view.press(false);
   if (e.type === "pointerup" && press.main && view.hit(e.clientX, e.clientY)) activate(press.video);
