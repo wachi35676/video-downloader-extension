@@ -88,6 +88,9 @@
   "errNotVideo": {
     "message": "The site sent something other than a video"
   },
+  "errDamaged": {
+    "message": "The video on the site is damaged"
+  },
   "errEncrypted": {
     "message": "Can't get it because of encryption/DRM: $p1$",
     "description": "$1: error details",
