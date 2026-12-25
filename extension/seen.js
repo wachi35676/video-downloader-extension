@@ -19,8 +19,9 @@ import { exactly, fetchedFiles, match, sameFilm, sameLength, wholeFilms } from "
 
 export { isStreamType, isStreamUrl, sameStream } from "./manifests.js";
 
-const MAX_READ = 16; // manifests read for one answer
-const MAX_WALL = 96; // … when the page may be full of clips. (They come from its cache.)
+const MAX_READ = 16; // manifests read for one answer about a live stream (some have a new address every second)
+const MAX_FILMS = 32; // … about any other, those asked for nearest to when its player began first
+const MAX_WALL = 96; // … if so many were asked for within the same few seconds: a page full of clips
 const MAX_TEXTS = 300_000; // characters of manifests an option may carry just in case
 const isInline = (url) => /^data:[^,]*(mpegurl|dash)/i.test(url);
 const EXTENSIONS = { "video/webm": ".webm", "video/quicktime": ".mov", "video/x-matroska": ".mkv", "video/ogg": ".ogv" };
@@ -360,11 +361,12 @@ async function streamsFor(video, frame, hints, record, heldText) {
   // one's. Only if that is as long do both count: who began first? (match.js)
   const twins = (video.others ?? []).filter((o) => o.streamed && sameLength(o.duration, video.duration, 0.35));
   const until = video.ready ? Math.max(...[video, ...twins].map((l) => l.ready ?? Infinity)) + 400 : Infinity;
+  const apart = (m) => Math.abs((m.first ?? since) - since);
   const possible = manifests
     .filter((m) => m.named || !(m.first > until))
-    .sort((a, b) => !!b.named - !!a.named || !!a.elsewhere - !!b.elsewhere || Math.abs((a.first ?? since) - since) - Math.abs((b.first ?? since) - since))
-    // (Live players may ask for theirs under a new address every second.)
-    .slice(0, video.live || video.growing ? MAX_READ : MAX_WALL);
+    .sort((a, b) => !!b.named - !!a.named || !!a.elsewhere - !!b.elsewhere || apart(a) - apart(b))
+    .filter((m, i) => i < MAX_READ || (!(video.live || video.growing) && (i < MAX_FILMS || apart(m) < 5000)))
+    .slice(0, MAX_WALL);
   const written = (by) => hints.filter((h) => by.includes(h.by) && isStreamUrl(h.url) && !manifests.some((m) => sameStream(m.url, h.url))).map(({ url }) => ({ url, elsewhere: true }));
 
   let streams = await read([...possible, ...written(["attribute", "source"])]);

@@ -174,6 +174,15 @@ describe("a wall of clips", () => {
       assert.equal(options[0]?.url, c.m);
     }
   });
+
+  test("the hundredth clip of a feed: those of minutes ago are not read again", async () => {
+    // Every three seconds another one, in the same player; the page keeps no copies.
+    const clips = Array.from({ length: 100 }, (_, i) => ({ url: at(`/c/${1000 + i}/index.m3u8`), duration: 8 + ((i * 37) % 50) + 0.3, from: (i - 99) * 3000 }));
+    const { asked } = browser({ net: Object.fromEntries(clips.map((c) => [c.url, vod(c.duration)])), streams: clips.slice(-40).map((c) => load(c.url, c.from + 100)) });
+    const { options } = await ask(video({ duration: clips[99].duration, requests: clips.map((c) => request(c.url, c.from + 100)), others: clips.slice(-60, -1).map((c) => before({ duration: c.duration }, c.from)) }));
+    assert.equal(options[0]?.url, clips[99].url);
+    assert.ok(new Set(asked).size <= 33, `${new Set(asked).size} read`);
+  });
 });
 
 describe("picture and sound in playlists of their own", () => {
