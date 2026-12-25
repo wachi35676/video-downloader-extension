@@ -1,9 +1,9 @@
 <!doctype html><meta charset="utf-8"><title>hls.js</title>
-<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<style>body{margin:40px;font:16px system-ui}video,.video-js{width:640px;height:360px;background:#000;display:block}</style>
 <video autoplay muted controls></video>
 <script src="/npm/hls.js/dist/hls.min.js"></script>
 <script>
 const player = new Hls();
-player.loadSource(`/capture/stream/${crypto.randomUUID()}/film/index.m3u8`);
+player.loadSource(`/capture/stream/${crypto.randomUUID()}/${new URLSearchParams(location.search).get("film") ?? "film"}/index.m3u8`);
 player.attachMedia(document.querySelector("video"));
 </script>

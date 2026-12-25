@@ -124,10 +124,17 @@ export class Film {
       for (const track of await input.getTracks()) {
         if (!track.isVideoTrack() && !track.isAudioTrack()) continue;
         const packets = [];
-        for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, options)) {
+        const sink = new EncodedPacketSink(track);
+        for await (const packet of sink.packets(undefined, undefined, options)) {
           packets.push({ at: packet.timestamp + piece.offset, lasts: packet.duration, key: packet.type === "key" ? 1 : 0, bytes: packet.byteLength, packet });
         }
         if (!packets.length) continue;
+        // Some files do not say where decoding can begin: then every frame
+        // claims it, or none does. The frames themselves know.
+        if (track.isVideoTrack() && packets.length > 1 && packets.every((p) => p.key === packets[0].key)) {
+          let i = 0;
+          for await (const { type } of sink.packets(undefined, undefined, { verifyKeyPackets: true })) packets[i++].key = type === "key" ? 1 : 0;
+        }
         const type = track.isVideoTrack() ? "video" : "audio";
         const config = await track.getDecoderConfig();
         await each(type, { codec: await track.getCodec(), config, width: config?.codedWidth ?? 0, height: config?.codedHeight ?? 0 }, packets);

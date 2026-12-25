@@ -44,12 +44,13 @@ function players(root = document, found = []) {
  * @param {boolean} options.quick  jump along, without sound
  * @param {ReturnType<import("./record.js").record>} options.recorder
  * @param {(message: object) => void} options.tell
- *   waiting   no such video is playing yet; the person may have to start it
+ *   waiting   { why } no such video is there yet: "play", the person has to start it; "advert", something else is playing first
  *   nothing   … they did, and still no player has asked for anything
  *   other     { likeness } a video of the same length, with other pictures
  *   unsure    there are several of that length, and the picture does not tell which
  *   protected
  *   found     { source, duration, likeness, path }
+ *   anew      { source }  its player has begun from scratch: what was there before does not count
  *   progress  { covered }  0…1
  *   covered   everything has been handed over
  *   stuck     { at }  the player does not go on
@@ -61,6 +62,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
   let theirs = -Infinity; // when the person last did something with the video
   let resting = false; // they have paused it
   let ours = { to: -1, play: false }; // what was last done here, which is not theirs
+  let current = null; // number of the MediaSource it plays
   let wanted = []; // stretches to be fetched once more
   let wake = null;
   const again = (ranges) => {
@@ -99,7 +101,8 @@ export function drive({ look, quick, recorder, tell, signal }) {
         return true;
       }
     }
-    if (!signal.aborted) tell({ type: "found", source: recorder.sourceOf(video), duration: video.duration, likeness: same, path: pathTo(video) });
+    current = recorder.sourceOf(video);
+    if (!signal.aborted) tell({ type: "found", source: current, duration: video.duration, likeness: same, path: pathTo(video) });
     while (!signal.aborted && (await playThrough(video))) {
       tell({ type: "covered" });
       await new Promise((resolve) => {
@@ -118,9 +121,15 @@ export function drive({ look, quick, recorder, tell, signal }) {
     return videos.filter((video) => !refused.has(video) && recorder.sourceOf(video) !== null && Math.abs(video.duration - look.duration) <= SAME_LENGTH);
   }
 
+  /** Pixels between a video and where the clicked one was. */
+  function distance(video) {
+    const { x, y, width, height } = video.getBoundingClientRect();
+    return Math.hypot(x + width / 2 + scrollX - look.box.x - look.box.width / 2 - look.scroll.x, y + height / 2 + scrollY - look.box.y - look.box.height / 2 - look.scroll.y);
+  }
+
   async function find() {
     const began = Date.now();
-    let said = false;
+    let said = null;
     let touched = 0;
     for (const type of ["pointerup", "keyup"]) addEventListener(type, (e) => e.isTrusted && (touched ||= Date.now()), { capture: true, passive: true, signal });
     for (; !signal.aborted; await wait(TICK * 2)) {
@@ -128,16 +137,10 @@ export function drive({ look, quick, recorder, tell, signal }) {
       const all = players();
       if (all.some((video) => video.mediaKeys)) return void tell({ type: "protected" });
       // Several of the same length: first the one where it was. The picture has the last word.
-      const distance = (video) => {
-        const { x, y, width, height } = video.getBoundingClientRect();
-        return Math.hypot(x + width / 2 + scrollX - look.box.x - look.box.width / 2 - look.scroll.x, y + height / 2 + scrollY - look.box.y - look.box.height / 2 - look.scroll.y);
-      };
       const [video] = fitting(all).sort((a, b) => distance(a) - distance(b));
       if (video) return video;
-      if (!said && Date.now() - began > 5000) {
-        said = true;
-        tell({ type: "waiting" });
-      }
+      const why = all.some((other) => !other.paused && !other.ended && other.readyState > 2 && distance(other) < look.box.width / 4) ? "advert" : "play";
+      if (why !== said && Date.now() - began > 5000) tell({ type: "waiting", why: (said = why) });
       // They pressed play, and the site has nothing for a browser with H.264 alone.
       if (touched && Date.now() - touched > 8000 && !recorder.any()) return void tell({ type: "nothing" });
     }
@@ -219,6 +222,10 @@ export function drive({ look, quick, recorder, tell, signal }) {
       if (source === null || Math.abs(duration - look.duration) > SAME_LENGTH) continue; // an advert in between has the player
       const have = recorder.have(source);
       if (!have.length) continue;
+      if (source !== current) {
+        tell({ type: "anew", source: (current = source) });
+        total = -1;
+      }
       const missing = gaps(have, duration, HOLE, recorder.ended(source));
       const seconds = duration - missing.reduce((sum, [a, b]) => sum + b - a, 0);
       if (seconds > total + 0.05) {

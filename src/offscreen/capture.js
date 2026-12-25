@@ -86,8 +86,8 @@ class NoSuchCodec extends Error {}
  * @param {object} tools
  * @param {(kind: string) => Promise<FileSystemFileHandle>} tools.newFile
  * @param {AbortSignal} tools.signal
- * @param {(p: { progress: number, waiting?: boolean, path?: any[] }) => void} tools.onProgress
- *   waiting: the person has to start the video; path: it was found, and is this element (look.js)
+ * @param {(p: { progress: number, waiting?: "play"|"advert", path?: any[] }) => void} tools.onProgress
+ *   waiting: for the person to start the video, or for an advert to end; path: it was found, and is this element (look.js)
  * @returns {Promise<File>} an MP4
  */
 export async function capture(job, tools) {
@@ -156,7 +156,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
       case "protected":
         throw new ProtectedError();
       case "waiting":
-        return onProgress({ progress: 0, waiting: true });
+        return onProgress({ progress: 0, waiting: m.why });
       case "nothing":
         throw new NoSuchCodec();
       case "other":
@@ -170,6 +170,10 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
         duration = m.duration;
         onProgress({ progress: 0, path: m.path });
         return until(0);
+      case "anew":
+        log("anew", m.source);
+        sources.clear();
+        return void sources.add(m.source);
       case "progress":
         return onProgress({ progress: m.covered * 0.97 });
       case "stuck":

@@ -174,6 +174,39 @@ test("the browser puts the pieces one behind the other (sequence mode)", async (
   sameFrames(packets(file, "video"), packets(all(0), "video").slice(180).map(([t, h]) => [t - 6000, h]), "picture");
 });
 
+test("pieces that do not say where decoding can begin", async () => {
+  const f = film();
+  await f.append(V, init(0));
+  await f.append(A, init(3));
+  // The flags of each picture (in tfhd and trun) are emptied: all of them now pass for key frames.
+  const flagless = (bytes) => {
+    const b = bytes.slice();
+    const view = new DataView(b.buffer);
+    const find = (name) => Buffer.from(b.buffer).indexOf(name) - 4;
+    const tfhd = find("tfhd");
+    const has = view.getUint32(tfhd + 8) & 0xffffff;
+    assert.ok(has & 0x20, "default flags");
+    let at = tfhd + 16;
+    for (const [bit, size] of [[1, 8], [2, 4], [8, 4], [16, 4]]) if (has & bit) at += size;
+    view.setUint32(at, 0);
+    const trun = find("trun");
+    const flags = view.getUint32(trun + 8) & 0xffffff;
+    let row = trun + 16 + (flags & 1 ? 4 : 0);
+    if (flags & 4) view.setUint32(row, 0), (row += 4);
+    const step = [0x100, 0x200, 0x400, 0x800].reduce((n, bit) => n + (flags & bit ? 4 : 0), 0);
+    const inRow = [0x100, 0x200].reduce((n, bit) => n + (flags & bit ? 4 : 0), 0);
+    if (flags & 0x400) for (let i = 0; i < view.getUint32(trun + 12); i++) view.setUint32(row + i * step + inRow, 0);
+    return b;
+  };
+  for (let n = 1; n <= 6; n++) {
+    await f.append(V, flagless(segment(0, n)));
+    await f.append(A, segment(3, n));
+  }
+  const keys = f.runs.filter((r) => r.type === "video").flatMap((r) => [...r.key]);
+  assert.equal(keys.length, 360);
+  assert.deepEqual(keys.flatMap((k, i) => (k ? [i % 30] : [])), Array(12).fill(0), "one each second");
+});
+
 test("what was laid out is compared with what the browser had", async () => {
   const f = film();
   await f.append(V, init(0));

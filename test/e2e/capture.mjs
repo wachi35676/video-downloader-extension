@@ -3,8 +3,7 @@
 // of the file, its data and its time, with the film the page played.
 //
 //   node test/e2e/capture.mjs [--calm] [page…]     --calm: as it plays, nothing jumps
-//
-// A page that is not named here is not run: each says what has to come out.
+//                             hlsjs:long          … and the page with another film
 
 import fs from "node:fs";
 import path from "node:path";
@@ -35,7 +34,10 @@ const PAGES = {
   protected: { offer: false },
   "turns-protected": { error: /DRM|protect/i },
   changes: { error: /another video|other video|errOtherVideo/i },
-  long: { film: "long", timeout: 900_000, only: true }, // when it is asked for by name
+  // Only when asked for by name:
+  long: { film: "long", timeout: 900_000, only: true },
+  shaka: { film: "film", mixed: true, only: true }, // see test/bench/capture.mjs for where these two come from
+  videojs: { film: "film", mixed: true, only: true },
 };
 
 const args = process.argv.slice(2);
@@ -110,8 +112,8 @@ const player = (nth) =>
 let bad = 0;
 try {
   if (calm) await t.worker.evaluate(() => void (globalThis.recordCalmly = true));
-  for (const name of names) {
-    const page = PAGES[name];
+  for (const [name, film] of names.map((n) => n.split(":"))) {
+    const page = { ...PAGES[name], ...(film && { film, timeout: 900_000 }) };
     const { nth = 0 } = page;
     const say = (ok, text) => {
       if (!ok) bad++;
@@ -121,7 +123,7 @@ try {
       errors.length = 0;
       await story();
       const from = site.hits.length;
-      await t.open(`${site.url}/pages/capture-${name}.html`, 800);
+      await t.open(`${site.url}/pages/capture-${name}.html${film ? `?film=${film}` : ""}`, 800);
       const play = async () => page.play && name === "click" && (await t.page.mouse.click(400, 260));
       await play();
       const ready = await until(async () => ((p) => p?.duration > 0 && p.time > 1 && (!page.ready || Math.abs(p.duration - page.ready) < 0.5))(await player(nth)), 30_000);
@@ -132,9 +134,10 @@ try {
       await press(nth);
       if (!(await until(async () => (await state()) === "failed", 60_000))) throw new Error(`no failure to begin with, but ${await state()}`);
       const before = await player(nth);
+      const seen = Date.now();
       const had = new Set(t.files());
-      const clicked = Date.now();
       await press(nth);
+      const clicked = Date.now();
       let recording = false;
       let touched = false;
       if (page.offer === false) {
@@ -168,7 +171,8 @@ try {
       if (field && (await field.inputValue()) !== "typed by a person") wrong.push("the page around the frame was loaded again, too");
       if (!recording) wrong.push("nobody saw it recording");
       if (!after.native || after.own) wrong.push("the recorder is still there");
-      if (!calm && Math.abs(after.time - before.time) > 1.5) wrong.push(`the video is at ${after.time.toFixed(1)} s, it was at ${before.time.toFixed(1)} s`);
+      // It went on until the click.
+      if (!calm && !(after.time > before.time - 0.5 && after.time < before.time + (clicked - seen) / 1000 + 0.5)) wrong.push(`the video is at ${after.time.toFixed(1)} s, it was at ${before.time.toFixed(1)} s ${clicked - seen} ms before the click`);
       const { seconds, mb, video, audio } = probe(path.join(t.downloads, file));
       say(!wrong.length, `${took} s for ${seconds} s, ${mb} MB, ${video}, ${audio}${wrong.length ? ` — ${wrong.join("; ")}` : ""}${errors.length ? ` (page errors: ${errors.slice(0, 2).join(" | ").slice(0, 200)})` : ""}`);
     } catch (e) {

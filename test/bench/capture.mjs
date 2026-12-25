@@ -12,7 +12,9 @@
 //   /capture/stream/<visit>/<film>/   index.m3u8 and index.mpd for real players:
 //                                     a manifest is given out once per visit,
 //                                     a piece only to the page itself
-//   /npm/<path>                       files from node_modules (hls.js, dashjs)
+//   /npm/<path>                       files from node_modules (hls.js, dashjs);
+//                                     Shaka and video.js, which nothing else here
+//                                     needs, from .test/players/node_modules
 //
 // The films are made with ffmpeg on first use.
 
@@ -90,12 +92,13 @@ export function film(name) {
   return dir;
 }
 
-/** One track of a film as one file, to compare with. */
+/** One track of a film as one file, to compare with: all that a page can load of it. */
 export function whole(name, track) {
   const dir = film(name);
   const file = path.join(dir, `whole-${track}${RECIPES[name].webm ? ".webm" : ".mp4"}`);
   if (!fs.existsSync(file)) {
-    const pieces = fs.readdirSync(dir).filter((f) => f.startsWith(`${track}-`)).sort();
+    // Of the sound, ffmpeg leaves a frame or two over for one piece more.
+    const pieces = fs.readdirSync(dir).filter((f) => f.startsWith(`${track}-`)).sort().slice(0, describe(name).pieces);
     fs.writeFileSync(file, Buffer.concat([`init-${track}`, ...pieces].map((f) => fs.readFileSync(path.join(dir, f)))));
   }
   return file;
@@ -149,8 +152,9 @@ export async function serveCapture(port = 0) {
         const body = file(here, "pages", ...parts.slice(1));
         return body ? send(200, TYPES[".html"], body, { "x-frame-options": url.searchParams.has("deny") ? "DENY" : "ALLOWALL" }) : send(404, "text/plain", "");
       }
+      if (parts[0] === "favicon.ico") return res.writeHead(204).end();
       if (parts[0] === "npm") {
-        const body = file(root, "node_modules", ...parts.slice(1));
+        const body = file(root, "node_modules", ...parts.slice(1)) ?? file(path.join(root, ".test/players"), "node_modules", ...parts.slice(1));
         return body ? send(200, TYPES[".js"], body) : send(404, "text/plain", "");
       }
       if (parts[0] !== "capture") return send(404, "text/plain", "");
