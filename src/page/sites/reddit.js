@@ -1,10 +1,97 @@
-// Reddit
+// Reddit: the site itself, old.reddit.com, and posts shown on other sites
+//
+// The player is an element of Reddit's own, <shreddit-player>, with the <video>
+// in its shadow root. What it plays is written on it:
+//   packaged-media-json  whole MP4 files with sound, in several sizes. It comes
+//                        some time after the player, and not for every video. The
+//                        addresses are signed and die after about four hours.
+//   src                  the HLS playlist, or one MP4 when a GIF was posted.
+// The post around it, <shreddit-post>, has its author and title as attributes.
+// Old Reddit writes the playlists on the box around its <video> instead.
 
+import { findAll } from "../replies.js";
 import { site } from "../site.js";
+
+const PLAYER = "shreddit-player, shreddit-player-2, [packaged-media-json], [data-hls-url]";
+
+/** Like closest(), but goes on outside the shadow roots around `node`. */
+function around(node, selector) {
+  for (let at = node; at; at = at.getRootNode().host) {
+    const found = at.closest(selector);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * The files in a `packaged-media-json`, best for sending to people first: H.264
+ * before VP9 (Reddit lists both, VP9 first), then the biggest. Only the name of
+ * the attribute is taken for granted, not the shape of what is in it.
+ */
+export function filesIn(json, now = Date.now()) {
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  const files = findAll(data, (o) => /^https:\/\/[^?#]+\.mp4(\?|$)/.test(o.url)).flatMap(({ url, dimensions }) => {
+    const { pathname, searchParams } = new URL(url);
+    if (searchParams.has("e") && searchParams.get("e") * 1000 < now + 60_000) return []; // too late
+    const name = pathname.split("/").pop(); // m2-res_720p.mp4, m2-vp9-res_720p.mp4
+    const height = dimensions?.height || Number(name.match(/(\d+)p?\.mp4$/)?.[1]) || 0;
+    const width = dimensions?.width || height;
+    return { kind: "file", url, width, height, codec: name.match(/vp9|av1|hevc/)?.[0] ?? "h264" };
+  });
+  const other = (file) => file.codec !== "h264";
+  return files.sort((a, b) => other(a) - other(b) || b.width * b.height - a.width * a.height);
+}
+
+/** What can be saved, from what is written on the player. */
+export function optionsFrom({ packaged, addresses }, now) {
+  const [best, ...rest] = filesIn(packaged, now);
+  const streams = new Set();
+  const files = [];
+  for (const address of addresses) {
+    if (/\/HLSPlaylist\.m3u8|\/DASHPlaylist\.mpd/.test(address)) streams.add(address);
+    else if (/^https:\/\/[^?#]+\.mp4(\?|$)|^https:\/\/[^#]+[?&]format=mp4(&|$)/.test(address)) files.push({ kind: "file", url: address });
+  }
+  // The playlists of a video are always there, also when the files are gone.
+  const id = [best?.url, ...streams].find(Boolean)?.match(/^https:\/\/(?:v|packaged-media)\.redd\.it\/([\w-]+)\//)?.[1];
+  if (id) for (const name of ["HLSPlaylist.m3u8", "DASHPlaylist.mpd"]) streams.add(`https://v.redd.it/${id}/${name}`);
+  return { id, options: [best, ...files, ...[...streams].map((url) => ({ kind: "stream", url })), ...rest].filter(Boolean) };
+}
+
+/** Who posted it and what it is called, wherever this kind of page has that. */
+function names(player) {
+  const comment = around(player, "shreddit-comment");
+  const post = around(player, "shreddit-post") ?? document.getElementById(player.getAttribute("post-id")) ?? (comment && document.querySelector("shreddit-post"));
+  if (post) return [(comment ?? post).getAttribute("author"), post.getAttribute("post-title")];
+  const thing = player.closest(".thing"); // old Reddit
+  if (thing) return [thing.dataset.author, thing.querySelector("a.title")?.textContent];
+  if (!/^embed\.|redditmedia/.test(location.hostname)) return [];
+  return [document.querySelector('a[href*="/user/"]')?.pathname.split("/")[2], document.querySelector("shreddit-embed-title, h1")?.textContent];
+}
 
 site({
   name: "reddit",
-  resolve() {
-    return null; // not written yet: the worker falls back to what the tab loaded
+  resolve(video) {
+    const player = around(video, PLAYER);
+    if (!player) return null;
+    const { hlsUrl, dashUrl } = player.dataset;
+    const { id, options } = optionsFrom({
+      packaged: player.getAttribute("packaged-media-json"),
+      addresses: [player.getAttribute("src"), hlsUrl, dashUrl, player.querySelector("source")?.src].filter(Boolean),
+    });
+    const silent = player.hasAttribute("gif") || player.getAttribute("has-audio") === "false";
+    return {
+      id: id && `reddit:${id}`,
+      title: names(player)
+        .map((text) => text?.trim())
+        .filter((text) => text && text !== "[deleted]")
+        .join(" - "),
+      duration: Number.isFinite(video.duration) ? video.duration : undefined,
+      options: options.map((option) => ({ ...option, silent })),
+    };
   },
 });
