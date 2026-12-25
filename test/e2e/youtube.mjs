@@ -223,17 +223,22 @@ try {
     return `${took} s`;
   });
 
-  await check("a bot check: said so, and nothing else tried", async () => {
-    await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
-    site.answer = ({ url, res }) => {
-      if (url.pathname !== "/youtubei/v1/player") return false;
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you’re not a bot" } }));
-      return true;
-    };
-    const from = site.log.length;
-    await fails("yt_errBotCheck");
-    assert.deepEqual(own(from).filter((e) => !e.path.startsWith("/s/player/")).map((e) => e.path), ["/youtubei/v1/player"]);
-  });
+  for (const [name, reason, key] of [
+    ["a bot check: said so, and nothing else tried", "Sign in to confirm you\u2019re not a bot", "yt_errBotCheck"],
+    ["private, though this person's own player shows it: asked once, without cookies", "This is a private video. Please sign in to verify that you may see it.", "yt_errPrivate"],
+  ])
+    await check(name, async () => {
+      await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
+      site.answer = ({ url, res }) => {
+        if (url.pathname !== "/youtubei/v1/player") return false;
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ playabilityStatus: { status: "LOGIN_REQUIRED", reason } }));
+        return true;
+      };
+      const from = site.log.length;
+      await fails(key);
+      const asked = own(from).filter((e) => !e.path.startsWith("/s/player/"));
+      assert.deepEqual(asked.map((e) => [e.path, e.cookies]), [["/youtubei/v1/player", null]]);
+    });
 
   await check("too many requests (429): the same", async () => {
     await t.open(url(`shorts/${SHORTS[1].id}`), 2500);

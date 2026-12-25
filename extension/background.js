@@ -177,7 +177,6 @@ function readYouTubePage(id) {
     client: { visitorData: client.visitorData, gl: client.gl },
     playerId: script?.match(/\/player\/([\w-]+)\//)?.[1] ?? null,
     signatureTimestamp: config("STS") ?? null,
-    signedIn: !!config("LOGGED_IN"),
     playable: reply?.playabilityStatus?.status === "OK",
     formats: (reply?.streamingData?.adaptiveFormats ?? []).map((f) => [f.itag, f.lastModified]),
   };

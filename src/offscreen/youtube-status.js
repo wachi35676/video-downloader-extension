@@ -33,6 +33,3 @@ export function problemOf(status) {
   if (login) return new Unplayable("yt_errSignIn");
   return new Unplayable("yt_errUnplayable", said.join(": ") || status?.status || "?");
 }
-
-/** A person who is signed in may be allowed to see these. */
-export const needsSignIn = (problem) => ["yt_errPrivate", "yt_errAge", "yt_errMembers", "yt_errPaid", "yt_errSignIn"].includes(problem?.key);

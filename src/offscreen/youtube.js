@@ -9,8 +9,9 @@
 //
 // The page has everything a session needs (visitor id, player version), and
 // its player has the token for this video (extension/youtube-token.js). So a
-// save takes one request to YouTube before the download itself, and that one
-// goes without the person's cookies.
+// save takes one request to YouTube before the download itself. None of these
+// requests carries the person's cookies: a video that only they may see is left
+// to the second way (backup()), which goes by their own player's requests.
 
 import { CustomSource, Input, MP4, WEBM } from "mediabunny";
 import { Innertube, Platform, Player } from "youtubei.js/web";
@@ -22,7 +23,7 @@ import { AUDIO_BLOB_TYPE } from "./output.js";
 import { callSandbox } from "./sandbox-bridge.js";
 import { allProtected, chooseFormats } from "./youtube-formats.js";
 import { Gate, RemoteFile, sizeOf } from "./youtube-remote.js";
-import { BotCheck, needsSignIn, problemOf, Unplayable } from "./youtube-status.js";
+import { BotCheck, problemOf, Unplayable } from "./youtube-status.js";
 
 // youtubei.js ships no evaluator for browsers; the sandbox page may eval.
 Platform.shim.eval = (data) => callSandbox("eval", { code: data.output });
@@ -75,7 +76,7 @@ function playerScript(id) {
 
 // The signatures in a reply are made for one version of the player script; the
 // request names it by this number.
-async function askPlayer(id, { page, token, version, client = CLIENT, cookies = false, signal }) {
+async function askPlayer(id, { page, token, version, client = CLIENT, signal }) {
   const own = page?.client ?? {};
   const yt = await Innertube.create({
     lang: "en", // youtube-status.js reads its reasons
@@ -86,7 +87,7 @@ async function askPlayer(id, { page, token, version, client = CLIENT, cookies = 
     retrieve_innertube_config: false,
     retrieve_player: false,
     enable_session_cache: false,
-    fetch: (input, init) => fetch(input, { ...init, signal, credentials: cookies ? "include" : "omit" }),
+    fetch: (input, init) => fetch(input, { ...init, signal, credentials: "omit" }),
   });
   yt.session.player = { signature_timestamp: version ?? (await playerScript(page?.playerId)).signature_timestamp };
   try {
@@ -118,14 +119,8 @@ async function open(id, page, tabId, signal) {
   const tokenFor = (files) => askWorker({ type: "youtube-token", tabId, files }).catch(() => null);
   const known = await tokenFor(page?.files ?? []);
   const ask = (options) => askPlayer(id, { page, token: known?.token, version, signal, ...options });
-  let info = await ask();
-  let problem = problemOf(info.playability_status);
-  // Some videos open only for a person's own session. Nothing else is asked
-  // for with their cookies.
-  if (needsSignIn(problem) && page?.signedIn) {
-    info = await ask({ cookies: true });
-    problem = problemOf(info.playability_status);
-  }
+  const info = await ask();
+  const problem = problemOf(info.playability_status);
   if (problem) throw problem;
   const live = info.basic_info.is_live ? await openLive(info, ask, known?.token) : null;
   return { page, info, tokenFor, live, version, ask };
