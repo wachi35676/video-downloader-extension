@@ -26,9 +26,10 @@ export function reasonFor(status) {
 }
 
 /**
- * `get(headers)` makes the request. Gives { kind, ext, size, duration, sound,
- * protected }: `kind` is "file", or "stream" for an HLS or DASH manifest;
- * `sound` and `duration` are null when they could not be told cheaply.
+ * `get(headers, extra)` makes a request; `extra` marks those that only find out
+ * more. Gives { kind, ext, size, duration, sound, protected }: `kind` is "file",
+ * or "stream" for an HLS or DASH manifest; `sound` and `duration` are null when
+ * they could not be told cheaply.
  */
 export async function look(get, url) {
   let res = await get({ Range: `bytes=0-${FIRST - 1}` });
@@ -54,14 +55,13 @@ export async function look(get, url) {
   const found = sniff(start, type);
   if (!found) throw new LookError("notVideo", res.status);
   if (found.kind === "stream") return { kind: "stream" };
-  const file = new Pieces(start, size, partial && ((from, to) => get({ Range: `bytes=${from}-${to}` })));
+  const file = new Pieces(start, size, partial && ((from, to) => get({ Range: `bytes=${from}-${to}` }, true)));
   const known = { duration: null, sound: null, protected: false };
   try {
     if (found.container === "mp4") Object.assign(known, await readMp4(file));
     if (found.container === "webm") Object.assign(known, readWebm(start));
-  } catch (e) {
-    if (e.name === "AbortError" || e.name === "TimeoutError") throw e;
-    // An odd file: let it pass, the browser plays it after all.
+  } catch {
+    // An odd file, or its end came too slowly. It did begin like a video.
   }
   return { kind: "file", ext: found.ext ?? extensionOf(type, res.url || url), size, ...known };
 }

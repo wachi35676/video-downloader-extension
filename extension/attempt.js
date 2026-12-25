@@ -36,7 +36,7 @@ const places = { browser: line(10), offscreen: line(5) };
 
 // Milliseconds. A service worker may wait 30 s for an answer, not longer.
 const ANSWER = { more: 12_000, last: 25_000 }; // is there another option after this one?
-const REST = 5_000; // for the end of a file, when its beginning was good
+const EXTRA = 5_000; // to find out more when the beginning was good
 const PATIENCE = { more: 30_000, last: 90_000 }; // without a single byte
 
 /**
@@ -100,15 +100,16 @@ async function choose(save, { signal }) {
 async function lookAt(save, referrer, signal) {
   const { n, option } = save.now;
   const url = option.url.replace(/#.*/s, "") + (referrer ? tagOf(n) : "");
-  let first = save.options.length ? ANSWER.more : ANSWER.last;
-  const get = (headers) => {
-    const time = AbortSignal.timeout(first);
-    first = REST;
+  let extraTime = null;
+  const get = (headers, extra) => {
+    const time = extra ? (extraTime ??= AbortSignal.timeout(EXTRA)) : AbortSignal.timeout(save.options.length ? ANSWER.more : ANSWER.last);
     return fetch(url, { headers, credentials: "include", cache: "no-store", signal: AbortSignal.any([signal, time]) });
   };
   if (referrer) await setRule(n, referrer);
   try {
-    return await look(get, option.url);
+    const found = await look(get, option.url);
+    signal.throwIfAborted();
+    return found;
   } catch (e) {
     if (signal.aborted) throw new Cancelled();
     if (e instanceof LookError) throw new Failure(e.reason === "empty" ? "notVideo" : e.reason, e.message);
@@ -164,19 +165,16 @@ function heard(m, hear) {
   else if (m.type === "stream-progress") hear({ state: m.live || m.recording ? "recording" : "downloading", live: !!m.live, progress: m.live || (m.total === null && !m.progress) ? null : m.progress });
 }
 
-// Jobs whose requests do not all carry the tag, because a library makes them.
-const DOMAINS = {
-  // #if youtube
-  youtube: ["youtube.com", "googlevideo.com"],
-  // #endif
-};
-
 // The page's Referer. A stream's player is a script, and its requests have an Origin too.
 async function setHeaders(save) {
   const { n, option } = save.now;
+  // #if youtube
+  // Asked the way YouTube's own page asks, also for a player embedded elsewhere.
+  // A library makes these requests, so they do not carry the tag.
+  if (option.kind === "youtube") return setRule(n, "https://www.youtube.com/", { origin: true, domains: ["youtube.com", "googlevideo.com"] });
+  // #endif
   const referrer = referrerFor(option.url, save.documentUrl);
-  if (!referrer || option.kind === "capture") return;
-  await setRule(n, referrer, { origin: option.kind !== "file", domains: DOMAINS[option.kind] });
+  if (referrer) await setRule(n, referrer, { origin: option.kind !== "file" });
 }
 
 // --- The browser's download -------------------------------------------------------------
