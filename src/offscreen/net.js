@@ -7,7 +7,7 @@
 // asked for, where the worker's header rule sees it and the server does not:
 // so each job's requests carry the Referer of their own page.
 
-import { mayAsk } from "../../extension/address.js";
+import { fetchFor } from "../../extension/address.js";
 
 const PER_SERVER = 6; // what a browser opens to an HTTP/1.1 server
 const TRIES = 5;
@@ -103,9 +103,6 @@ async function online(signal) {
   for (let waited = 0; globalThis.navigator?.onLine === false && waited < OFFLINE_MS; waited += 1000) await delay(1000, signal);
 }
 
-/** `url` with the job's tag in place of a fragment. */
-export const tagged = (url, tag = "") => url.replace(/#.*/s, "") + tag;
-
 export class Net {
   #controller = new AbortController();
   #parent = null;
@@ -121,7 +118,7 @@ export class Net {
    * `page`: the address of the page this is for; see fetch(). `stall` and
    * `pause` (ms) are shorter in tests.
    */
-  constructor({ tag = "", init = { credentials: "include" }, texts = {}, refusals = 2, page, stall = STALL_MS, pause = 500 } = {}) {
+  constructor({ tag = "", init = {}, texts = {}, refusals = 2, page, stall = STALL_MS, pause = 500 } = {}) {
     Object.assign(this, { tag, init, texts, refusals, page, stall, pause });
   }
 
@@ -150,8 +147,8 @@ export class Net {
 
   /**
    * The browser's fetch() with the job's options. A manifest is text that a
-   * page may have written, and could name the person's router; a server could
-   * send us there. So only what the page itself might ask for is fetched.
+   * page may have written: it could name the person's router, or what another
+   * site shows only to them. See fetchFor() for what is asked, and how.
    *
    * Some sites sign the manifest's address alone (?Policy=…&Signature=…), and
    * their player puts that query behind everything the manifest names.
@@ -171,16 +168,9 @@ export class Net {
     return again;
   }
 
-  async #fetch(url, options) {
-    this.#check(url);
-    const res = await fetch(tagged(url, this.tag), { ...this.init, ...options });
-    try {
-      if (res.url) this.#check(res.url);
-    } catch (e) {
-      res.body?.cancel().catch(() => {});
-      throw e;
-    }
-    return res;
+  #fetch(url, options) {
+    const init = { ...this.init, ...options };
+    return url.startsWith("data:") ? fetch(url, init) : fetchFor(this.page, url, init, this.tag);
   }
 
   get #job() {
@@ -209,11 +199,6 @@ export class Net {
       if (i > most) [best, most] = [manifest, i];
     }
     return best;
-  }
-
-  #check(url) {
-    if (url.startsWith("data:") || mayAsk(url, this.page)) return;
-    throw Object.assign(new Error("the page named an address that is not its own to ask"), { final: true });
   }
 
   #count(bytes) {
