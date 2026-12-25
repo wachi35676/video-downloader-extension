@@ -106,6 +106,13 @@ export function whole(name, track) {
   return file;
 }
 
+/** The best picture and its sound together as MPEG-TS, in the same pieces: ts-0001 … Returns the film's folder. */
+function transport(name) {
+  const dir = film(name);
+  if (!fs.existsSync(path.join(dir, "ts.m3u8"))) ff(dir, "-i", whole(name, "v0"), "-i", whole(name, "a0"), "-map", "0", "-map", "1", "-c", "copy", "-f", "hls", "-hls_time", String(PIECE), "-hls_list_size", "0", "-start_number", "1", "-hls_segment_filename", "ts-%04d", "ts.m3u8");
+  return dir;
+}
+
 function describe(name) {
   const { seconds, webm = false } = RECIPES[name];
   const dir = film(name);
@@ -181,9 +188,9 @@ export async function serveCapture(port = 0) {
         return send(200, "text/plain", id);
       }
       if (area === "once") {
-        const what = tickets.get(name);
+        const [of, what] = tickets.get(name) ?? [];
         tickets.delete(name);
-        return what ? send(200, "application/octet-stream", file(film(what[0]), what[1])) : send(403, "text/plain", "used");
+        return of ? send(200, "application/octet-stream", file(what.startsWith("ts-") ? transport(of) : film(of), what)) : send(403, "text/plain", "used");
       }
       const body = file(film(name), piece);
       if (!body) return send(404, "text/plain", "");

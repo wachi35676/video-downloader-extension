@@ -19,6 +19,7 @@ const PAGES = {
   mixed: { film: "film", mixed: true },
   evicts: { film: "film" },
   sequence: { film: "film" },
+  transport: { film: "film", mixed: true },
   hlsjs: { film: "film", mixed: true },
   dashjs: { film: "film", mixed: true },
   uneven: { film: "uneven" },
