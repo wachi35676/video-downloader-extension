@@ -82,10 +82,13 @@ The last resort is to load the page again and record the video while it plays.
 It is never done without being asked for:
 
 - A button that can offer it sends `canRecord: true` with its "save". If that save
-  fails, and recording could help, its `save-state` has `record: true`.
+  fails, and recording could help, its `save-state` has `record: true`, `takes`
+  (about how many seconds) and, when something was typed that would be lost,
+  `typed: true`. The button says all of that before it can be clicked.
 - When the person agrees, the button sends another "save" with a new `id` and
-  `record: true, look, quick`. It has this one way and no other; a failure does not
-  offer it again.
+  `record: true, look, quick`, and `typed: true` when it had said so. It has this one
+  way and no other; a failure does not offer it again. Only when something was typed
+  since the offer was made, nothing is loaded and the offer comes again, with `typed`.
 - The page is loaded anew meanwhile. The states of such a save therefore go to the
   tab and frame, not to the document that was clicked in, and carry `path` (which
   player it is) and `waiting` (the person has to start it, or an advert is on).
@@ -105,7 +108,11 @@ above; this is what happens after the person has agreed.
    protected video; and never on YouTube, X, Instagram, Facebook, TikTok or Reddit.
    `lookAt(video)` gives `look`, by which the video is recognised once the page is
    there again: its length, the picture at that moment, its place.
-2. `extension/capture.js` registers the recorder for that site, loads the tab again
+2. `extension/capture.js` knows what it would cost the person: `takes(seconds)`, by
+   what was measured, and `typedIn(save)`, whether something typed would be lost. It
+   asks the frames that would be loaded again; they say yes or no, never what it is,
+   and no answer within 3 s counts as yes.
+   After the click it registers the recorder for that site, loads the tab again
    (or only the frame the video is in) and takes the registration away as soon as
    the recorder has spoken. On no other page, and at no other time, is anything of
    it there.

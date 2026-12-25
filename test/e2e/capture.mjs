@@ -35,6 +35,7 @@ const PAGES = {
   frame: { film: "film", inFrame: true },
   embed: { film: "film", inFrame: true },
   click: { film: "film", play: true, loud: true },
+  form: { film: "film", typed: true },
   webm: { film: "webm", play: true, codecs: ["vp9", "opus"] },
   protected: { offer: false },
   "turns-protected": { error: /DRM|protect/i },
@@ -100,6 +101,20 @@ const errors = [];
 t.page.on("pageerror", (e) => errors.push(String(e)));
 t.page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
+/** What the button in the page says, as a screen reader hears it. */
+const words = async () => {
+  const cdp = await t.ctx.newCDPSession(t.page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-video-button]" });
+    const { nodes } = await cdp.send("Accessibility.queryAXTree", { nodeId });
+    return nodes.find((n) => n.role?.value === "button")?.name.value ?? "";
+  } catch {
+    return "";
+  } finally {
+    await cdp.detach();
+  }
+};
 const press = async (nth) => {
   const videos = (await t.videos()).sort((a, b) => a.y - b.y);
   await t.point(videos[nth]);
@@ -141,6 +156,59 @@ const sound = () =>
     return { real: Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "muted").get.call(video), page: video.muted, paused: video.paused };
   });
 
+/**
+ * What counts as typed: the function the worker puts into pages, in the page
+ * "form", after a hand has done something there. Says what came out wrong.
+ */
+async function whatIsTyped() {
+  // The worker's module, with the real browser behind the two calls it makes.
+  globalThis.chrome = {
+    runtime: { onMessage: { addListener() {} }, getURL: () => "" },
+    scripting: {
+      getRegisteredContentScripts: async () => [],
+      executeScript: ({ target, func }) => t.worker.evaluate(`chrome.scripting.executeScript({ target: ${JSON.stringify(target)}, func: ${func}, injectImmediately: true })`),
+    },
+  };
+  const { typedIn } = await import("../../extension/capture.js");
+  const { page } = t;
+  const type = async (id, text = "abc") => (await page.locator(id).click(), page.keyboard.type(text));
+  const leave = () => page.locator("body").click({ position: { x: 5, y: 5 } });
+  const inside = page.frameLocator("iframe").locator("#inner");
+  const cases = {
+    "nothing at all": [() => {}, false],
+    "a name, and left again": [() => type("#name").then(leave), true],
+    "still being typed, copied into the attribute": [() => type("#controlled"), true],
+    "… and left again": [() => type("#controlled").then(leave), true],
+    "a comment": [() => type("#comment").then(leave), true],
+    "a comment that was sent": [() => type("#comment").then(leave).then(() => page.locator("#comment").evaluate((field) => (field.value = ""))), false],
+    "typed and taken out again": [() => type("#controlled", "a").then(() => page.keyboard.press("Backspace")).then(leave), false],
+    "a tick": [() => page.locator("#agree").click(), true],
+    "an answer": [() => page.locator("#answer").click(), true],
+    "a choice": [() => page.locator("#size").focus().then(() => page.keyboard.press("ArrowDown")).then(leave), true],
+    "a file": [() => page.locator("#file").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") }), true],
+    "a search": [() => type("#query").then(leave), false],
+    "the player's volume": [() => page.locator("#volume").focus().then(() => page.keyboard.press("ArrowRight")).then(leave), false],
+    "the player's speed": [() => page.locator("#speed").focus().then(() => page.keyboard.press("ArrowDown")).then(leave), false],
+    "notes in an editor": [() => type("#rich"), true],
+    "in a closed component": [() => type("#closed"), true],
+    "in a frame": [() => inside.click().then(() => page.keyboard.type("abc")), true],
+  };
+  const wrong = [];
+  const at = `${site.url}/pages/capture-form.html`;
+  const frameId = async () => (await t.worker.evaluate(`chrome.scripting.executeScript({ target: { tabId: ${tabId}, allFrames: true }, func: () => 0 })`)).find((f) => f.frameId).frameId;
+  let tabId;
+  for (const [what, [work, expected]] of Object.entries(cases)) {
+    await t.open(at, 100);
+    tabId ??= (await t.worker.evaluate((url) => chrome.tabs.query({ url }), `${site.url}/*`))[0].id;
+    await work();
+    if ((await typedIn({ tabId, frameId: 0 })) !== expected) wrong.push(what);
+    // For a video in the frame, only what is typed in there would be lost.
+    if (what === "a comment" && (await typedIn({ tabId, frameId: await frameId() }))) wrong.push("typed around the frame");
+    if (what === "in a frame" && !(await typedIn({ tabId, frameId: await frameId() }))) wrong.push("typed in the frame");
+  }
+  return { wrong, cases: Object.keys(cases).length + 2 };
+}
+
 let bad = 0;
 try {
   for (const [name, other] of names.map((n) => n.split(":"))) {
@@ -153,6 +221,10 @@ try {
       console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(16)} ${text}`);
     };
     try {
+      if (page.typed) {
+        const { wrong, cases } = await whatIsTyped();
+        say(!wrong.length, `what counts as typed: ${cases - wrong.length} of ${cases}${wrong.length ? `, wrong: ${wrong.join("; ")}` : ""}`);
+      }
       errors.length = 0;
       await story();
       const from = site.hits.length;
@@ -166,6 +238,19 @@ try {
       const loads = () => site.hits.slice(from).filter((h) => h.path === `/pages/capture-${page.inFrame ? "tokens" : file}.html`).length;
       await press(nth);
       if (!(await until(async () => (await state()) === "failed", 60_000))) throw new Error(`no failure to begin with, but ${await state()}`);
+      await t.wait(1000); // it takes no click that was on its way already
+      const says = page.inFrame ? "" : await words();
+      if (page.offer !== false && !page.inFrame && !/reload/i.test(says)) throw new Error(`the offer does not say that the page is loaded again: "${says}"`);
+      if (page.typed) {
+        // Typed after the offer was made: it has to say first what gets lost.
+        if (/typed/i.test(says)) throw new Error(`nothing was typed yet: "${says}"`);
+        await t.page.locator("#comment").click();
+        await t.page.keyboard.type("a long comment");
+        await press(nth);
+        const now = await until(async () => /typed/i.test(await words()) && (await words()), 10_000);
+        await t.wait(1000);
+        say(now && loads() === 1, `typed after the offer: loaded ${loads()} time(s), "${says}", then "${now || (await words())}"`);
+      }
       const before = await player(nth);
       const seen = Date.now();
       const had = new Set(t.files());
@@ -187,7 +272,7 @@ try {
         await t.wait(1500);
         const half = await player(then);
         await press(then);
-        const over = await until(async () => (await state()) === "cancelled", 15_000);
+        const over = await until(async () => (await state()) === "idle", 15_000); // as if nothing had been
         await t.wait(1500);
         const left = await player(then);
         const files = await t.worker.evaluate(async () => Array.fromAsync((await navigator.storage.getDirectory()).keys()));

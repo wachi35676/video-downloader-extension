@@ -1,9 +1,53 @@
-// The worker's part of the last resort (src/page/capture.js): loads the page
-// again with the recorder in it.
+// The worker's part of the last resort (src/page/capture.js): what it would
+// cost the person, and loading the page again with the recorder in it.
 //
 // The recorder is registered for the one site, right before, and taken away as
 // soon as it has spoken, so it is in this one loading and nowhere else. A frame
 // is loaded again by itself; the page around it stays as it is.
+
+// --- What it would cost ---------------------------------------------------------------
+
+/** About how many seconds it takes to record a video of so many, with the loading of the page. */
+export const takes = (duration) => (duration > 0 ? Math.ceil(5 + duration * 0.4) : undefined);
+
+/** Would something be lost that the person has typed, if the frame with the video were loaded again? */
+export async function typedIn({ tabId, frameId }) {
+  const frames = await Promise.race([
+    chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: whatIsTyped, injectImmediately: true }),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]).catch(() => null);
+  // No answer: a warning too many is better than one too few.
+  return !frames || frames.some(({ result }) => result?.typed && (!frameId || result.frames.includes(frameId)));
+}
+
+// Runs in every frame of the page, in the extension's own world. It says whether
+// there is something, never what, and in which frames it is itself.
+function whatIsTyped() {
+  // Changed by hand, then left again, as the browser itself remembers; the page's
+  // scripts fill in fields, too, and React copies what is typed into `defaultValue`.
+  const changed = (field) => field.matches(":user-valid, :user-invalid");
+  const SEARCH = "[type=search], [role=searchbox], [role=search] *, search *, [name=q], [name=query], [name=search], [name=s]";
+  const isTyped = (field) => {
+    if (!field.checkVisibility()) return false;
+    if (field.localName === "select" || /^(checkbox|radio)$/.test(field.type)) return !!field.form && changed(field);
+    if (field.type === "file") return field.files.length > 0;
+    if (field.localName !== "textarea" && field.localName !== "input") return field.isContentEditable && field.textContent.trim() !== "";
+    if (/^(button|submit|reset|image|range|color)$/.test(field.type) || !field.value || field.matches(SEARCH)) return false;
+    return changed(field) || field.getRootNode().activeElement === field || (field.value !== field.defaultValue && !field.matches(":autofill"));
+  };
+  const roots = [document];
+  // Shadow roots are found on the way.
+  for (const root of roots)
+    for (const element of root.querySelectorAll("*")) {
+      const inner = element.shadowRoot ?? (element instanceof HTMLElement && element.localName.includes("-") ? chrome.dom.openOrClosedShadowRoot(element) : null);
+      if (inner) roots.push(inner);
+    }
+  const frames = [chrome.runtime.getFrameId(window)];
+  for (let around = window; around !== around.parent; around = around.parent) frames.push(chrome.runtime.getFrameId(around.parent));
+  return { typed: roots.some((root) => [...root.querySelectorAll("input, textarea, select, [contenteditable]")].some(isTyped)), frames };
+}
+
+// --- Loading it again -----------------------------------------------------------------
 
 const SCRIPTS = "capture";
 

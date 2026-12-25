@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><title>A video with fields to fill in</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}form,p{margin:8px 0}</style>
+<video autoplay muted controls></video>
+<search><input id="query" aria-label="Search"></search>
+<form onsubmit="return false">
+  <input id="name" aria-label="Name" value="from the server">
+  <input id="controlled" aria-label="City">
+  <textarea id="comment" aria-label="Comment" rows="1"></textarea>
+  <label><input type="checkbox" id="agree"> I agree</label>
+  <label><input type="radio" name="answer" id="answer"> The first</label>
+  <select id="size" aria-label="Size"><option>S<option>M<option>L</select>
+  <input type="file" id="file" aria-label="File">
+  <input type="hidden" id="token"><input id="unseen" style="display:none">
+</form>
+<p><input type="range" id="volume" aria-label="Volume"> <select id="speed" aria-label="Speed"><option>1<option>1.5<option>2</select>
+<div id="rich" contenteditable="true" aria-label="Notes" style="border:1px solid;min-height:20px"></div>
+<x-field id="closed" style="display:block;height:30px"></x-field>
+<iframe width="300" height="60" srcdoc="<textarea id=inner aria-label=Inside></textarea>"></iframe>
+<script>
+const $ = (id) => document.getElementById(id);
+// What pages do by themselves: tokens, volumes, fields nobody sees.
+$("token").value = "abc";
+$("unseen").value = "abc";
+$("volume").value = 20;
+// As React does it: what is typed is copied into the attribute.
+$("controlled").addEventListener("input", (e) => (e.target.defaultValue = e.target.value));
+$("closed").attachShadow({ mode: "closed" }).innerHTML = '<input aria-label="In a component" style="width:200px;height:20px">';
+</script>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+play(document.querySelector("video"), { film: "film", way: ways.once });
+</script>
