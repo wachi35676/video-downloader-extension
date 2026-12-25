@@ -23,16 +23,20 @@ export async function frameNow(t, video) {
         const v = all.map((e) => ({ e, r: e.getBoundingClientRect() })).sort((a, b) => Math.hypot(a.r.x - x, a.r.y - y) - Math.hypot(b.r.x - x, b.r.y - y))[0]?.e;
         if (!v || !v.videoWidth) return null;
         const c = document.createElement("canvas");
-        c.width = c.height = side;
+        const fine = side * 8; // averaged below; drawing it this small at once would pick single pixels
+        c.width = c.height = fine;
         const g = c.getContext("2d", { willReadFrequently: true });
+        g.imageSmoothingQuality = "high";
         const time = await new Promise((done) => {
           const late = setTimeout(() => done(v.currentTime), 700);
           v.requestVideoFrameCallback?.((_, m) => (clearTimeout(late), done(m.mediaTime)));
         });
-        g.drawImage(v, 0, 0, side, side);
+        g.drawImage(v, 0, 0, fine, fine);
         try {
-          const d = g.getImageData(0, 0, side, side).data;
-          return { time, duration: v.duration, grey: Array.from({ length: side * side }, (_, i) => Math.round(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2])) };
+          const d = g.getImageData(0, 0, fine, fine).data;
+          const grey = Array(side * side).fill(0);
+          for (let i = 0; i < fine * fine; i++) grey[(Math.floor(i / fine) >> 3) * side + ((i % fine) >> 3)] += (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 64;
+          return { time, duration: v.duration, grey: grey.map(Math.round) };
         } catch {
           return { time, duration: v.duration, grey: null }; // another site's file: not readable
         }
