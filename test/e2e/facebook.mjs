@@ -3,7 +3,7 @@
 // video, whole, with sound where the original has it.
 //
 //   node test/e2e/facebook.mjs                all of the pages below
-//   node test/e2e/facebook.mjs reels post     only these (short and feed exist as well)
+//   node test/e2e/facebook.mjs reels post     only these
 //   node test/e2e/facebook.mjs <address>      any other page; every video in view is saved
 //
 // Facebook is strict with visitors who are not signed in: this loads each page
@@ -29,12 +29,9 @@ const PAGES = {
   reels: { url: reel("1195289147628387"), next: 2 },
   reels2: { url: reel("3374378306034214"), next: 2 },
   reels3: { url: reel("1182078910952515"), next: 2 },
+  feed: { url: "https://www.facebook.com/watch/", each: 6 }, // players side by side, whatever is popular now
+  short: { url: "https://fb.watch/a6Hq7Wq__5", id: "637638560246579", later: true }, // a short link, open before the extension is there
   live: { url: "https://www.facebook.com/watch/live/", live: true }, // whatever is live now
-};
-// Not part of the usual run: more kinds of pages, whose videos may be gone one day.
-const MORE = {
-  short: { url: "https://fb.watch/a6Hq7Wq__5", id: "637638560246579" }, // a short link
-  feed: { url: "https://www.facebook.com/watch/" },
 };
 
 const args = process.argv.slice(2);
@@ -48,12 +45,13 @@ const idIn = (address) => address.match(/(?:\/reel\/|\/videos\/(?:[^/?]+\/)?|[?&
 
 class LoginWall extends Error {}
 
+const invitation = (t) => t.page.locator('div[role="dialog"]').filter({ has: t.page.locator('input[name="pass"]') });
+
 /** Closes the invitation to sign in when it can be closed. When Facebook insists, this stops. */
 async function mayStay(t) {
   if (/^\/(login|checkpoint)/.test(new URL(t.page.url()).pathname)) throw new LoginWall();
-  const dialog = t.page.locator('div[role="dialog"]').filter({ has: t.page.locator('input[name="pass"]') });
-  if (!(await dialog.count().catch(() => 0))) return;
-  const close = dialog.locator('[aria-label="Close"]').first();
+  if (!(await invitation(t).count().catch(() => 0))) return;
+  const close = invitation(t).locator('[aria-label="Close"]').first();
   if (!(await close.count())) throw new LoginWall();
   await close.click({ timeout: 4000 }).catch(() => {});
   await t.wait(800);
@@ -72,6 +70,43 @@ async function players(t, { not, patience = 45_000 } = {}) {
     }
   }
   return [];
+}
+
+/**
+ * On a page with many players: goes to the next one down the page that was not
+ * looked at yet. Gives it with the id in the link around or below it.
+ */
+async function nextDown(t) {
+  const target = await t.page.evaluate(() => {
+    const done = (window.vdlDone ??= new WeakSet());
+    const video = [...document.querySelectorAll("video")].find((v) => !done.has(v) && v.offsetWidth > 80 && v.offsetHeight > 60);
+    if (!video) return null;
+    done.add((window.vdlNext = video));
+    video.scrollIntoView({ block: "center" });
+    let link;
+    for (let el = video; el && !link; el = el.parentElement) link = el.querySelector('a[href*="v="], a[href*="/videos/"], a[href*="/reel/"]');
+    return { href: link?.href ?? "" };
+  });
+  if (!target) return null;
+  for (const from = Date.now(); Date.now() - from < 30_000; await t.wait(500)) {
+    await mayStay(t);
+    const box = await t.page.evaluate(() => (({ x, y }) => ({ x, y }))(window.vdlNext.getBoundingClientRect()));
+    const video = (await t.videos()).find((v) => Math.hypot(v.x - box.x, v.y - box.y) < 2);
+    if (video) await t.point(video); // it only plays below the pointer
+    if (video?.duration > 0 && video.size !== "0x0") return { video, id: idIn(target.href) };
+  }
+  return { id: idIn(target.href) };
+}
+
+/** Loads the extension again: the open page, which was opened without the site script (see below), gets it and the button now. */
+async function comesLater(t) {
+  const there = () => t.page.evaluate(() => !dispatchEvent(new CustomEvent("vdl:ask", { cancelable: true })));
+  console.log(`the page has ${(await there()) ? "the site script already, so this shows little" : "no site script yet"}`);
+  const before = t.worker;
+  await before.evaluate(() => chrome.runtime.reload()).catch(() => {});
+  for (const from = Date.now(); Date.now() - from < 60_000 && (t.worker === before || !(await there())); await t.wait(200)) {
+    t.worker = t.ctx.serviceWorkers().find((w) => w !== before) ?? before;
+  }
 }
 
 /** Has the player on screen played any sound? Ask the browser, not the site script. */
@@ -132,6 +167,7 @@ async function makeStale(video) {
   return () => video.frame.evaluate(() => (window.vdlFresh(), window.vdlAsked));
 }
 
+const proofs = []; // what was on screen, and the file that was saved: see below
 let clicked = 0; // when the mouse button went up; the page never sees that click
 /** Clicks the button on `video` and checks what was saved. */
 async function check(t, video, { id, seconds, live } = {}) {
@@ -150,6 +186,7 @@ async function check(t, video, { id, seconds, live } = {}) {
   const moments = live ? [1, 3, 5, 7, 9, 11] : [seen?.time];
   const likes = file && !file.error ? moments.map((time) => compare(seen && { ...seen, time }, path.join(t.downloads, file.name))).filter((l) => l != null) : [];
   const like = likes.length ? Math.max(...likes) : null;
+  if (like != null && !live) proofs.push({ id: source?.id, seen, file: path.join(t.downloads, file.name), seconds: file.seconds });
   const length = seen?.duration || seconds;
   const twice = file && live && repeated(path.join(t.downloads, file.name));
   const wrong = [
@@ -189,8 +226,20 @@ try {
   const up = t.page.mouse.up.bind(t.page.mouse);
   t.page.mouse.up = (...a) => ((clicked = Date.now()), up(...a));
   await t.ctx.addInitScript(() => window.addEventListener("vdl:answer", (e) => (window.vdlTest = { at: Date.now(), detail: e.detail }), true));
+  // Where the extension comes later, the site script that is there from the start is not heard.
+  await t.ctx.addInitScript(
+    (ids) => {
+      if (!ids.some((id) => location.search.includes(id))) return;
+      const add = window.addEventListener;
+      window.addEventListener = function (type, ...rest) {
+        if (type !== "vdl:ask") return add.call(this, type, ...rest);
+        window.addEventListener = add;
+      };
+    },
+    Object.values(PAGES).filter((page) => page.later).map((page) => page.id)
+  );
   for (const name of chosen) {
-    const page = PAGES[name] ?? MORE[name] ?? { url: name, all: true };
+    const page = PAGES[name] ?? { url: name, all: true };
     const url = new URL(page.url, bench.url).href;
     countLoad(url);
     await t.open(url, 3000);
@@ -216,11 +265,31 @@ try {
         rows.push(row);
         console.log(row.ok ? "ok  " : "FAIL", name + note, JSON.stringify(row));
       };
-      for (const video of page.all ? videos : videos.slice(0, 1)) add(await check(t, video, page));
+      // The button rightly keeps away while the invitation to sign in lies over the video.
+      const save = async (video, what = page) => {
+        const row = await check(t, video, what);
+        if (!/^no button/.test(row.wrong) || !(await invitation(t).count())) return row;
+        console.log(`${name}: no button behind the invitation to sign in, as it should be; closing that`);
+        await mayStay(t);
+        return check(t, (await t.videos()).find((v) => Math.hypot(v.x - video.x, v.y - video.y) < 40) ?? video, what);
+      };
+      if (page.each) {
+        for (let n = 0, next; n < page.each && (next = await nextDown(t)); n++) {
+          if (next.video) add(await save(next.video, { id: next.id }), ` ${n + 1}`);
+          else console.log(`${name} ${n + 1}: this player shows nothing (${next.id})`);
+          await t.shot(`${name}-${i}-${n + 1}`);
+        }
+        continue;
+      }
+      if (page.later && videos.length) {
+        await comesLater(t);
+        videos = await t.videos();
+      }
+      for (const video of page.all ? videos : videos.slice(0, 1)) add(await save(video));
       if (page.stale && videos.length) {
         countLoad(`/watch/?v=${page.id} (a request of the script)`);
         const asked = await makeStale(videos[0]);
-        const row = await check(t, videos[0], page);
+        const row = await save(videos[0]);
         const requests = await asked();
         add(requests === 1 ? row : { ...row, ok: false, wrong: `${requests} requests instead of 1; ${row.wrong ?? ""}` }, " after days");
       }
@@ -231,6 +300,12 @@ try {
 } finally {
   const starts = rows.filter((r) => r.ok).map((r) => r.startMs).sort((a, b) => a - b);
   console.log(`${rows.filter((r) => r.ok).length} of ${rows.length} right, ${new Set(rows.map((r) => r.id)).size} different videos; downloads started ${starts[0]} to ${starts.at(-1)} ms after the click, median ${starts[Math.floor(starts.length / 2)]} ms`);
+  // Would the comparison have noticed a wrong file? Each picture against the file of another video.
+  const others = proofs.map(({ id, seen }, i) => {
+    const other = [...proofs.slice(i + 1), ...proofs].find((proof) => proof.id !== id);
+    return other ? compare({ ...seen, time: Math.min(seen.time, other.seconds / 2) }, other.file) : 0;
+  });
+  console.log(`pictures on the page against the file of another video: ${others.join(", ")} (1 would be the same)`);
   if (t.logs.length) console.log(t.logs.slice(-15).join("\n"));
   await t.close();
   await bench.close();
