@@ -21,9 +21,24 @@ const playerOf = (video) => fromReact(video, (props) => (Array.isArray(props.imp
 /** Only the id, should the player get its addresses in some other way one day. */
 const idAround = (video) => fromReact(video, (p) => [p.coreVideoPlayerMetaData?.videoFBID, p.videoFBID, p.videoID, p.videoId, p.video?.id].find(isId) ?? null, DEPTH);
 
+/**
+ * The site's own store. A player that is to go on playing in the next view is
+ * drawn from one place for the whole site and only shown inside the post
+ * (GlobalVideoPorts). Should that place not know the store, then the part of
+ * the page does that drew the elements around the player.
+ */
 function storeOf(video) {
-  const environment = fromReact(video, (p) => [p.value?.environment, p.environment].find((e) => typeof e?.getStore === "function") ?? null, DEPTH);
-  return environment?.getStore().getSource() ?? null;
+  for (let node = video; node; ) {
+    const drawn = new Set([node]);
+    const look = (props, fiber) => {
+      drawn.add(fiber.stateNode);
+      return [props.value?.environment, props.environment].find((e) => typeof e?.getStore === "function") ?? null;
+    };
+    const environment = fromReact(node, look, DEPTH);
+    if (environment) return environment.getStore().getSource();
+    while (node && drawn.has(node)) node = node.parentElement;
+  }
+  return null;
 }
 
 const markOf = (video) => video.closest("[data-video-id]")?.dataset.videoId;
