@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Everything through a service worker</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- ?file      the film is a plain address that only the service worker answers (Telegram, WhatsApp)
+     ?manifest  the manifest is one -->
+<video muted loop></video>
+<script type="module">
+  import { $, hls, ready } from "./generic-play.js";
+  await navigator.serviceWorker.register("generic-service-worker.js", { scope: "/" });
+  if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true }));
+  const how = location.search.slice(1);
+  if (how === "file") {
+    $("video").src = "/kept/film.mp4";
+    $("video").play();
+  } else hls($("video"), how === "manifest" ? "/kept/film/master.m3u8" : "/m/film/master.m3u8");
+  ready($("video"));
+</script>

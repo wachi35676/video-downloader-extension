@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>Settings in attributes</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- a: LinkedIn; the player starts with the small one. b: not loaded yet. c: an attribute that names another film. -->
+<video id="a" autoplay muted loop src="/m/film-360.mp4" data-sources="[{&quot;src&quot;:&quot;/m/film-360.mp4&quot;,&quot;type&quot;:&quot;video/mp4&quot;},{&quot;src&quot;:&quot;/m/film.mp4&quot;,&quot;type&quot;:&quot;video/mp4&quot;,&quot;data-bitrate&quot;:500000}]"></video>
+<div class="player" data-config="{&quot;file&quot;:&quot;/m/green.mp4&quot;,&quot;autostart&quot;:false}"><video id="b" muted></video></div>
+<video id="c" autoplay muted loop src="/m/red.mp4" data-next="/m/blue.mp4" data-preview="/m/tiny.mp4"></video>
+<script type="module">import { $, ready } from "./generic-play.js"; ready($("#a"), $("#c"));</script>

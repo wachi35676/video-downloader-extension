@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>A player in a worker</title>
+<style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
+<!-- The MediaSource lives in a worker: the element has no address at all, and nothing the player asks for is in the page's own list. -->
+<video autoplay muted></video>
+<script type="module">
+  import { $, ready } from "./generic-play.js";
+  const worker = new Worker("generic-handle-worker.js");
+  worker.onmessage = ({ data }) => ($("video").srcObject = data);
+  ready($("video"));
+</script>
