@@ -55,7 +55,15 @@ async function takeSlot() {
       const file = path.join(LOCKS, `slot-${i}`);
       try {
         fs.writeFileSync(file, String(process.pid), { flag: "wx" });
-        const free = () => fs.rmSync(file, { force: true });
+        let held = true;
+        const free = () => {
+          // Only one's own: by now the slot may belong to another run.
+          if (!held) return;
+          held = false;
+          try {
+            if (fs.readFileSync(file, "utf8") === String(process.pid)) fs.rmSync(file, { force: true });
+          } catch {}
+        };
         process.on("exit", free);
         return free;
       } catch {
