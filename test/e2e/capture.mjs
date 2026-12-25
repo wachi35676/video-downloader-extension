@@ -2,8 +2,9 @@
 // way a person would: click, accept the offer, wait. Then compares every frame
 // of the file, its data and its time, with the film the page played.
 //
-//   node test/e2e/capture.mjs [--calm] [page…]     --calm: as it plays, nothing jumps
-//                             hlsjs:long          … and the page with another film
+//   node test/e2e/capture.mjs [--calm] [--extension=folder] [page…]
+//
+//   --calm: as it plays, nothing jumps; hlsjs:long: the page with another film
 
 import fs from "node:fs";
 import path from "node:path";
@@ -80,7 +81,7 @@ function compare(file, { film, mixed, codecs = ["h264", "aac"] }) {
 }
 
 const site = await serveCapture();
-let extension = path.join(ROOT, "extension");
+let extension = path.resolve(args.find((a) => a.startsWith("--extension="))?.slice(12) ?? path.join(ROOT, "extension"));
 if (calm) {
   // The button always asks for the quick way: a copy that does not.
   const copy = path.join(ROOT, ".test", "capture-calm");
