@@ -154,6 +154,11 @@ try {
     assert.equal(media.log.length, 1);
   });
 
+  await check("refused, and the player has the whole clip: nobody is told to wait for its token", { refuse: true }, async () => {
+    await t.open(url("shorts/", "short"), 3000);
+    await fails("yt_errRefused");
+  });
+
   await check("no token, and the server wants one: said so", { seconds: 10, startupLimit: 20 }, async () => {
     await t.open(url("watch?v=", "long", "&never&paused"), 2500);
     await fails("yt_errNoToken");

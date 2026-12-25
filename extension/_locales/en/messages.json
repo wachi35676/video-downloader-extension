@@ -192,6 +192,12 @@
   "yt_errRefused": {
     "message": "YouTube refused partway. Play the video in this tab for a while, then try again"
   },
+  "yt_errNotSent": {
+    "message": "YouTube didn't send this video. Reload the page, then try again"
+  },
+  "yt_errReload": {
+    "message": "YouTube wants this page to be reloaded. Reload it, then click again"
+  },
   "yt_errNoId": {
     "message": "The YouTube video ID wasn't found"
   },
