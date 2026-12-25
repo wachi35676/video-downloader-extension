@@ -26,7 +26,7 @@ export async function engineOf(t) {
 
   /**
    * Does one job and saves its file like the worker does. Resolves to
-   * { done | failed, ms, file, messages }. `during(message, key)` hears the
+   * { done | failed, ms, file, messages }. `during(message, engine)` hears the
    * job's messages about ten times a second; `referrer` is for its header rule.
    */
   async function ask(message, { referrer = null, during, limit = 120_000, keep = false } = {}) {
@@ -43,12 +43,12 @@ export async function engineOf(t) {
       );
     }
     const from = Date.now();
-    await tell({ key, tag, init: { credentials: "include", cache: "no-store" }, ...message });
+    await tell({ key, tag, init: { credentials: "include", cache: "no-store" }, page: "http://localhost/", ...message });
     let messages = [];
     let end = null;
     for (let seen = 0; !end && Date.now() - from < limit; await t.wait(100)) {
       messages = await t.worker.evaluate((key) => heard.filter((m) => m.key === key), key);
-      for (; seen < messages.length; seen++) await during?.(messages[seen], key);
+      for (; seen < messages.length; seen++) await during?.(messages[seen], engine);
       end = messages.find((m) => m.type === "stream-done" || m.type === "stream-failed");
     }
     const result = { key, messages, ms: (end?.at ?? Date.now()) - from };
@@ -73,46 +73,44 @@ export async function engineOf(t) {
     if (!keep) await tell({ type: "revoke", key });
     return result;
   }
-  return { ask, tell };
+  const engine = { ask, tell };
+  return engine;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main(process.argv.slice(2));
+const near = (a, b, by) => Math.abs(a - b) <= by;
 
-async function main(args) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+  const [first, ...rest] = process.argv.slice(2);
+  await (first === "one" ? one(...rest) : all(process.argv.slice(2)));
+}
+
+/** `work(engine, t)` in a browser of its own, which is closed again. */
+async function browser(work) {
   const extension = process.env.DIST;
   const t = await start("engine", extension ? { extension } : {});
   try {
-    if (args[0] === "one") {
-      const [, type, ...urls] = args;
-      const engine = await engineOf(t);
-      const quality = process.env.QUALITY ? JSON.parse(process.env.QUALITY) : undefined;
-      const r = await engine.ask({ type, url: urls[0], candidates: urls, exact: urls.length === 2, quality }, { referrer: process.env.REFERRER, limit: 600_000 });
-      console.log(r.failed ? `failed: ${r.failed.reason} ${JSON.stringify(r.failed.error)}` : r.timeout ? "TIMEOUT" : `done after ${r.ms} ms, saved after ${r.savedMs} ms: ${r.file}`);
-      if (r.file) console.log(JSON.stringify({ ...(await probe(r.file)), boxes: boxes(r.file).join(",") }, null, 1));
-      const steps = r.messages.filter((m) => m.type === "stream-progress").map((m) => `${((m.at - r.messages[0].at) / 1000).toFixed(1)}s ${Math.round(m.progress * 100)}% ${Math.round(m.bytes / 1024)}kB`);
-      console.log(steps.join("  "));
-      return;
-    }
-    await cases(t, args);
+    return await work(await engineOf(t), t);
   } finally {
     await t.close();
   }
 }
 
-async function cases(t, wanted) {
+async function one(type, ...urls) {
+  const quality = process.env.QUALITY ? JSON.parse(process.env.QUALITY) : undefined;
+  const r = await browser((engine) => engine.ask({ type, url: urls[0], candidates: urls, exact: urls.length === 2, quality }, { referrer: process.env.REFERRER, limit: 600_000 }));
+  console.log(r.failed ? `failed: ${r.failed.reason} ${JSON.stringify(r.failed.error)}` : r.timeout ? "TIMEOUT" : `done after ${r.ms} ms, saved after ${r.savedMs} ms: ${r.file}`);
+  if (r.file) console.log(JSON.stringify({ ...(await probe(r.file)), boxes: boxes(r.file).join(",") }, null, 1));
+  const steps = r.messages.filter((m) => m.type === "stream-progress").map((m) => `${((m.at - r.messages[0].at) / 1000).toFixed(1)}s ${Math.round(m.progress * 100)}% ${Math.round(m.bytes / 1024)}kB`);
+  console.log(steps.join("  "));
+}
+
+// First every job in the browser, then, without it, a look at the files.
+async function all(wanted) {
   const site = await serve(0, { streams: true });
-  const engine = await engineOf(t);
   const clip = await pictures(path.join(MEDIA, "streams", "clip.mp4"));
   const S = `${site.url}/media/streams`;
-  let bad = 0;
 
-  const check = (name, problems, note = "") => {
-    if (problems.length) bad++;
-    console.log(problems.length ? "FAIL" : "ok  ", name.padEnd(34), problems.join("; ") || note);
-  };
-  const near = (a, b, by) => Math.abs(a - b) <= by;
-
-  /** The clip is whole, in step, and has its index in front. */
+  /** What is wrong with a file that should hold the whole clip, in step, with its index in front. */
   async function whole(r, { sound = true } = {}) {
     const problems = [];
     if (!r.file) return [r.timeout ? "no answer" : `failed: ${JSON.stringify(r.failed)}`];
@@ -129,66 +127,92 @@ async function cases(t, wanted) {
     }
     return problems;
   }
-  const refused = (r, reason, key) => {
+  const refused = (reason, key) => (r) => {
     if (!r.failed) return [r.timeout ? "no answer" : "it saved a file"];
-    const { error } = r.failed;
-    return r.failed.reason === reason && error.key === key ? [] : [`${r.failed.reason} ${error.key}`];
+    return r.failed.reason === reason && r.failed.error.key === key ? [] : [`${r.failed.reason} ${r.failed.error.key}`];
   };
   const guarded = `${site.url}/guarded/streams`;
   const referrer = `${site.url}/pages/x.html`;
+  const stream = (url, more) => ({ type: "stream", url, ...more });
+  const pair = (picture, sound) => ({ type: "media", candidates: [`${S}/${picture}`, `${S}/${sound}`], exact: true });
 
+  // name: [message, options for ask(), what is wrong with the result]
   const list = {
-    "stream: TS": async () => whole(await engine.ask({ type: "stream", url: `${S}/ts/master.m3u8` })),
-    "stream: fMP4, sound apart": async () => whole(await engine.ask({ type: "stream", url: `${S}/apart/master.m3u8` })),
-    "stream: AES-128": async () => whole(await engine.ask({ type: "stream", url: `${S}/aes/index.m3u8` })),
-    "stream: DASH": async () => whole(await engine.ask({ type: "stream", url: `${S}/dash/index.mpd` })),
-    "stream: DASH, one file each": async () => whole(await engine.ask({ type: "stream", url: `${S}/dash-own/sidx.mpd` })),
-    "stream: with a Referer": async () => whole(await engine.ask({ type: "stream", url: `${guarded}/apart/master.m3u8` }, { referrer })),
-    "stream: without one": async () => refused(await engine.ask({ type: "stream", url: `${guarded}/apart/master.m3u8` }), "refused", "errRefused"),
-    "stream: DRM": async () => refused(await engine.ask({ type: "stream", url: `${S}/locked/widevine.m3u8` }), "protected", "errDrm"),
-    "stream: a web page instead": async () => refused(await engine.ask({ type: "stream", url: `${site.url}/page-instead/x.m3u8` }), "other", "errNotVideo"),
-    "stream: sound only": async () => {
-      const r = await engine.ask({ type: "stream", url: `${S}/ts/master.m3u8`, quality: { audioOnly: true } });
-      const p = r.file && (await probe(r.file));
-      return p && !p.picture && p.sound && r.file.endsWith(".m4a") ? [] : [`${r.file} ${JSON.stringify(r.failed ?? p)}`];
-    },
-    "stream: the default language": async () => {
-      const r = await engine.ask({ type: "stream", url: `${S}/choice/languages.m3u8` });
-      const hz = r.file && (await pitch(r.file));
-      return near(hz, 1000, 15) ? [] : [`${hz} Hz`];
-    },
-    "media: a pair": async () => whole(await engine.ask({ type: "media", candidates: [`${S}/pair/picture.mp4`, `${S}/pair/sound.mp4`], exact: true })),
-    "media: a pair without sound": async () => refused(await engine.ask({ type: "media", candidates: [`${S}/pair/picture.mp4`, `${S}/mute.mp4`], exact: true }), "silent", "errNoSound"),
-    "media: silent is right": async () => whole(await engine.ask({ type: "media", candidates: [`${S}/mute.mp4`], exact: true, silent: true }), { sound: false }),
-    "file: as it is": async () => {
-      const r = await engine.ask({ type: "file", url: `${guarded}/big.mp4`, ext: ".mp4" }, { referrer });
-      const same = r.file && fs.readFileSync(r.file).equals(fs.readFileSync(path.join(MEDIA, "streams", "big.mp4")));
-      return same ? [] : [JSON.stringify(r.failed ?? "not the same bytes")];
-    },
-    "file: refused": async () => refused(await engine.ask({ type: "file", url: `${guarded}/big.mp4`, ext: ".mp4" }), "refused", "errRefused"),
-    "stop cancels": async () => refused(await engine.ask({ type: "stream", url: `${site.url}/delay/400/streams/apart/master.m3u8` }, { during: (m, key) => m.type === "stream-progress" && m.bytes && engine.tell({ type: "stop", key }) }), "stopped", "errAborted"),
-    "jobs: the last message, until revoked": async () => {
-      const r = await engine.ask({ type: "stream", url: `${S}/ts/master.m3u8` }, { keep: true });
-      const kept = (await engine.tell({ type: "jobs" })).filter((m) => m.key === r.key);
-      await engine.tell({ type: "revoke", key: r.key });
-      const after = (await engine.tell({ type: "jobs" })).filter((m) => m.key === r.key);
-      return kept.length === 1 && kept[0].type === "stream-done" && !after.length ? [] : [JSON.stringify({ kept, after })];
-    },
-    "live: until stopped": async () => {
-      const r = await engine.ask({ type: "stream", url: `${site.url}/live/${Date.now()}/streams/live-ts/master.m3u8` }, { during: (m, key) => m.type === "stream-progress" && m.live && m.seconds > 9 && engine.tell({ type: "stop", key }) });
-      if (!r.file) return [JSON.stringify(r.failed ?? "no answer")];
-      const p = await probe(r.file);
-      const [f, b] = [await flashes(r.file), await beeps(r.file)];
-      const step = f.filter((x) => b.some((y) => near(x, y, 0.03))).length;
-      return r.messages.some((m) => m.type === "stream-live") && p.seconds > 4 && step >= 3 ? [] : [`${p.seconds} s, flashes ${f}, beeps ${b}`];
-    },
+    "stream: TS": [stream(`${S}/ts/master.m3u8`), {}, whole],
+    "stream: fMP4, sound apart": [stream(`${S}/apart/master.m3u8`), {}, whole],
+    "stream: AES-128": [stream(`${S}/aes/index.m3u8`), {}, whole],
+    "stream: DASH": [stream(`${S}/dash/index.mpd`), {}, whole],
+    "stream: DASH, one file each": [stream(`${S}/dash-own/sidx.mpd`), {}, whole],
+    "stream: slow server": [stream(`${site.url}/delay/300/streams/apart/master.m3u8`), {}, whole],
+    "stream: with a Referer": [stream(`${guarded}/apart/master.m3u8`), { referrer }, whole],
+    "stream: without one": [stream(`${guarded}/apart/master.m3u8`), {}, refused("refused", "errRefused")],
+    "stream: DRM": [stream(`${S}/locked/widevine.m3u8`), {}, refused("protected", "errDrm")],
+    "stream: a web page instead": [stream(`${site.url}/page-instead/x.m3u8`), {}, refused("other", "errNotVideo")],
+    "stream: sound only": [
+      stream(`${S}/ts/master.m3u8`, { quality: { audioOnly: true } }),
+      {},
+      async (r) => {
+        const p = r.file && (await probe(r.file));
+        return p && !p.picture && p.sound && r.file.endsWith(".m4a") ? [] : [`${r.file} ${JSON.stringify(r.failed ?? p)}`];
+      },
+    ],
+    "stream: the default language": [
+      stream(`${S}/choice/languages.m3u8`),
+      {},
+      async (r) => {
+        const hz = r.file && (await pitch(r.file));
+        return near(hz, 1000, 15) ? [] : [`${hz} Hz`];
+      },
+    ],
+    "media: a pair": [pair("pair/picture.mp4", "pair/sound.mp4"), {}, whole],
+    "media: a pair without sound": [pair("pair/picture.mp4", "mute.mp4"), {}, refused("silent", "errNoSound")],
+    "media: silent is right": [{ type: "media", candidates: [`${S}/mute.mp4`], exact: true, silent: true }, {}, (r) => whole(r, { sound: false })],
+    "file: as it is": [
+      { type: "file", url: `${guarded}/big.mp4`, ext: ".mp4" },
+      { referrer },
+      (r) => (r.file && fs.readFileSync(r.file).equals(fs.readFileSync(path.join(MEDIA, "streams", "big.mp4"))) ? [] : [JSON.stringify(r.failed ?? "not the same bytes")]),
+    ],
+    "file: refused": [{ type: "file", url: `${guarded}/big.mp4`, ext: ".mp4" }, {}, refused("refused", "errRefused")],
+    "stop cancels": [
+      stream(`${site.url}/delay/400/streams/apart/master.m3u8`),
+      { during: (m, engine) => m.type === "stream-progress" && m.bytes && engine.tell({ type: "stop", key: m.key }) },
+      refused("stopped", "errAborted"),
+    ],
+    "live: until stopped": [
+      stream(`${site.url}/live/${Date.now()}/streams/live-ts/master.m3u8`),
+      { during: (m, engine) => m.type === "stream-progress" && m.live && m.seconds > 9 && engine.tell({ type: "stop", key: m.key }) },
+      async (r) => {
+        if (!r.file) return [JSON.stringify(r.failed ?? "no answer")];
+        const p = await probe(r.file);
+        const [f, b] = [await flashes(r.file), await beeps(r.file)];
+        const step = f.filter((x) => b.some((y) => near(x, y, 0.03))).length;
+        return r.messages.some((m) => m.type === "stream-live") && p.seconds > 4 && step >= 3 ? [] : [`${p.seconds} s, flashes ${f}, beeps ${b}`];
+      },
+    ],
   };
-  for (const [name, run] of Object.entries(list)) {
-    if (wanted.length && !wanted.some((w) => name.includes(w))) continue;
-    const from = Date.now();
-    const problems = await run().catch((e) => [String(e.stack ?? e)]);
-    check(name, problems, `${Date.now() - from} ms`);
-  }
+  const names = Object.keys(list).filter((name) => !wanted.length || wanted.some((w) => name.includes(w)));
+
+  const { results, kept } = await browser(async (engine) => {
+    const results = new Map();
+    for (const name of names) {
+      const [message, options] = list[name];
+      results.set(name, await engine.ask(message, options));
+    }
+    // The last message of a job stays until it is revoked.
+    const r = await engine.ask(stream(`${S}/ts/master.m3u8`), { keep: true });
+    const own = async () => (await engine.tell({ type: "jobs" })).filter((m) => m.key === r.key).map((m) => m.type);
+    const before = await own();
+    await engine.tell({ type: "revoke", key: r.key });
+    return { results, kept: [...before, ...(await own())] };
+  });
   await site.close();
+
+  let bad = 0;
+  const say = (name, problems, note) => {
+    if (problems.length) bad++;
+    console.log(problems.length ? "FAIL" : "ok  ", name.padEnd(30), problems.join("; ") || note);
+  };
+  for (const [name, r] of results) say(name, await list[name][2](r), `${r.ms} ms`);
+  say("jobs: the last message", kept.join() === "stream-done" ? [] : [kept.join() || "none"], "");
   process.exitCode = bad ? 1 : 0;
 }

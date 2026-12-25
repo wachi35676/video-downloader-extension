@@ -66,6 +66,7 @@ let count = 0;
  * them as they come.
  */
 export async function ask(message, { during } = {}) {
+  message = { page: "http://localhost/", ...message };
   const key = `job-${++count}`;
   const messages = [];
   const startedAt = performance.now();
@@ -91,7 +92,7 @@ export async function ask(message, { during } = {}) {
   if (done) {
     const [{ url, ext }] = done.files;
     file = path.join(folder, `${key}${ext}`);
-    fs.writeFileSync(file, Buffer.from(await resolveObjectURL(url).arrayBuffer()));
+    await fs.promises.writeFile(file, resolveObjectURL(url).stream());
   }
   const kept = answers().find((m) => m.key === key);
   await revoke(key);
