@@ -42,6 +42,7 @@ export const OPTIONS = {
   startupLimit: null, // seconds of media for the start-up token, or for none; after that no media and status 3
   startupStatus: 2, // what it says until then; YouTube has been seen to say 1 as well
   startupEnds: 3, // or that status: somebody saw it stay at 2 for sound alone (googlevideo issue 52)
+  distrusts: false, // the player's real token counts for no more than the start-up one: seen on a watch page
   silentAfter: null, // seconds of media, then replies with nothing in them but part 35
   adWait: null, // ms (or { ms, replies }): a session's first replies have an advert's context, a wait and no media
 
@@ -201,10 +202,12 @@ function mediaOf(format) {
   return [{ ...common, ...init, number: 0, startMs: -1, durationMs: 0 }, ...segments.map((s) => ({ ...common, ...s }))];
 }
 
+const isStartup = (server, request, clip) => server.distrusts || tokenOf(request, clip) !== "real";
+
 /** The media this request is given: init segments first, then by time. */
 function choose({ server, events, request, clip, wanted, ranges }) {
   const time = Number(request.clientAbrState?.playerTimeMs ?? 0);
-  const limits = [tokenOf(request, clip) === "real" ? null : server.startupLimit, server.silentAfter].filter((l) => l !== null);
+  const limits = [isStartup(server, request, clip) ? server.startupLimit : null, server.silentAfter].filter((l) => l !== null);
   const limit = Math.min(Infinity, ...limits) * 1000;
   const media = [];
   let held = 0; // back because of a limit
@@ -370,7 +373,7 @@ function replyParts(context, rng) {
   const advert = server.adWait !== null && server.adWait !== false && session.replies < replies;
   session.replies++;
   const { media, held } = advert || events.refuse ? { media: [], held: 0 } : choose(context);
-  const startup = tokenOf(request, clip) !== "real";
+  const startup = isStartup(server, request, clip);
   const policy = policyPart(server, entry, session, wanted, advert ? ms : server.backoff);
   if (held && !media.length && server.silentAfter !== null) return [policy];
   const over = startup && held > 0 && !media.length;

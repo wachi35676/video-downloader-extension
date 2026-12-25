@@ -37,3 +37,12 @@ test("each reason in words a person can use", () => {
   assert.equal(said("ERROR", "Video unavailable"), "yt_errUnplayable");
   assert.equal(said(undefined, undefined), "yt_errUnplayable");
 });
+
+test("a page in another language: what is not recognised is told in YouTube's own words", () => {
+  const told = (status, reason) => problemOf({ status, reason });
+  const secret = "\u3053\u306e\u52d5\u753b\u306f\u975e\u516c\u958b\u3067\u3059"; // this video is private
+  assert.deepEqual([told("LOGIN_REQUIRED", secret).key, told("LOGIN_REQUIRED", secret).substitutions], ["yt_errUnplayable", [secret]]);
+  assert.equal(told("LOGIN_REQUIRED", "").key, "yt_errSignIn");
+  assert.equal(told("UNPLAYABLE", "Cette vid\u00e9o est disponible \u00e0 la location").key, "yt_errUnplayable");
+  assert.ok(told("LOGIN_REQUIRED", "\u30ed\u30b0\u30a4\u30f3\u3057\u3066 bot \u3067\u306f\u306a\u3044\u3053\u3068\u3092\u78ba\u8a8d") instanceof BotCheck);
+});

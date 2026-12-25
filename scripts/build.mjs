@@ -152,6 +152,9 @@ function writeEdition(name, youtube) {
       if (!youtube) {
         delete manifest.sandbox;
         manifest.content_scripts = manifest.content_scripts.filter((c) => !c.js.includes("dist/sites/youtube.js"));
+        // The Chrome Web Store allows no button on YouTube's videos, wherever they are shown.
+        const button = manifest.content_scripts.find((c) => c.js.includes("dist/button.js"));
+        button.exclude_matches = ["youtube.com", "youtube-nocookie.com", "youtu.be"].map((host) => `*://*.${host}/*`);
         manifest.description = "__MSG_extDescription__";
       }
       fs.writeFileSync(to, JSON.stringify(manifest, null, 2) + "\n");
