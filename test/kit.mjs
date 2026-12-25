@@ -1,0 +1,224 @@
+// Test kit: the installed Microsoft Edge, a throwaway profile, this checkout's
+// extension/, real downloads into .test/<profile>/downloads.
+//
+//   import { start } from "../kit.mjs";
+//   const t = await start("my-profile");
+//   await t.open("https://x.com/NBA/status/…");
+//   console.log(await t.save());        // point, click, wait, ffprobe
+//   await t.close();
+//
+// Windows open off screen, so nobody's desktop is disturbed. At most SLOTS
+// browsers run at once on the machine; start() waits for a free slot, so
+// always close() (also on errors: use try/finally).
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright";
+
+export const ROOT = path.resolve(import.meta.dirname, "..");
+const SLOTS = Number(process.env.VDL_SLOTS ?? 6);
+const LOCKS = path.join(os.tmpdir(), "vdl-browser-slots");
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function takeSlot() {
+  fs.mkdirSync(LOCKS, { recursive: true });
+  for (let said = false; ; await wait(1000)) {
+    for (let i = 0; i < SLOTS; i++) {
+      const file = path.join(LOCKS, `slot-${i}`);
+      try {
+        fs.writeFileSync(file, String(process.pid), { flag: "wx" });
+        const free = () => fs.rmSync(file, { force: true });
+        process.on("exit", free);
+        return free;
+      } catch {
+        try {
+          if (!alive(Number(fs.readFileSync(file, "utf8")))) fs.rmSync(file, { force: true });
+        } catch {}
+      }
+    }
+    if (!said) console.log("(waiting for a free browser slot)");
+    said = true;
+  }
+}
+
+export function probe(file) {
+  try {
+    const j = JSON.parse(
+      execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration,size:stream=codec_type,codec_name,width,height,duration", "-of", "json", file], { encoding: "utf8" })
+    );
+    const s = (type) => j.streams.find((x) => x.codec_type === type);
+    const v = s("video");
+    const a = s("audio");
+    return { name: path.basename(file), seconds: +(+j.format.duration).toFixed(2), mb: +(j.format.size / 1048576).toFixed(2), video: v ? `${v.codec_name} ${v.width}x${v.height}` : null, audio: a?.codec_name ?? null };
+  } catch (e) {
+    return { name: path.basename(file), error: String(e.message).split("\n")[0].slice(0, 200), head: fs.existsSync(file) ? fs.readFileSync(file).subarray(0, 60).toString("latin1") : null };
+  }
+}
+
+/** @param {string} profile a name of your own; profiles are not shared. fresh: start with an empty one. */
+export async function start(profile = "default", { extension = path.join(ROOT, "extension"), size = "1360,900", visible = false, fresh = false, args = [] } = {}) {
+  const freeSlot = await takeSlot();
+  const home = path.join(ROOT, ".test", profile);
+  if (fresh) fs.rmSync(home, { recursive: true, force: true });
+  const downloads = path.join(home, "downloads");
+  const shots = path.join(home, "shots");
+  for (const d of [downloads, shots]) fs.mkdirSync(d, { recursive: true });
+  const prefsFile = path.join(home, "profile", "Default", "Preferences");
+  const prefs = fs.existsSync(prefsFile) ? JSON.parse(fs.readFileSync(prefsFile, "utf8")) : {};
+  prefs.download = { ...prefs.download, default_directory: downloads, prompt_for_download: false, directory_upgrade: true };
+  fs.mkdirSync(path.dirname(prefsFile), { recursive: true });
+  fs.writeFileSync(prefsFile, JSON.stringify(prefs));
+  const ctx = await chromium
+    .launchPersistentContext(path.join(home, "profile"), {
+      channel: "msedge",
+      headless: false,
+      viewport: null,
+      ignoreDefaultArgs: ["--disable-extensions", "--enable-automation"],
+      args: [
+        ...(extension ? [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] : []),
+        `--window-size=${size}`,
+        `--window-position=${visible ? "80,40" : "-3000,20"}`,
+        "--autoplay-policy=no-user-gesture-required",
+        "--mute-audio",
+        ...args,
+      ],
+    })
+    .catch((e) => {
+      freeSlot();
+      throw e;
+    });
+  const page = ctx.pages()[0] ?? (await ctx.newPage());
+  const cdp = await ctx.newCDPSession(page);
+  // Hands downloads back to the browser, so files get the names and "(1)"
+  // suffixes a person would get (Playwright's own handling gives random names).
+  await cdp.send("Browser.setDownloadBehavior", { behavior: "default" });
+  const worker = extension ? (ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker", { timeout: 15_000 }).catch(() => null))) : null;
+  const logs = [];
+  worker?.on?.("console", (m) => logs.push(`worker ${m.type()}: ${m.text()}`));
+  page.on("console", (m) => /video button/.test(m.text()) && logs.push(`page: ${m.text()}`));
+
+  const t = {
+    ctx,
+    page,
+    worker,
+    downloads,
+    shots,
+    logs,
+    wait,
+
+    async open(url, settle = 6000) {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 }).catch((e) => console.log("goto:", e.message.split("\n")[0]));
+      await wait(settle);
+    },
+
+    /** Players in view, biggest first: { x, y, width, height, duration, src, frame }. Looks into frames and open shadow roots. */
+    async videos() {
+      const all = [];
+      for (const frame of page.frames()) {
+        const el = frame === page.mainFrame() ? null : await frame.frameElement().catch(() => null);
+        const off = el ? await el.boundingBox().catch(() => null) : { x: 0, y: 0 };
+        if (!off) continue;
+        const found = await frame
+          .evaluate(() => {
+            const out = [];
+            const visit = (root) => {
+              for (const e of root.querySelectorAll("*")) {
+                if (e.shadowRoot) visit(e.shadowRoot);
+                if (e.localName !== "video") continue;
+                const r = e.getBoundingClientRect();
+                out.push({ x: r.x, y: r.y, width: r.width, height: r.height, duration: e.duration, time: e.currentTime, src: (e.currentSrc || "").slice(0, 120), size: `${e.videoWidth}x${e.videoHeight}` });
+              }
+            };
+            visit(document);
+            return out;
+          })
+          .catch(() => []);
+        for (const v of found) all.push({ ...v, x: v.x + off.x, y: v.y + off.y, frame });
+      }
+      const h = await page.evaluate(() => innerHeight);
+      return all.filter((v) => v.width > 80 && v.height > 60 && v.y < h - 40 && v.y + v.height > 40).sort((a, b) => b.width * b.height - a.width * a.height);
+    },
+
+    /** Moves over a player the way a hand does. */
+    async point(video) {
+      video ??= (await t.videos())[0];
+      if (!video) throw new Error("no video in view");
+      const h = await page.evaluate(() => innerHeight);
+      const top = Math.max(video.y, 0);
+      const bottom = Math.min(video.y + video.height, h);
+      const x = video.x + video.width / 2;
+      const y = (top + bottom) / 2;
+      await page.mouse.move(x - 30, y - 20);
+      await wait(80);
+      await page.mouse.move(x, y, { steps: 5 });
+      await wait(400);
+      return video;
+    },
+
+    /** The button now, in page coordinates: { x, y, width, height, state } or null. */
+    async button() {
+      for (const frame of page.frames()) {
+        const b = await frame
+          .evaluate(() => {
+            const host = document.querySelector("[data-video-button]");
+            if (!host?.matches(":popover-open")) return null;
+            const r = host.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height, state: host.dataset.state };
+          })
+          .catch(() => null);
+        if (!b) continue;
+        const el = frame === page.mainFrame() ? null : await frame.frameElement();
+        const off = el ? await el.boundingBox() : { x: 0, y: 0 };
+        return { ...b, x: b.x + off.x, y: b.y + off.y };
+      }
+      return null;
+    },
+
+    files: () => fs.readdirSync(downloads).filter((f) => !/\.(crdownload|tmp|part)$/i.test(f)),
+
+    /** Point at a video, click its button, wait for the file. */
+    async save(video, { timeout = 90_000 } = {}) {
+      const v = await t.point(video);
+      const b = await t.button();
+      if (!b) return { error: "no button", video: { ...v, frame: undefined } };
+      const before = new Set(t.files());
+      const from = Date.now();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+      await page.mouse.down();
+      await page.mouse.up();
+      let state = b.state;
+      let file = null;
+      while (Date.now() - from < timeout) {
+        await wait(200);
+        state = (await t.button())?.state ?? state;
+        file = t.files().find((f) => !before.has(f));
+        if ((file && state !== "preparing" && state !== "downloading") || state === "failed") break;
+      }
+      await wait(300);
+      return { took: +((Date.now() - from) / 1000).toFixed(1), state, player: +v.duration?.toFixed?.(2) || v.duration, file: file ? probe(path.join(downloads, file)) : null };
+    },
+
+    async shot(name) {
+      const file = path.join(shots, `${name}.png`);
+      await page.screenshot({ path: file });
+      return file;
+    },
+
+    async close() {
+      await ctx.close().catch(() => {});
+      freeSlot();
+    },
+  };
+  return t;
+}

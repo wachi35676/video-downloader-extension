@@ -6,7 +6,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "package": "node scripts/build.mjs package"
+    "package": "node scripts/build.mjs package",
+    "test": "node --test \"test/unit/**/*.test.mjs\"",
+    "bench": "node test/bench/smoke.mjs"
   },
   "dependencies": {
     "googlevideo": "^4.1.1",
@@ -16,6 +18,9 @@
     "youtubei.js": "^18.1.0"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "dashjs": "^5.3.0",
+    "esbuild": "^0.25.0",
+    "hls.js": "^1.7.5",
+    "playwright": "^1.66.1"
   }
 }

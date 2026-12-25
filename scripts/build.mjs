@@ -20,9 +20,10 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const extDir = path.join(root, "extension");
 
 const BLOCK = /^[ \t]*(?:\/\/ #if (\w+)|<!-- #if (\w+) -->)[ \t]*\n([\s\S]*?)^[ \t]*(?:\/\/ #endif|<!-- #endif -->)[ \t]*\n/gm;
@@ -45,11 +46,22 @@ const editionPlugin = (flags) => ({
   },
 });
 
+// One bundle per site script, so a page only gets its own site's.
+const siteScripts = (youtube) =>
+  fs
+    .readdirSync(path.join(root, "src/page/sites"))
+    .filter((f) => f.endsWith(".js"))
+    .map((f) => f.slice(0, -3))
+    .filter((name) => youtube || name !== "youtube");
+
 function bundleOptions(outdir, { youtube, dev }) {
   return {
-    entryPoints: youtube
-      ? { offscreen: "src/offscreen/main.js", sandbox: "src/sandbox/main.js" }
-      : { offscreen: "src/offscreen/main.js" },
+    entryPoints: {
+      offscreen: "src/offscreen/main.js",
+      button: "src/button/main.js",
+      ...Object.fromEntries(siteScripts(youtube).map((name) => [`sites/${name}`, `src/page/sites/${name}.js`])),
+      ...(youtube && { sandbox: "src/sandbox/main.js" }),
+    },
     absWorkingDir: root,
     bundle: true,
     format: "iife",
@@ -123,6 +135,7 @@ function writeEdition(name, youtube) {
       delete manifest.externally_connectable;
       if (!youtube) {
         delete manifest.sandbox;
+        manifest.content_scripts = manifest.content_scripts.filter((c) => !c.js.includes("dist/sites/youtube.js"));
         manifest.description = "__MSG_extDescription__";
       }
       fs.writeFileSync(to, JSON.stringify(manifest, null, 2) + "\n");
@@ -146,7 +159,9 @@ if (args[0] === "package") {
     await bundle(path.join(out, "dist"), { youtube, dev: false });
     const zip = path.join(root, "build", `video-downloader-${name}-${version}.zip`);
     fs.rmSync(zip, { force: true });
-    execFileSync("zip", ["-qr", zip, "."], { cwd: out });
+    // Windows has no zip, but its tar (bsdtar) writes zip files.
+    if (process.platform === "win32") execFileSync("C:/Windows/System32/tar.exe", ["-a", "-cf", zip, "."], { cwd: out });
+    else execFileSync("zip", ["-qr", zip, "."], { cwd: out });
     console.log(`${name}: ${path.relative(root, zip)}`);
   }
 } else {

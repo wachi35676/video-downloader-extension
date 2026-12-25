@@ -1,0 +1,3 @@
+<!doctype html><meta charset="utf-8"><title>A Blob address</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000}</style>
+<video autoplay muted loop></video><script>fetch("/media/b.mp4").then(r=>r.blob()).then(b=>document.querySelector("video").src=URL.createObjectURL(b))</script>

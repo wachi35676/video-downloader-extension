@@ -17,8 +17,61 @@
     "<all_urls>"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
+  "content_scripts": [
+    {
+      "js": ["dist/button.js"],
+      "matches": ["<all_urls>"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "js": ["dist/sites/x.js"],
+      "matches": ["*://*.x.com/*", "*://*.twitter.com/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/instagram.js"],
+      "matches": ["*://*.instagram.com/*", "*://*.threads.com/*", "*://*.threads.net/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/facebook.js"],
+      "matches": ["*://*.facebook.com/*", "*://*.messenger.com/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/youtube.js"],
+      "matches": ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/tiktok.js"],
+      "matches": ["*://*.tiktok.com/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "js": ["dist/sites/reddit.js"],
+      "matches": ["*://*.reddit.com/*", "*://*.redditmedia.com/*"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ],
   "action": {
     "default_title": "__MSG_extName__",
     "default_popup": "popup.html",

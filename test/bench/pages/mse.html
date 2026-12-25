@@ -1,0 +1,3 @@
+<!doctype html><meta charset="utf-8"><title>MediaSource without a manifest</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000}</style>
+<video autoplay muted loop></video><script>const v=document.querySelector("video"),m=new MediaSource;v.src=URL.createObjectURL(m);m.onsourceopen=async()=>{const s=m.addSourceBuffer("video/mp4; codecs=\"avc1.42c01e,mp4a.40.2\"");s.appendBuffer(await(await fetch("/media/frag.mp4")).arrayBuffer());s.onupdateend=()=>m.readyState=="open"&&m.endOfStream()}</script>

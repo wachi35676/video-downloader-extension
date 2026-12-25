@@ -16,6 +16,8 @@
 //   streams record until stopped from the popup and don't take a concurrency
 //   slot.
 
+import { next, report } from "./save.js"; // clicks on a video's own button
+
 const CONCURRENCY = 2;
 const STREAM_RULE_ID = 1;
 const TAB_RULE_OFFSET = 2; // tab rule id = tabId + offset, never STREAM_RULE_ID
@@ -68,7 +70,7 @@ const OFFSCREEN_KINDS = [
   // #endif
 ];
 const isOffscreenJob = (job) => OFFSCREEN_KINDS.includes(job.kind);
-const isStreamUrl = (url) => /\.(m3u8|mpd)(\?|#|$)/i.test(url);
+export const isStreamUrl = (url) => /\.(m3u8|mpd)(\?|#|$)/i.test(url);
 const isStreamType = (contentType) => /mpegurl|dash\+xml/i.test(contentType);
 
 // What the browser itself sends for a media request under the default
@@ -148,7 +150,8 @@ chrome.notifications.onClicked.addListener((id) => {
 
 // --- Queue ---------------------------------------------------------------
 
-async function enqueue(jobs) {
+export async function enqueue(jobs) {
+  jobs = jobs.map((j) => ({ ...j, referrer: j.referrer ?? referrerFor(j.url, j.documentUrl) }));
   return withState(async (state) => {
     const known = new Set([...state.queue.map((j) => j.url), ...Object.keys(state.active)]);
     const added = jobs.filter((j) => !known.has(j.url) && known.add(j.url));
@@ -170,7 +173,7 @@ async function pump(state) {
       continue;
     }
     state.queue.splice(i, 1);
-    await (isOffscreenJob(job) ? startStream(state, job, streams.length > 0) : startFile(state, job));
+    await (isOffscreenJob(job) ? startStream(state, job, streams.length > 0) : job.kind === "direct" ? startDirect(state, job) : startFile(state, job));
   }
 }
 
@@ -180,6 +183,30 @@ async function startFile(state, job) {
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [rule.id], addRules: [rule] });
   state.active[job.url] = { job, tabId: tab.id };
   await chrome.tabs.update(tab.id, { url: job.url });
+}
+
+// From the on-video button: an address that needs no Referer goes straight to
+// the browser's own downloads.
+async function startDirect(state, job) {
+  const ext = new URL(job.url).pathname.match(/\.(mp4|m4v|webm|mov|mkv|ogv)$/i)?.[0].toLowerCase() ?? ".mp4";
+  const filename = filePath(job, ext);
+  state.active[job.url] = { job, downloadIds: [] };
+  directFilenames.set(job.url, filename);
+  report(job, "downloading");
+  try {
+    state.active[job.url].downloadIds.push(await chrome.downloads.download({ url: job.url, filename, conflictAction: "uniquify", saveAs: false }));
+  } catch (e) {
+    console.warn("direct download refused", e);
+    delete state.active[job.url];
+    fallBack(job, String(e?.message ?? e));
+  }
+}
+
+// A save from the on-video button failed: try its next option, or say so.
+function fallBack(job, text) {
+  if (!job.save) return false;
+  next(job).then((more) => more || report(job, "failed", { text }));
+  return true;
 }
 
 async function startStream(state, job, ruleInPlace) {
@@ -241,12 +268,20 @@ function findActive(state, pred) {
 // filename given to chrome.downloads.download, so it has to be suggested
 // again. Kept in memory: the worker is busy handling the download meanwhile.
 const blobFilenames = new Map();
+const directFilenames = new Map(); // the same for direct downloads, by address
 
 chrome.downloads.onDeterminingFilename.addListener((download, suggest) => {
   const blobName = blobFilenames.get(download.url);
   if (blobName) {
     blobFilenames.delete(download.url);
     suggest({ filename: blobName, conflictAction: "uniquify" });
+    return;
+  }
+  const directName = directFilenames.get(download.url);
+  if (directName) {
+    directFilenames.delete(download.url);
+    suggest({ filename: directName, conflictAction: "uniquify" });
+    if (/^text\/|json/.test(download.mime)) chrome.downloads.cancel(download.id); // a page, not a video
     return;
   }
   withState(async (state) => {
@@ -278,7 +313,10 @@ chrome.downloads.onChanged.addListener((delta) => {
     const url = findActive(state, (e) => e.downloadId === delta.id || e.downloadIds?.includes(delta.id));
     if (!url) return;
     const entry = state.active[url];
-    if (current === "interrupted") console.warn("download interrupted", entry.job, delta.error?.current);
+    if (current === "interrupted") {
+      console.warn("download interrupted", entry.job, delta.error?.current);
+      fallBack(entry.job, delta.error?.current);
+    } else if (entry.job.save) report(entry.job, "done", { downloadId: delta.id });
     else notify(chrome.i18n.getMessage("notifySaved", entry.job.title), delta.id);
     if (entry.downloadIds) {
       entry.downloadIds = entry.downloadIds.filter((id) => id !== delta.id);
@@ -306,6 +344,7 @@ chrome.runtime.onMessage.addListener((message) => {
   switch (message.type) {
     case "stream-progress":
       if (!message.live) chrome.action.setBadgeText({ text: `${Math.floor(message.progress * 100)}%` });
+      loadState().then(({ active }) => report(active[message.key]?.job, "downloading", { progress: message.progress }));
       break;
 
     case "stream-live":
@@ -336,7 +375,7 @@ chrome.runtime.onMessage.addListener((message) => {
         const entry = state.active[message.key];
         if (!entry) return;
         console.error("stream failed", entry.job, message.error);
-        notify(t(message.error));
+        if (!fallBack(entry.job, t(message.error))) notify(t(message.error));
         await finish(state, message.key);
       });
       break;
