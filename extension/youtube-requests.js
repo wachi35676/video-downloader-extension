@@ -1,6 +1,6 @@
-// What the second way of saving a YouTube video goes by
-// (src/offscreen/youtube-backup.js): the requests of the page's own player,
-// kept whole as they go by, and what that player holds about a video.
+// What saving a YouTube video by the player's own requests needs
+// (src/offscreen/youtube-backup.js): those requests, kept whole as they go by,
+// and what the page's player holds about a video.
 
 import { fields, readRequest, REAL } from "./youtube-token.js";
 
