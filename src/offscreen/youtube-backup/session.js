@@ -182,7 +182,7 @@ export class Session {
       }
     };
     const open = new Map(); // header number -> the segment that is arriving
-    const note = { from: this.#playerMs, at: Date.now(), bytes: 0, segments: [], end: "" };
+    const note = { from: this.#playerMs, at: Date.now(), bytes: 0, segments: [], others: new Set(), end: "" };
     let reader;
     try {
       const res = await overLine(fetch(url.href, { method: "POST", body, credentials: "omit", cache: "no-store", signal: AbortSignal.any([this.signal, line.signal]) }));
@@ -200,14 +200,15 @@ export class Session {
       }
       if (parts.rest) throw new Broken("the reply broke off");
     } catch (e) {
-      note.end = `, ${e.cause ?? e.message}`;
+      note.end = e.cause ?? e.message;
       throw e;
     } finally {
       clearTimeout(timer);
       reader?.cancel().catch(() => {});
       for (const segment of open.values()) this.onBytes(-segment.counted);
       for (const track of this.tracks) if (track.whole) track.out.close();
-      this.story.push(`${n}: from ${note.from} ms, ${note.bytes} bytes in ${Date.now() - note.at} ms: ${note.segments.join(" ") || "no media"}, status ${this.#status}${this.#waitMs ? `, wait ${this.#waitMs} ms` : ""}${note.end}`);
+      const said = [`status ${this.#status}`, this.#waitMs && `wait ${this.#waitMs} ms`, note.others.size && `parts ${[...note.others].join(" ")}`, note.end].filter(Boolean);
+      this.story.push(`${n}: from ${note.from} ms, ${note.bytes} bytes in ${Date.now() - note.at} ms: ${note.segments.join(" ") || "no media"}; ${said.join(", ")}`);
     }
   }
 
@@ -268,6 +269,8 @@ export class Session {
       case PART.LIVE:
       case PART.SEEK:
         throw new Error("this is a live stream");
+      default:
+        note.others.add(type);
     }
   }
 

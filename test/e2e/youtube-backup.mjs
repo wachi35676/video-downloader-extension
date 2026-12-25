@@ -65,6 +65,8 @@ async function check(name, options, run) {
   const from = Date.now();
   media = sabr(options);
   site.answer = clipsOn(media);
+  // A request from an earlier check would do, too: the clips are the same ones.
+  await t.worker.evaluate(() => chrome.storage.session.remove(["ytRequests", "ytTokens"]));
   try {
     const note = await run();
     results.push(true);
@@ -150,7 +152,7 @@ try {
   });
 
   await check("refused: said so, and nothing asked after that", { refuse: true }, async () => {
-    await t.open(url("shorts/", "short"), 7000);
+    await t.open(url("watch?v=", "long"), 7000);
     await fails("yt_errRefused");
     assert.equal(media.log.length, 1);
   });

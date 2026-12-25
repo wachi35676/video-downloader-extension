@@ -68,14 +68,17 @@ const namesOf = ({ media, formats }) => ({ playback: URL.parse(media)?.searchPar
 /**
  * Saves the video of `request` ({ url, tabId, frameId }) and returns it as one
  * file. `newFile()` gives the handle of a temporary file. `onProgress(done,
- * total)` hears of bytes, and at least once a second while there is a reason to
- * wait, so silence means that something is wrong. A UserError tells the person
- * what to do.
+ * total)` hears of bytes, and also while there is a reason to wait (an advert,
+ * the token), so silence means that something is wrong. A UserError tells the
+ * person what to do.
  */
 export async function downloadBackup(request, { quality = {}, newFile, onProgress, signal }) {
   const page = new Page(request, signal);
   if (!page.id) throw new UserError("yt_errNoId");
-  await page.look(PATIENCE.request, (player, ms) => page.asked || (player && (player.status !== "OK" || (!player.more && ms > PATIENCE.paused))));
+  await page.look(PATIENCE.request, (player, ms) => {
+    if (player?.advert) onProgress(0, null);
+    return page.asked || (player && (player.status !== "OK" || (!player.more && ms > PATIENCE.paused)));
+  });
   const { player, asked } = page;
   if (!player) throw new Error("the page's player doesn't know this video");
   const problem = problemOf(player);
@@ -119,8 +122,12 @@ export async function downloadBackup(request, { quality = {}, newFile, onProgres
     over.abort(e);
     for (const pipe of pipes) pipe.close(both.reason);
     await Promise.allSettled(work); // the temporary file is closed then
-    console.warn(`YouTube, the second way: ${both.reason}\n${session.story.join("\n")}`);
+    console.warn(`YouTube, by the player's requests: ${both.reason}\n${session.story.join("\n")}`);
     throw both.reason;
+  } finally {
+    // #if dev
+    globalThis.devLog?.(`YouTube, by the player's requests: ${session.tracks.map((t) => t.key).join(" + ")}, ${asked.real ? "real token" : known.token ? "stand-in token" : "no token"} at first\n${session.story.join("\n")}`);
+    // #endif
   }
 }
 
