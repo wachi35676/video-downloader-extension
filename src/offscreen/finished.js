@@ -2,7 +2,8 @@
 
 import { ALL_FORMATS, Input } from "mediabunny";
 import { sortVersions } from "./choose.js";
-import { UserError } from "./errors.js";
+import { UserError, damaged } from "./errors.js";
+import { mostFrom } from "./guard.js";
 import { joinSegments, joinTracks } from "./join.js";
 import { liveSource, record } from "./live.js";
 import { HttpError, StalledError } from "./net.js";
@@ -35,6 +36,9 @@ export async function writeVideo(job, { quality = {}, promised, silent }, join) 
   }
 }
 
+// `writer`, for what comes in through `net` alone.
+const bounded = (writer, net) => Object.assign(writer, { limit: () => mostFrom(net.received) });
+
 /** A stream by its manifest's address; `plain`: a file rather than a manifest. */
 export async function saveStream(job, url, options = {}) {
   const { quality = {}, plain = false } = options;
@@ -56,7 +60,7 @@ export async function saveStream(job, url, options = {}) {
     const segments = new Segments(net, [plan.picture, plan.sound].filter(Boolean));
     job.progress = () => segments.progress;
     try {
-      const video = await writeVideo(job, { ...options, promised }, (writer, hooks) => joinSegments(plan, segments, writer, hooks));
+      const video = await writeVideo(job, { ...options, promised }, (writer, hooks) => joinSegments(plan, segments, bounded(writer, net), hooks));
       return { ...video, lesser };
     } catch (e) {
       // What is missing in one version may be there in the next.
@@ -99,8 +103,10 @@ export async function saveMedia(job, { candidates, duration, exact = false, qual
     job.total = () => size || null;
     job.progress = () => used.reduce((sum, f) => sum + f.remote.got, 0) / size;
     return await writeVideo(job, { quality, silent, promised }, (writer, hooks) =>
-      joinTracks({ picture: quality.audioOnly ? null : picture?.track, sound: sound?.track }, writer, hooks)
+      joinTracks({ picture: quality.audioOnly ? null : picture?.track, sound: sound?.track }, bounded(writer, job.net), hooks)
     );
+  } catch (e) {
+    throw damaged(e);
   } finally {
     for (const file of files) file.close();
   }

@@ -78,6 +78,9 @@
   "errNotVideo": {
     "message": "サイトから動画ではないデータが返されました"
   },
+  "errDamaged": {
+    "message": "サイトの動画が壊れています"
+  },
   "errEncrypted": {
     "message": "暗号化/DRMのため取得できません: $p1$",
     "placeholders": {
@@ -322,9 +325,6 @@
       }
     }
   },
-  "buttonLetPlay": {
-    "message": "動画を再生したままにしてください"
-  },
   "buttonWaiting": {
     "message": "動画を待っています"
   },
@@ -332,7 +332,13 @@
     "message": "再生すると録画が始まります"
   },
   "buttonRecord": {
-    "message": "ページを再読み込みして録画"
+    "message": "ページを再読み込みして録画（約$TIME$）",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "3 min"
+      }
+    }
   },
   "buttonGone": {
     "message": "この動画はサイトから削除されています"
@@ -343,11 +349,8 @@
   "buttonSilence": {
     "message": "拡張機能が応答しませんでした"
   },
-  "buttonUpdated": {
-    "message": "拡張機能が更新されました"
-  },
   "buttonReload": {
-    "message": "再読み込みしてダウンロード"
+    "message": "ページを再読み込みしてからもう一度試す"
   },
   "qualityTip": {
     "message": "画質"
@@ -449,5 +452,29 @@
   },
   "rec_holes": {
     "message": "動画の一部を読み込めませんでした"
+  },
+  "buttonTyped": {
+    "message": "このページに入力した内容は失われます"
+  },
+  "buttonStopped": {
+    "message": "拡張機能が停止しました"
+  },
+  "buttonKeepOpen": {
+    "message": "ページを開いたままにしてください。クリックで中止"
+  },
+  "buttonAfterAdvert": {
+    "message": "広告のあとに録画が始まります"
+  },
+  "buttonStopping": {
+    "message": "中止しています"
+  },
+  "buttonLesser": {
+    "message": "画質は$LINES$pのみ",
+    "placeholders": {
+      "lines": {
+        "content": "$1",
+        "example": "360"
+      }
+    }
   }
 }

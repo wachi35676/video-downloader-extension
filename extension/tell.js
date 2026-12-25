@@ -26,13 +26,13 @@ const TEXTS = {
 const TELLING = ["offline", "diskFull", "disk", "blocked", "protected", "refused", "gone", "notVideo", "network", "other", "wrong", "silent", "lost"];
 
 /**
- * Why none of the options gave the video: { reason, text, record }. `text` only
- * when it says more than the reason does: "This video is private". `record`:
- * the button may offer to record it.
+ * Why none of the options gave the video: { reason, text, record, takes }.
+ * `text` only when it says more than the reason does: "This video is private".
+ * `record`: the button may offer to record it, and it takes about so many seconds.
  */
 export function verdict(save) {
   const why = reasonOf(save);
-  return { ...why, ...(save.canRecord && RECORDABLE.includes(why.reason) && { record: true }) };
+  return { ...why, ...(save.canRecord && RECORDABLE.includes(why.reason) && { record: true, takes: save.takes }) };
 }
 
 // With these, playing the video through can still work.
@@ -48,10 +48,11 @@ function reasonOf({ failures, why }) {
 
 /**
  * What a button may know of a save. `lesser`: the lines of what was saved, when
- * the site has better. `path` and `waiting` are of a recording: which player,
- * and that the person has to start it.
+ * the site has better. `typed`: to be recorded, the page is loaded again, and
+ * something the person has typed is lost. `path` and `waiting` are of a
+ * recording: which player, and what it waits for, the person or an advert.
  */
-export const view = ({ show: { state, progress = null, paused = false, live = false, silent = false, lesser, reason = null, text = null, record, path, waiting } }) => ({ state, progress, paused, live, silent, lesser, reason, text, record, path, waiting });
+export const view = ({ show: { state, progress = null, paused = false, live = false, silent = false, lesser, reason = null, text = null, record, takes, typed, path, waiting } }) => ({ state, progress, paused, live, silent, lesser, reason, text, record, takes, typed, path, waiting });
 
 const SOON = 3000;
 

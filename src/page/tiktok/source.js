@@ -20,8 +20,9 @@ export function filesOf(video) {
   const files = new Map();
   const add = (address, codec, bitrate, format) => {
     // "dash" is picture only. downloadAddr is never looked at: that file has
-    // TikTok's watermark and an ending of its own.
-    const urls = [...new Set(address?.UrlList)].filter((url) => /^https:\/\//.test(url));
+    // TikTok's watermark and an ending of its own. Their own player asks for
+    // an http: address with https:, too.
+    const urls = [...new Set(address?.UrlList?.map((url) => String(url).replace(/^http:/, "https:")))].filter((url) => /^https:\/\//.test(url));
     if (!urls.length || format === "dash") return;
     // The file the player starts with is mostly listed twice, with the same addresses.
     if (!files.has(urls[0])) files.set(urls[0], { urls, width: address.Width, height: address.Height, bitrate, codec: codec ?? "" });

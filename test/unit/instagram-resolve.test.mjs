@@ -209,12 +209,30 @@ test("no request while the addresses are good", async () => {
   assert.equal(asked.mock.callCount(), 0);
 });
 
-test("the separate picture goes first only when it is much sharper", async () => {
+test("a much sharper picture goes first, if chat apps can play it", async () => {
   const tagged = (lines) => `https://scontent.cdninstagram.com/a.mp4?efg=${encodeURIComponent(btoa(JSON.stringify({ vencode_tag: `xpv_progressive.INSTAGRAM.CLIPS.C3.${lines}.dash_baseline_1_v1` })))}`;
-  const order = async (lines) => kinds(await resolve(page({ duration: lengthOf(reel), above: player({ ...reel, video_versions: [{ url: tagged(lines) }, { url: tagged(lines) }] }) })));
+  /** Which way comes first, for a whole file with so many lines. The manifest's best has 720. */
+  const order = async (lines, change = (xml) => xml) =>
+    kinds(await resolve(page({ duration: lengthOf(reel), above: player({ ...reel, video_versions: [{ url: tagged(lines) }, { url: tagged(lines) }], video_dash_manifest: change(reel.video_dash_manifest) }) })));
   assert.equal(await order(720), "file,media");
-  assert.equal(await order(480), "file,media");
-  assert.equal(await order(360), "media,file"); // the manifest has 720 lines
+  assert.equal(await order(640), "file,media");
+  assert.equal(await order(554), "file,media"); // 1.2996 times
+  assert.equal(await order(553), "media,file"); // 1.302 times
+  assert.equal(await order(480), "media,file");
+  assert.equal(await order(720, (xml) => xml.replaceAll('width="720" height="1280"', 'width="1080" height="1920"')), "media,file");
+  assert.equal(await order("sd"), "file,media"); // not known
+
+  const picture = (codec) => (xml) => xml.replaceAll(/codecs="avc1[^"]*"/g, `codecs="${codec}"`);
+  assert.equal(await order(480, picture("vp09.00.30.08")), "file,media");
+  assert.equal(await order(480, picture("av01.0.04M.08")), "file,media");
+  assert.equal(await order(480, (xml) => xml.replaceAll(/codecs="mp4a[^"]*"/g, 'codecs="opus"')), "file,media");
+
+  // An original without sound: the picture alone, and that is said.
+  const [slide] = dig(fixture("carousel-page"), "carousel_media").filter((media) => media.video_dash_manifest); // 640 lines
+  const silent = await resolve(page({ duration: lengthOf(slide), above: player({ ...slide, video_versions: [{ url: tagged(480) }, { url: tagged(480) }] }) }));
+  assert.equal(kinds(silent), "media,file");
+  assert.equal(silent.silent, true);
+  assert.equal(silent.options[0].candidates.length, 1);
 });
 
 test("live: the manifest's address is all there is", async () => {

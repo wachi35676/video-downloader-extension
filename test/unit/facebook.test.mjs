@@ -159,7 +159,10 @@ test("a made-up title is not used", () => {
   assert.equal(video({ savable_title: { text: "InfoPico's video" } }).title, undefined);
   assert.equal(video({ savable_title: { text: "Control Oftalmológico" } }).title, "Control Oftalmológico");
   assert.equal(video({ video_title: "Gol", savable_title: { text: "x" } }).title, "Gol");
-  assert.equal(video({ title_with_fallback: "Open 14" }).title, "Open 14"); // all that the feed of live streams gives
+  assert.equal(video({ __typename: "Video", name: "Open 14" }).title, "Open 14"); // all that a live stream has
+  assert.equal(video({ __typename: "Video", name: "", savable_title: { text: "InfoPico's video" } }).title, undefined);
+  assert.equal(video({ __typename: "VideoChannel", name: "Sport" }).title, undefined); // the name of something else
+  assert.equal(video({ title_with_fallback: "Open 14" }).title, "Open 14");
   assert.equal(video({ title_with_fallback: "InfoPico was live" }).title, undefined);
 });
 

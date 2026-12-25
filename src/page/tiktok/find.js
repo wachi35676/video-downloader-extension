@@ -19,7 +19,7 @@ export async function findPost(video) {
   const id = sure ?? idInProps(video) ?? idInAddress();
   if (!id) return null;
 
-  post ??= inProps(video, id) ?? piecesInProps(video, id) ?? inJson(document.getElementById(PAGE_DATA)?.textContent, id);
+  post ??= inProps(video, id) ?? ofPlayer(video, id) ?? inJson(document.getElementById(PAGE_DATA)?.textContent, id);
   // Nothing usable here: the post's own page has the same JSON.
   if (!post || isStale(post)) post = (await fromItsPage(id)) ?? post;
   if (!post) return null;
@@ -41,13 +41,14 @@ function idOf(video) {
 const idInAddress = () => location.pathname.match(/^\/(?:embed(?:\/v\d+)?|player\/v\d+)\/(\d+)/)?.[1];
 
 /**
- * Should those names change one day: the closest component that holds a post,
- * or a post's files, if it is only one. The length then has to fit as well.
+ * Small previews can have a plain <video> without such a box, and the names may
+ * change one day: the closest component that holds a post, or is TikTok's
+ * player, if it is only one post. The length then has to fit as well.
  */
 function idInProps(video) {
   const ids = fromReact(video, (props) => {
     const found = new Set(Object.values(props).filter((value) => isPost(value)).map(({ id }) => id));
-    if (props.id && props.bitrateInfo) found.add(props.id);
+    if (props.id && props.videoInfo) found.add(props.id);
     return found.size ? [...found] : null;
   });
   return ids?.length === 1 ? ids[0] : null;
@@ -90,28 +91,8 @@ function inEmbed(video) {
   };
 }
 
-/** Small cards (Explore, profiles, search) hand their player only the files and the caption. */
-function piecesInProps(video, id) {
-  const found = {};
-  fromReact(video, (props) => {
-    if (props.id === id) for (const key of ["bitrateInfo", "videoSource", "desc"]) found[key] ??= props[key];
-  });
-  const { bitrateInfo, videoSource: play, desc } = found;
-  if (!bitrateInfo && !play) return null;
-  return {
-    id,
-    desc,
-    author: userOf(id),
-    video: {
-      duration: play?.duration,
-      bitrateInfo,
-      PlayAddrStruct: play && { UrlList: [play.url].flat(), Width: play.width, Height: play.height },
-      codecType: play?.codecType,
-      bitrate: play?.bitrate,
-      format: play?.format?.toLowerCase(),
-    },
-  };
-}
+/** Small cards (Explore, profiles, search) keep the post to themselves, but TikTok's player gets the files and the caption. */
+const ofPlayer = (video, id) => fromReact(video, (props) => (props.id === id && props.videoInfo ? { id, desc: props.desc, author: userOf(id), video: props.videoInfo } : null));
 
 function inJson(text, id) {
   try {
@@ -140,6 +121,6 @@ function userOf(id) {
 /** Addresses work for two days; a tab can be older than that. */
 function isStale({ video }) {
   const url = String([video.PlayAddrStruct?.UrlList ?? video.playAddr].flat()[0] ?? "");
-  const until = Number(url.match(/[?&]expire=(\d+)/)?.[1] ?? `0x${url.match(/^https:\/\/[^/]+\/[0-9a-f]{32}\/([0-9a-f]{8})\//)?.[1]}`);
+  const until = Number(url.match(/[?&]expire=(\d+)/)?.[1] ?? `0x${url.match(/^https?:\/\/[^/]+\/[0-9a-f]{32}\/([0-9a-f]{8})\//)?.[1]}`);
   return until * 1000 < Date.now();
 }

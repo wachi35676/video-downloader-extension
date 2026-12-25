@@ -86,6 +86,22 @@ export function shadow(host, ...nodes) {
   return host;
 }
 
+/** The elements in `text`, where every one that is opened is closed again. */
+export function html(text) {
+  const plain = (s) => s.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+  const open = [new Node()];
+  for (const [, closing, tag, attributes, words] of text.matchAll(/<(\/?)([\w-]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|([^<]+)/g)) {
+    if (words) open[0].append(plain(words));
+    else if (closing) open.shift();
+    else {
+      const element = h(tag, Object.fromEntries([...attributes.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, name, value]) => [name, plain(value ?? "")])));
+      open[0].append(element);
+      if (!/^(source|img|br)$/.test(tag)) open.unshift(element);
+    }
+  }
+  return open[0].children;
+}
+
 /** Shows `nodes` at `address`. */
 export function page(address, ...nodes) {
   globalThis.location = new URL(address);
