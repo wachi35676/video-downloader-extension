@@ -2,7 +2,6 @@
 // (docs/on-video-button.md).
 
 const REFERRER = "https://www.tiktok.com/";
-const MAX_TITLE = 100; // the worker cuts at 120, without looking what it cuts
 
 /** @returns {Source|null} null for a post without a video: photos with music, a live room */
 export function toSource(post, duration) {
@@ -53,12 +52,12 @@ function optionsOf({ urls, ...file }) {
 
 // --- Title ---------------------------------------------------------------------
 
-/** "user - what they wrote", without the hashtags unless there is nothing else. */
+/** "user - what they wrote", without the hashtags unless there is nothing else. The worker makes a file name of it. */
 export function titleOf({ author, desc, textExtra }) {
   const user = typeof author === "string" ? author : author?.uniqueId;
-  const words = tidy(withoutHashtags(desc ?? "", textExtra));
-  const text = /[\p{L}\p{N}]/u.test(words) ? words : tidy(desc ?? "");
-  return cut([user, text].filter(Boolean).join(" - ")) || undefined;
+  const caption = desc ?? "";
+  const words = withoutHashtags(caption, textExtra);
+  return [user, (/[\p{L}\p{N}]/u.test(words) ? words : caption).trim()].filter(Boolean).join(" - ") || undefined;
 }
 
 function withoutHashtags(text, marks) {
@@ -67,19 +66,4 @@ function withoutHashtags(text, marks) {
   if (!tags?.length) return text.replace(/#\S+/g, " ");
   for (const { start, end } of tags) text = `${text.slice(0, start)} ${text.slice(end)}`;
   return text;
-}
-
-// The browser refuses a file name with a "~" or an invisible character in it:
-// the joiners inside ❤️‍🔥 and 👨‍👩‍👧, the direction marks of Urdu and Arabic.
-const tidy = (text) => text.replace(/\p{Cf}/gu, "").replace(/~/g, "-").replace(/\s+/g, " ").trim();
-
-function cut(text) {
-  if (text.length <= MAX_TITLE) return text;
-  let out = "";
-  for (const { segment } of new Intl.Segmenter().segment(text)) {
-    if (out.length + segment.length > MAX_TITLE) break;
-    out += segment;
-  }
-  const end = text[out.length] === " " ? out.length : out.lastIndexOf(" ");
-  return out.slice(0, end > MAX_TITLE / 2 ? end : undefined).trim();
 }

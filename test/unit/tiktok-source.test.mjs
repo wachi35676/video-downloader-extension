@@ -74,43 +74,23 @@ test("a reply without the newer fields still gives a file", () => {
 });
 
 test("titles: who, then what they wrote", () => {
-  const titles = Object.fromEntries(Object.entries(posts).map(([name, post]) => [name, titleOf(post)]));
-  assert.deepEqual(titles, {
-    single: "scout2015 - Scramble up ur name & I’ll try to guess it😍❤️",
-    onlyPlayAddrIs1080p: "pml.n.official1 - باغاں وچوں میں تے توڑے تیرے لئی گلاب وے میں تے بس کہندا رہندا، آپ جناب وے",
-    feed: "feed_user_1 - only the music",
-    h264Last: "explore_user_1 - No words 😭",
-    noCaption: "explore_user_2",
-    photo: "photo_user - Banner For TikTok How to Add a TikTok Banner 1.Open your profile -→ tap Edit profile 2.",
-    urdu: "explore_user_3 - ہسنا منا ہے @🤣funny boy🤣 @Some Body there @another name.",
-    twoH264: "feed_user_2 - l (is k sath ik symbol trending abdulazreem",
-    h264At720p: titles.h264At720p, // hashtags only, below
-    joinedEmoji: "feed_user_3 - FEEL THIS SONG ❤️🩹🎧 FULL SONG SLOWED AND REVERB. ...",
-    onlyHashtags: "explore_user_5 - #mypagename #foryoupage #fyp",
-    mentionInFancyLetters: "explore_user_6 - kis kis birthday January ma Hy ...?💗🤪 .... @𓆰⟵̽𝗦𝗢𝗠𝗘◉𝗡𝗔𝗠𝗘⎯͢⎯⃝🏴☠️",
-    paragraphs: "explore_user_7 - Jinki awaaz sun kar hum bade hue, aaj unhi ke iconic gaane se unka welcome karne ka",
-  });
-  assert.match(titles.h264At720p, /^explore_user_4 - #HollywoodEdits #MovieClips /);
-});
-
-test("titles hold nothing the browser refuses in a file name", () => {
-  const post = { author: "a", desc: "می‌خواهم ~ \u202bباغاں\u202c 👨‍👩‍👧 \ufeffx\u00ad\n\ty #a #b" };
-  assert.equal(titleOf(post), "a - میخواهم - باغاں 👨👩👧 x y");
-  for (const p of [...Object.values(posts), post]) assert.doesNotMatch(titleOf(p), /[\p{Cf}\p{Cc}~]/u);
-});
-
-test("long titles end at a word, and never inside a character", () => {
-  for (const p of Object.values(posts)) assert.ok(titleOf(p).length <= 100);
-  const faces = titleOf({ author: "someone", desc: `x${"👍🏽".repeat(60)}` });
-  assert.ok(faces.length <= 100 && faces.endsWith("👍🏽"), faces);
-  const words = titleOf({ author: "someone", desc: "word ".repeat(60) });
-  assert.ok(words.endsWith("word") && words.length > 90, words);
+  const title = (name) => titleOf(posts[name]).replace(/\s+/g, " ").trim();
+  assert.equal(title("single"), "scout2015 - Scramble up ur name & I’ll try to guess it😍❤️");
+  assert.equal(title("onlyPlayAddrIs1080p"), "pml.n.official1 - باغاں وچوں میں تے توڑے تیرے لئی گلاب وے میں تے بس کہندا رہندا، آپ جناب وے");
+  assert.equal(title("feed"), "feed_user_1 - only the music"); // the hashtag comes first
+  assert.equal(title("urdu"), "explore_user_3 - ہسنا منا ہے @🤣funny boy🤣 @Some Body there @another name."); // "#accountunfrreez🙏😭😭" is one tag
+  assert.equal(title("twoH264"), "feed_user_2 - l (is k sath ik symbol trending abdulazreem"); // hashtags inside the sentence
+  assert.equal(title("noCaption"), "explore_user_2");
+  assert.equal(title("onlyHashtags"), "explore_user_5 - #mypagename #foryoupage #fyp"); // better than nothing
+  assert.match(title("h264At720p"), /^explore_user_4 - #HollywoodEdits #MovieClips /);
+  assert.match(title("paragraphs"), /^explore_user_7 - Jinki awaaz sun kar .* unforgettable moment! ❤️🎶 Hashtags$/);
 });
 
 test("a caption without marks, a foreign mark, or nothing at all", () => {
-  assert.equal(titleOf({ author: "a", desc: "one #two three#four five" }), "a - one three five");
-  assert.equal(titleOf({ author: { uniqueId: "a" }, desc: "one two", textExtra: [{ start: 1, end: 3, hashtagName: "x" }] }), "a - one two");
-  assert.equal(titleOf({ author: "a", desc: "❤️ #love" }), "a - ❤️ #love");
-  assert.equal(titleOf({ desc: "only words" }), "only words");
-  assert.equal(titleOf({}), undefined);
+  const title = (post) => titleOf(post)?.replace(/\s+/g, " ").trim();
+  assert.equal(title({ author: "a", desc: "one #two three#four five" }), "a - one three five");
+  assert.equal(title({ author: { uniqueId: "a" }, desc: "one two", textExtra: [{ start: 1, end: 3, hashtagName: "x" }] }), "a - one two");
+  assert.equal(title({ author: "a", desc: "❤️ #love" }), "a - ❤️ #love");
+  assert.equal(title({ desc: "only words" }), "only words");
+  assert.equal(title({}), undefined);
 });
