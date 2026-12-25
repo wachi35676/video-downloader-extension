@@ -101,7 +101,7 @@ chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
     // Without a tab: a worker of a page, or this extension's own downloads.
     const owner = d.tabId >= 0 ? d.tabId : /^https?:/.test(d.initiator ?? "") ? "workers" : null;
-    if (owner == null || d.statusCode >= 400) return;
+    if (owner == null || d.statusCode >= 400 || d.url.endsWith("#t=0")) return; // (the last: seen.js reading in the page, see in-page.js)
     const type = d.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
     if (isStreamType(type) || isStreamUrl(d.url)) {
       withStreams((streams) => {
