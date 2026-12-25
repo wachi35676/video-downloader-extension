@@ -24,7 +24,7 @@
 //   named    … and it was told the name (save.js)
 //   wrong    … is something else than what was looked at
 
-import { isWeb } from "./address.js";
+import { isWeb, mayAsk } from "./address.js";
 import { download, drop, findDownload, isNameless, listed, watch } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { doJob, Lost } from "./jobs.js";
@@ -32,11 +32,12 @@ import { look, LookError } from "./look.js";
 import { plainName, sanitize } from "./names.js";
 import { dropRule, referrerFor, setRule, tagOf } from "./rules.js";
 import { readInPage } from "./seen.js";
-import { all, keep, titleOf } from "./store.js";
+import { all, keep, running, titleOf } from "./store.js";
 
 // How many at once. Nobody clicks faster than ten downloads; the offscreen
 // document shares its connections and one thread between its jobs.
-const places = { browser: line(10), offscreen: line(5) };
+const PLACES = { browser: 10, offscreen: 5 };
+const lines = { browser: line(PLACES.browser), offscreen: line(PLACES.offscreen) };
 
 // Milliseconds. A service worker may wait 30 s for an answer, not longer.
 const ANSWER = { more: 12_000, last: 25_000 }; // is there another option after this one?
@@ -81,7 +82,7 @@ async function choose(save, { signal }) {
   // Data the page holds itself. It has no server to ask.
   if (!isWeb(option.url)) return void Object.assign(now, { via: "browser", size: option.size ?? null, ext: option.ext });
 
-  const referrer = referrerFor(option.url, save.documentUrl);
+  const referrer = referrerFor(option.url, save.documentUrl ?? save.pageUrl);
   const leave = await take("browser", save, signal);
   try {
     let found;
@@ -107,9 +108,12 @@ async function lookAt(save, referrer, signal) {
   const { n, option } = save.now;
   const url = option.url.replace(/#.*/s, "") + (referrer ? tagOf(n) : "");
   let extraTime = null;
-  const get = (headers, extra) => {
+  const get = async (headers, extra) => {
     const time = extra ? (extraTime ??= AbortSignal.timeout(EXTRA)) : AbortSignal.timeout(save.options.length ? ANSWER.more : ANSWER.last);
-    return fetch(url, { headers, credentials: "include", cache: "no-store", signal: AbortSignal.any([signal, time]) });
+    const res = await fetch(url, { headers, credentials: "include", cache: "no-store", signal: AbortSignal.any([signal, time]) });
+    if (mayAsk(res.url, save.documentUrl)) return res;
+    res.body?.cancel().catch(() => {});
+    throw new Failure("refused", `led to ${res.url}`);
   };
   if (referrer) await setRule(n, referrer);
   try {
@@ -118,6 +122,7 @@ async function lookAt(save, referrer, signal) {
     return found;
   } catch (e) {
     if (signal.aborted) throw new Cancelled();
+    if (e instanceof Failure) throw e;
     if (e instanceof LookError) throw new Failure(e.reason === "empty" ? "notVideo" : e.reason, e.message);
     throw new Failure(navigator.onLine ? "network" : "offline", e.message);
   } finally {
@@ -135,8 +140,11 @@ async function fetchFile(save, { hear, signal, again }) {
   if (now.file) return;
   const { n, option } = now;
   // A recording takes as long as the film, and mostly waits: it needs no place.
-  const leave = option.kind === "capture" ? () => {} : await take("offscreen", save, signal);
+  // What was there when the document was lost gets all of them: if it was to
+  // blame, it takes nothing down with it this time.
+  const leave = option.kind === "capture" ? () => {} : await take("offscreen", save, signal, save.losses ? PLACES.offscreen : 1);
   try {
+    if (save.losses && running().some((other) => other !== save && other.now?.option.kind === "capture")) throw new Lost();
     const known = again && !!now.job;
     now.job = `${save.key}.${n}`;
     await setHeaders(save);
@@ -152,7 +160,7 @@ async function fetchFile(save, { hear, signal, again }) {
       duration: option.duration ?? save.duration ?? undefined,
       ...pick(option, "candidates", "exact", "silent", "texts", "liveFrom", "quality", "plain", "look", "quick"),
       ...pick(save, "tabId", "frameId"),
-      page: save.pageUrl,
+      page: save.documentUrl ?? "",
     };
     now.file = await doJob(job, (m) => (heard(m, hear), m.type === "stream-live" && leave()), { again: known });
     await keep();
@@ -180,7 +188,7 @@ async function setHeaders(save) {
   // A library makes these requests, so they do not carry the tag.
   if (option.kind === "youtube") return setRule(n, "https://www.youtube.com/", { origin: true, domains: ["youtube.com", "googlevideo.com"] });
   // #endif
-  const referrer = option.kind === "capture" ? null : referrerFor(option.url, save.documentUrl);
+  const referrer = option.kind === "capture" ? null : referrerFor(option.url, save.documentUrl ?? save.pageUrl);
   if (referrer) await setRule(n, referrer, { origin: option.kind !== "file" });
 }
 
@@ -289,33 +297,40 @@ export function nameFor(now, { mime, totalBytes }) {
 
 // --- Places -------------------------------------------------------------------------------
 
+// First come, first served, also when the first one needs more room than there is.
 function line(free) {
   const waiting = [];
+  const next = () => {
+    while (waiting.length && waiting[0].many <= free) {
+      const { many, resolve } = waiting.shift();
+      free -= many;
+      resolve(() => ((free += many), next()));
+    }
+  };
   return {
-    full: () => free <= 0,
-    async take(signal) {
-      if (free > 0) free--;
-      else
-        await new Promise((resolve, reject) => {
-          waiting.push(resolve);
-          signal.addEventListener("abort", () => {
-            const at = waiting.indexOf(resolve);
-            if (at >= 0) waiting.splice(at, 1);
-            reject(new Cancelled());
-          });
+    full: (many) => waiting.length > 0 || free < many,
+    take: (many, signal) =>
+      new Promise((resolve, reject) => {
+        const one = { many, resolve };
+        waiting.push(one);
+        signal.addEventListener("abort", () => {
+          const at = waiting.indexOf(one);
+          if (at >= 0) waiting.splice(at, 1);
+          reject(new Cancelled());
+          next();
         });
-      return () => (waiting.length ? waiting.shift()() : free++);
-    },
+        next();
+      }),
   };
 }
 
-async function take(kind, save, signal) {
-  const wait = places[kind].full();
+async function take(kind, save, signal, many = 1) {
+  const wait = lines[kind].full(many);
   if (wait) {
     save.waiting = true;
     keep();
   }
-  const leave = await places[kind].take(signal);
+  const leave = await lines[kind].take(many, signal);
   if (wait) save.waiting = false;
   let left = false;
   return () => {

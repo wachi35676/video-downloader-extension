@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Browser, guarded, page, refused, silence, status, video } from "./browser.mjs";
+import { Browser, deadly, guarded, leadsTo, page, refused, silence, status, sticky, video } from "./browser.mjs";
 
 const A = "https://cdn.example/a.mp4";
 const B = "https://cdn.example/b.mp4";
@@ -304,6 +304,62 @@ test("the offscreen document crashes: once more, and then the next option", asyn
   saved({ edge, button });
   assert.equal(edge.requests.at(-1).url, A);
 });
+
+// One file is enough to keep the document's only thread busy for good, or to
+// crash the process it shares with the worker.
+for (const [what, bad] of [["gets stuck", sticky], ["crashes, and the worker with it", deadly]]) {
+  const BAD = "https://cdn.example/bad.m3u8";
+  const streams = [1, 2, 3].map((i) => `https://cdn.example/${i}.m3u8`);
+  const servers = { [BAD]: bad, [A]: video(), ...Object.fromEntries(streams.map((url) => [url, video(20e6, { speed: 1e6 })])) };
+  const stream = (url, title) => ({ source: { id: url, title, duration: 10, options: [{ kind: "stream", url }] } });
+
+  test(`the offscreen document ${what}: only the save that did it fails`, async () => {
+    const edge = new Browser(servers);
+    const buttons = streams.map((url, i) => edge.button({ tabId: 10 + i, url: `${SITE}${i}` }));
+    buttons.forEach((button, i) => button.click(stream(streams[i], `Good ${i}`)));
+    await edge.run(3_000);
+    const button = edge.button();
+    button.click(stream(BAD, "Bad"));
+    await edge.run(6 * 60_000);
+    assert.deepEqual([button.state, button.last.reason], ["failed", "other"]);
+    assert.deepEqual(buttons.map((b) => b.state), ["done", "done", "done"]);
+    assert.deepEqual(edge.files.toSorted(), ["Good 0.mp4", "Good 1.mp4", "Good 2.mp4"]);
+    assert.equal(edge.requests.filter((r) => r.url === BAD).length, 2, "once more, and no more");
+    assert.deepEqual([edge.remains, edge.problems], [[], []]);
+    // The next one has nothing to suffer from it.
+    button.click(stream(streams[0], "Later"));
+    await edge.run(60_000);
+    assert.equal(button.state, "done");
+    assert.ok(edge.documents <= 4, `${edge.documents} documents`);
+  });
+
+  test(`the offscreen document ${what}: the next option is tried, and there is an end`, async () => {
+    const edge = new Browser(servers);
+    const button = edge.button();
+    button.click({ source: source({ kind: "stream", url: BAD }, file(A)) });
+    await edge.run(2 * 60_000);
+    saved({ edge, button });
+    // A page that has nothing else to offer: it does not go on for ever.
+    button.click({ source: { ...source(...Array.from({ length: 12 }, () => ({ kind: "stream", url: BAD }))), id: "site:2" } });
+    const before = edge.documents;
+    await edge.run(3 * 60_000);
+    assert.equal(button.state, "failed");
+    assert.equal(edge.documents - before, 3);
+  });
+
+  test(`the offscreen document ${what}: not again beside a recording`, async () => {
+    const edge = new Browser({ ...servers, [SITE + "post/9"]: video(200e6, { speed: 1e6 }) });
+    const recorded = edge.button({ tabId: 9, url: SITE + "post/9" });
+    const button = edge.button();
+    button.click(stream(BAD, "Bad"));
+    await edge.run(100);
+    recorded.click({ record: true, look: {} });
+    await edge.run(6 * 60_000);
+    assert.deepEqual([button.state, recorded.state], ["failed", "done"]);
+    assert.equal(edge.requests.filter((r) => r.url === BAD).length, 1);
+    assert.deepEqual([edge.files.length, edge.remains, edge.problems], [1, [], []]);
+  });
+}
 
 test("the offscreen document is closed when it is not needed any more", async () => {
   const { edge } = await save({ [M3U8]: video() }, { source: source({ kind: "stream", url: M3U8 }) }, 10_000);
@@ -703,6 +759,43 @@ test("an address that is only written in the page is checked like a site's optio
   await edge.run(20_000);
   assert.equal(button.state, "failed");
   assert.ok(!edge.requests.some((r) => r.by !== "seen" && r.url === inside), JSON.stringify(edge.requests));
+});
+
+test("an advert in a page of the person's own network is not a part of it", async () => {
+  const inside = "http://192.168.1.1/a.mp4";
+  const frames = [
+    { url: "https://adverts.example/frame", origin: "https://adverts.example" },
+    { url: "about:srcdoc", origin: "null" }, // sandboxed
+    { url: "about:blank", origin: "https://adverts.example" },
+    { url: "data:text/html,x", origin: "null" },
+  ];
+  for (const frame of frames) {
+    const edge = new Browser({ [inside]: video(), [A]: video() });
+    const button = edge.button({ url: "http://192.168.1.10/start", frameId: 3 });
+    Object.assign(button.sender, frame);
+    button.click({ source: source(file(inside), { kind: "stream", url: inside }, file(A)) });
+    await edge.run(20_000);
+    assert.deepEqual([button.state, [...new Set(edge.requests.map((r) => r.url))]], ["done", [A]], frame.url);
+  }
+  // A frame that such a page has made itself is one.
+  const edge = new Browser({ [inside]: video() });
+  const button = edge.button({ url: "http://192.168.1.10/start", frameId: 3 });
+  Object.assign(button.sender, { url: "about:blank", origin: "http://192.168.1.10" });
+  button.click({ source: source(file(inside)) });
+  await edge.run(20_000);
+  assert.equal(button.state, "done");
+});
+
+test("what a redirect finds in the person's own network is not saved", async () => {
+  const inside = "http://192.168.1.1/a.mp4";
+  const servers = { [A]: leadsTo(inside, video()), [B]: leadsTo("https://other.example/b.mp4", video()), "http://nas.local/c.mp4": leadsTo(inside, video()) };
+  failed(await save(servers, { source: source(file(A)) }), "refused");
+  saved(await save(servers, { source: source(file(A), file(B)) }));
+  const edge = new Browser(servers);
+  const button = edge.button({ url: "http://nas.local/films" });
+  button.click({ source: source(file("http://nas.local/c.mp4")) });
+  await edge.run(20_000);
+  assert.equal(button.state, "done");
 });
 
 test("a page of the person's own network may name its own files", async () => {

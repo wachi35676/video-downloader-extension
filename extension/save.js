@@ -20,7 +20,9 @@
 //   same        tells whether another click means the same video
 //   title       from the site's own script, or the popup
 //   otherTitle  a good guess, for when there is no title
-//   sourceId, duration, documentUrl, pageUrl, tabId, frameId
+//   sourceId, duration, tabId, frameId
+//   documentUrl  of the frame the video is in; null when it has none of its own
+//   pageUrl      of the page in the tab
 //   video       what the button can say about its player, until that was searched
 //   sure        the site's own script knew the video
 //   canRecord   the button could offer to record it; record: that is what was clicked
@@ -29,6 +31,7 @@
 //   noSound     … and then it was
 //   searched    … and what was found is in the options
 //   failures    { reason, text } of the options tried
+//   losses      … and how often the offscreen document was lost with one
 //   now         the attempt that is running (attempt.js)
 //   ids         downloads it has had
 //   trash       … that are to be taken back
@@ -62,15 +65,15 @@ const seconds = (n) => (Number.isFinite(n) && n > 0 ? n : undefined);
 const text = (value, longest) => (typeof value === "string" ? value.slice(0, longest).trim() : "");
 
 /** An option as a page may give it, or null. */
-function readOption(option, pageUrl) {
+function readOption(option, documentUrl) {
   const { kind, url, candidates, duration, silent, referrer } = option ?? {};
   const rest = { duration: seconds(duration), ...(silent === true && { silent }) };
   if (kind === "media") {
     // Picture and sound, just these two: nothing is to be chosen by guessing.
-    const good = Array.isArray(candidates) && candidates.length > 0 && candidates.length <= 8 && candidates.every((c) => mayAsk(c, pageUrl));
+    const good = Array.isArray(candidates) && candidates.length > 0 && candidates.length <= 8 && candidates.every((c) => mayAsk(c, documentUrl));
     return good ? { kind, url: candidates[0], candidates, exact: true, ...rest } : null;
   }
-  if (!KINDS.includes(kind) || !mayAsk(url, pageUrl)) return null;
+  if (!KINDS.includes(kind) || !mayAsk(url, documentUrl)) return null;
   // The Referer is always the page's own; the option only says that it is needed.
   return { kind, url, ...(referrer && { referrer: true }), ...rest };
 }
@@ -78,14 +81,15 @@ function readOption(option, pageUrl) {
 function fromButton(message, sender) {
   const { source, canRecord, record, look, quick } = message;
   const video = { src: "", ...message.video };
-  const documentUrl = [sender.url, sender.origin, sender.tab.url].find(isWeb) ?? null;
+  // about:blank and srcdoc have the origin of whoever made them, a sandboxed frame has none.
+  const documentUrl = [sender.url, sender.origin].find(isWeb) ?? null;
   const pageUrl = isWeb(sender.tab.url) ? sender.tab.url : documentUrl;
   const src = text(video.src, 16_000);
   // By the site's own number for the video, or else by what the player plays.
   // A blob: address can go on to the next video, which has another length.
   const same = source?.id ? `${sender.origin} ${text(source.id, 200)}` : src ? [sender.tab.id, sender.documentId, src, isWeb(src) ? "" : `${sender.tab.url} ${Math.round(video.duration)}`].join(" ") : null;
   const silent = source?.silent === true;
-  const options = (Array.isArray(source?.options) ? source.options : []).slice(0, 20).map((option) => readOption(option, pageUrl)).filter(Boolean);
+  const options = (Array.isArray(source?.options) ? source.options : []).slice(0, 20).map((option) => readOption(option, documentUrl)).filter(Boolean);
   const sure = source?.options?.length > 0;
   // All that ownFile() wants to know; the rest can be a megabyte.
   if (sure) Object.assign(video, { addresses: [], requests: Array.isArray(video.requests) ? video.requests.filter((r) => r?.url === src) : [] });
@@ -106,7 +110,7 @@ function fromButton(message, sender) {
     // When everything else has failed, the person can have the page loaded
     // again and its video recorded: that is another click, with this one option.
     ...(record === true
-      ? { record, searched: true, options: look ? [{ kind: "capture", url: documentUrl, look, quick }] : [] }
+      ? { record, searched: true, options: look ? [{ kind: "capture", url: documentUrl ?? pageUrl, look, quick }] : [] }
       : { canRecord: canRecord === true, options: options.map((option) => (silent ? { ...option, silent } : option)) }),
   };
 }
@@ -225,9 +229,13 @@ async function onward(save) {
   await clear(save);
   save.failures.push(failed);
   if (failed.reason === "silent") save.mute ??= option;
-  // Nothing was wrong with the option when the offscreen document was lost: once more.
-  if (failed.reason === "lost" && !option.again) save.options.unshift({ ...option, again: true });
-  if (FINAL.includes(failed.reason)) Object.assign(save, { options: [], mute: null, searched: true });
+  // It took the offscreen document down with it, or another one did: once more,
+  // with the document to itself (attempt.js). Then the next option, and an end.
+  if (failed.reason === "lost") {
+    save.losses = (save.losses ?? 0) + 1;
+    if (save.losses === 1) save.options.unshift(option);
+  }
+  if (FINAL.includes(failed.reason) || save.losses > 2) Object.assign(save, { options: [], mute: null, searched: true });
   save.now = null;
 }
 
@@ -258,7 +266,7 @@ async function next(save) {
     // The player's own address: the browser let the page load it, and if it has
     // no sound, there is none. Any other may only be written in the page.
     if (option.url === video.src) save.options.push({ ...option, silent: true });
-    else if (option.url.startsWith("blob:") || mayAsk(option.url, save.pageUrl)) save.options.push(option);
+    else if (option.url.startsWith("blob:") || mayAsk(option.url, save.documentUrl)) save.options.push(option);
   }
   return next(save);
 }

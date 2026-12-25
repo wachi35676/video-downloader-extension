@@ -8,6 +8,10 @@
 import { Failure } from "./failure.js";
 
 const SILENCE = 10_000; // it reports at least once a second
+// It answers a question at once, or after a few steps when the PC is busy.
+// Counted in steps, the time in which the PC was asleep does not matter.
+const STEP = 5000;
+const STEPS = 4;
 const jobs = new Map(); // key -> { resolve, reject, hear, heard }
 
 const exists = async () => (await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length > 0;
@@ -28,27 +32,42 @@ const open = () =>
     });
   });
 
-/** The document's jobs: key -> last message. Null when there is no document. */
-async function ask() {
-  if (!(await exists())) return null;
-  const answer = (await send({ type: "jobs" })) ?? [];
-  return new Map(answer.map((m) => (typeof m === "string" ? [m, { key: m }] : [m.key, m])));
-}
-
-/** The document is gone, and the job with it (it crashed, or ran out of memory). */
+/** The document is gone, and the job with it: it crashed, ran out of memory, or was stuck. */
 export class Lost extends Error {}
 
+/** The document's jobs: key -> last message. Null when there is no document, or none that answers. */
+let asking = null;
+const ask = () => (asking ??= askNow().finally(() => (asking = null)));
+
+async function askNow() {
+  if (!(await exists())) return null;
+  const answer = send({ type: "jobs" }).then((list) => new Map((list ?? []).map((m) => (typeof m === "string" ? [m, { key: m }] : [m.key, m]))));
+  for (let i = 0; i < STEPS; i++) {
+    const known = await Promise.race([answer, new Promise((resolve) => setTimeout(resolve, STEP))]);
+    if (known) return known;
+  }
+  // One file can keep its only thread busy for ever. Every later save would go
+  // to the same document and wait.
+  console.warn("the offscreen document is stuck");
+  await inTurn(() => chrome.offscreen.closeDocument().catch(() => {}));
+  for (const job of jobs.values()) job.reject(new Lost());
+  return null;
+}
+
 /**
- * Has the document do `job`, or goes on waiting when it is at it already.
- * Gives { url, ext, size, silent }. `hear` gets the messages on the way.
+ * Has the document do `job`. `again`: it was told so before the worker was
+ * stopped, and this only goes on waiting. Gives { url, ext, size, silent }.
+ * `hear` gets the messages on the way.
  */
 export async function doJob(job, hear, { again = false } = {}) {
   const result = new Promise((resolve, reject) => jobs.set(job.key, { resolve, reject, hear, heard: Date.now() }));
   result.catch(() => {});
   try {
-    const known = again && (await ask())?.get(job.key);
-    if (known) route(known);
-    else {
+    if (again) {
+      const known = (await ask())?.get(job.key);
+      if (!known) throw new Lost();
+      route(known);
+    } else {
       await open();
       send(job);
     }

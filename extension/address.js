@@ -4,7 +4,9 @@
 // pass borders that hold for the page. Two things follow. Only http(s) is
 // taken. And a page of the internet cannot name something in the person's own
 // network (a router, a camera, a program on this PC): Edge does not let the
-// page itself ask there either. A page of that network may.
+// page itself ask there either. A page of that network may. Where a redirect
+// leads shows only when the request has been made; what it finds in there is
+// not saved.
 //
 // Cookies do go along, as they would if the person clicked a link to the file;
 // a private video on the same site needs them. The page learns nothing of the
@@ -45,5 +47,9 @@ function isLocalV6(host) {
 
 const hostOf = (url) => URL.parse(url)?.hostname ?? "";
 
-/** May a page at `pageUrl` have this fetched? A page nobody knows the address of counts as one of the internet. */
-export const mayAsk = (url, pageUrl) => isWeb(url) && (!isLocal(hostOf(url)) || (isWeb(pageUrl) && isLocal(hostOf(pageUrl))));
+/**
+ * May the document at `documentUrl` have this fetched? The document, not the
+ * page around it: that can be an advert in a page of the person's own network.
+ * One whose address nobody knows counts as one of the internet.
+ */
+export const mayAsk = (url, documentUrl) => isWeb(url) && (!isLocal(hostOf(url)) || (isWeb(documentUrl) && isLocal(hostOf(documentUrl))));
