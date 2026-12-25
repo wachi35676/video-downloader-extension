@@ -20,7 +20,7 @@ import {
   StreamTarget,
   UrlSource,
 } from "mediabunny";
-import { capture } from "./capture.js";
+import { recordPage } from "./capture.js";
 import { dashSource, isMpd } from "./dash.js";
 import { UserError, errorPayload } from "./errors.js";
 // #if youtube
@@ -312,36 +312,33 @@ async function runYouTube(key, pageUrl, poBodies, liveFrom, quality) {
 }
 // #endif
 
-// The last resort: recorded while the page plays it (capture.js).
-async function runCapture(key, job) {
+// The last resort: recorded while the page plays it (capture.js). A small
+// stand-in for perform() in the engine's jobs.js.
+async function runCapture(key, message) {
   const abort = new AbortController();
-  const fileNames = [];
-  jobs.set(key, { stop: () => abort.abort(new UserError("errAborted")), fileNames });
-  let last = {};
-  const tell = (state) => send({ type: "stream-progress", key, live: false, recording: true, seconds: 0, bytes: 0, ...(last = { ...last, waiting: false, ...state }) });
-  const still = setInterval(() => tell({ waiting: last.waiting }), 1000);
+  const job = {
+    fileNames: [],
+    net: { signal: abort.signal },
+    stop: () => abort.abort(new UserError("errAborted")),
+    progress: () => 0,
+    async newFile() {
+      const name = `${crypto.randomUUID()}.part`;
+      job.fileNames.push(name);
+      return (await opfs).getFileHandle(name, { create: true });
+    },
+  };
+  jobs.set(key, job);
+  const reporter = setInterval(() => send({ type: "stream-progress", key, live: false, progress: job.progress(), seconds: 0, bytes: 0, ...job.state }), 250);
   try {
-    const file = await capture(job, {
-      signal: abort.signal,
-      onProgress: tell,
-      newFile: async (kind) => {
-        const name = `${crypto.randomUUID()}.${kind}`;
-        fileNames.push(name);
-        return (await opfs).getFileHandle(name, { create: true });
-      },
-      // #if dev
-      log: (...parts) => devLog("capture", ...parts),
-      // #endif
-    });
-    const blobUrl = URL.createObjectURL(new Blob([file], { type: "video/mp4" }));
-    jobs.get(key).url = blobUrl;
-    send({ type: "stream-done", key, files: [{ url: blobUrl, suffix: "", ext: ".mp4" }] });
+    const { blob, ext } = await recordPage(job, message);
+    job.url = URL.createObjectURL(blob);
+    send({ type: "stream-done", key, files: [{ url: job.url, suffix: "", ext }] });
   } catch (e) {
     console.error(e);
     await cleanup(key);
     send({ type: "stream-failed", key, error: errorPayload(userError(e)) });
   } finally {
-    clearInterval(still);
+    clearInterval(reporter);
   }
 }
 
