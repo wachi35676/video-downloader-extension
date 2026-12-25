@@ -215,6 +215,51 @@ test("the browser puts the pieces one behind the other (sequence mode)", async (
   sameFrames(packets(file, "video"), packets(all(0), "video").slice(180).map(([t, h]) => [t - 6000, h]), "picture");
 });
 
+test("… and after a jump the player puts them down where its list says", async () => {
+  const f = film();
+  await f.append(V, init(0));
+  await f.append(A, init(3));
+  // It begins at 6 s, goes back to 0, then on behind what it has. The sound of a piece begins
+  // some hundredths of a second before its picture, or after it; the list knows only 0, 2, 4 …
+  const sound = packets(all(3), "audio");
+  const count = (n) => {
+    const file = path.join(DIR, `sound-${n}.mp4`);
+    fs.writeFileSync(file, concat([init(3), segment(3, n)]));
+    return packets(file, "audio").length;
+  };
+  const own = (n) => sound[Array.from({ length: n - 1 }, (_, i) => count(i + 1)).reduce((a, b) => a + b, 0)][0] / 1000;
+  let moved = 0;
+  for (const run of [[4, 5], [1, 2, 3], [6]]) {
+    const offset = (run[0] - 1) * 2 - own(run[0]); // the run's first piece lies where the list says, the others follow it
+    moved = Math.max(moved, Math.abs(offset));
+    for (const n of run) {
+      await f.append(V, segment(0, n));
+      f.settle(V, 0);
+      await f.append(A, segment(3, n));
+      f.settle(A, offset);
+    }
+  }
+  assert.ok(moved > 0.01, "nothing to set right");
+  const { file } = await save(f, "jumps");
+  sameFrames(packets(file, "video"), packets(all(0), "video"), "picture");
+  sameFrames(packets(file, "audio"), sound, "sound");
+});
+
+test("a real break in the clock stays closed, as the browser had it", async () => {
+  const f = film();
+  await f.append(V, init(0));
+  await f.append(A, init(3));
+  for (let n = 1; n <= 6; n++) {
+    await f.append(V, segment(0, n));
+    // From the fourth piece on, the sound's own clock is 0.1 s ahead: nothing is there for that time.
+    await f.append(A, segment(3, n), n > 3 ? { offset: -0.1, from: 5.95 } : {});
+  }
+  const { file } = await save(f, "break");
+  const sound = packets(file, "audio").map(([at]) => at);
+  const steps = sound.slice(1).map((at, i) => at - sound[i]);
+  assert.ok(Math.max(...steps) < 45, `a gap of ${Math.max(...steps)} ms`);
+});
+
 test("pieces that do not say where decoding can begin", async () => {
   const f = film();
   await f.append(V, init(0));

@@ -27,7 +27,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const MARKER = "streams-2"; // another number makes everyone's clips anew
+const MARKER = "streams-3"; // another number makes everyone's clips anew
 const isPlaylist = (file) => /\.(m3u8|mpd)$/.test(file);
 
 export function makeStreams(media) {
@@ -89,6 +89,11 @@ function make(dir) {
   hls("uneven", "uneven.mp4", { type: "fmp4" });
   hls("uneven-ts", "uneven.mp4");
   hls("radio", "clip.mp4", { maps: ["0:a"], streams: "a:0" });
+  // One picture per segment, or in the last one: MPEG-TS does not say how long it stays.
+  ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=1/2:duration=12", beep({}), h264, "-g", 1, aac, "slides.mp4");
+  hls("slides", "slides.mp4");
+  ff(picture({ seconds: 12.03 }), beep({ seconds: 12.03 }), h264, "-crf", 26, aac, "tail.mp4");
+  hls("tail", "tail.mp4");
   ff("-i", "clip.mp4", "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-c:a", "libmp3lame", "mp3.mp4");
   hls("mp3", "mp3.mp4");
   // Colours that must not get lost: HD, and HDR with HEVC.
@@ -383,7 +388,7 @@ export const areas = {
   endless(req, res, rest, { media, send }) {
     const file = path.join(media, ...rest);
     if (!isPlaylist(file)) return send(req, res, file);
-    res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(fs.readFileSync(file, "utf8").replace("#EXT-X-ENDLIST", ""));
+    res.writeHead(200, { "content-type": "application/vnd.apple.mpegurl" }).end(fs.readFileSync(file, "utf8").replace(/#EXT-X-(ENDLIST|PLAYLIST-TYPE.*)\s*/g, ""));
   },
   long(req, res, [minutes, ...rest], { media, send }) {
     const name = rest.at(-1);

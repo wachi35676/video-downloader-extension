@@ -339,11 +339,14 @@ export class Browser {
       },
       webRequest: { onHeadersReceived: event("wr1"), onBeforeRequest: event("wr2") },
       scripting: calls("scripting", {
-        async executeScript({ target: { tabId, frameIds, documentIds }, func, args = [], files, world = "ISOLATED" }) {
+        async executeScript({ target: { tabId, frameIds, documentIds, allFrames }, func, args = [], files, world = "ISOLATED" }) {
           const frames = [...browser.tabs.values()].filter(({ sender }) => sender.tab.id === tabId && (frameIds ?? [sender.frameId]).includes(sender.frameId) && (documentIds ?? [sender.documentId]).includes(sender.documentId));
           const results = (answer) => frames.map((button) => ({ frameId: button.sender.frameId, documentId: button.sender.documentId, result: answer(button) }));
           if (func?.name === "whatIsHere") return results(({ dead, site, sender }) => ({ host: new URL(sender.url).hostname, button: !dead, site }));
-          if (func) return [{ result: copy(await browser.inPage[func.name]?.(...copy(args))) ?? null }];
+          const answer = func && copy(await browser.inPage[func.name]?.(...copy(args)));
+          // In all frames (whatIsTyped): the test says { frameId, result } for each, or nobody has typed anything.
+          if (func && allFrames) return answer ?? results(() => ({ typed: false, place: [] }));
+          if (func) return [{ result: answer ?? null }];
           if (!frames.length) throw new Error("No document with that id");
           return results((button) => {
             browser.injected.push(`${tabId}/${button.sender.frameId} ${world} ${files}`);
@@ -648,6 +651,12 @@ export class Browser {
     const button = {
       sender,
       visible,
+      asleep: false, // Edge has put the tab to sleep: nothing runs in it, and messages wait …
+      waiting: [],
+      wake() {
+        this.asleep = false;
+        for (const deliver of this.waiting.splice(0)) deliver();
+      },
       dead, // there is none, or the extension was loaded again and it reaches nobody any more
       site: !dead, // the site's own script, which goes on without an extension
       near: false, // it is up, or a click is still with the site's own script
@@ -665,6 +674,7 @@ export class Browser {
         return this.messages.findLast((m) => m.id === id);
       },
       hear(m) {
+        if (this.asleep) return new Promise((resolve) => this.waiting.push(() => resolve(this.hear(m))));
         if (m.type === "save-near") return this.near || undefined;
         this.messages.push({ ...m, at: browser.clock.now });
         const word = m.live ? "live" : m.paused ? "paused" : m.state;
@@ -693,6 +703,7 @@ export class Browser {
         send(2);
         let asked = 0;
         const watch = () => {
+          if (this.asleep) return browser.clock.set(watch, 1000);
           const { state, at } = this.about(id);
           if (!["preparing", "downloading", "recording"].includes(state)) return;
           if (browser.clock.now - Math.max(at, asked) >= 10_000) {

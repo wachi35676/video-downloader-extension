@@ -5,6 +5,8 @@
   later the player of the post before is taken out of the page; up to three
   seconds later the very same element is put into the post after the next one,
   with another video. The pointer never moves.
+
+  ?same: all posts are of one length, and a site's script (see test/e2e/button.mjs) says which is which.
 -->
 <style>
   body { margin: 0; background: #111; color: #fff; font: 15px system-ui; overflow: hidden; }
@@ -18,7 +20,9 @@
 </style>
 <div id="feed"></div>
 <script>
-  const clips = ["tall", "a", "b", "frag"];
+  const isSame = location.search === "?same";
+  const clips = isSame ? ["white", "black", "white", "black"] : ["tall", "a", "b", "frag"];
+  if (isSame) window.whichIsIt = (video) => ({ id: `bench:${new URL(video.src).searchParams.get("post")}`, duration: 20, options: [] });
   const posts = Array.from({ length: 12 }, (_, i) => {
     const post = document.createElement("article");
     post.innerHTML = `<div class="slot"><b>Post ${i}</b><div class="menu">⋯</div></div>`;

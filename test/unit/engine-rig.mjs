@@ -6,6 +6,7 @@ import { resolveObjectURL } from "node:buffer";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DOMParser } from "@xmldom/xmldom";
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "vdl-engine-"));
 process.on("exit", () => fs.rmSync(folder, { recursive: true, force: true }));
@@ -48,6 +49,8 @@ const directory = {
   },
 };
 Object.defineProperty(globalThis, "navigator", { value: { onLine: true, storage: { getDirectory: async () => directory } }, configurable: true });
+
+globalThis.DOMParser ??= DOMParser;
 
 /** Functions that hear every message to the worker. */
 export const listeners = new Set();
