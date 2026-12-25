@@ -425,5 +425,29 @@
   },
   "seenNothing": {
     "message": "動画が見つかりません。再生を始めてからもう一度お試しください"
+  },
+  "rec_notBack": {
+    "message": "ページを再読み込みできませんでした"
+  },
+  "rec_notStarted": {
+    "message": "動画が再生されませんでした"
+  },
+  "rec_otherVideo": {
+    "message": "再読み込み後のページにこの動画がありませんでした。動画のページを開いて、もう一度お試しください。"
+  },
+  "rec_left": {
+    "message": "録画中にページが閉じられたか、移動しました"
+  },
+  "rec_stuck": {
+    "message": "$time$ で動画の読み込みが止まりました",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "1:23"
+      }
+    }
+  },
+  "rec_holes": {
+    "message": "動画の一部を読み込めませんでした"
   }
 }

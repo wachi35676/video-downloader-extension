@@ -481,5 +481,29 @@
   },
   "seenNothing": {
     "message": "No video found here. Start playback, then try again"
+  },
+  "rec_notBack": {
+    "message": "The page did not load again"
+  },
+  "rec_notStarted": {
+    "message": "The video did not start"
+  },
+  "rec_otherVideo": {
+    "message": "After reloading, this video was not on the page. Open the video's own page and try there."
+  },
+  "rec_left": {
+    "message": "The page was closed or left while recording"
+  },
+  "rec_stuck": {
+    "message": "The video stopped loading at $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "1:23"
+      }
+    }
+  },
+  "rec_holes": {
+    "message": "Parts of the video did not load"
   }
 }

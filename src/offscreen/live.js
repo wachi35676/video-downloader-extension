@@ -45,7 +45,7 @@ const sourceOptions = (net) => ({
     if (RETRY_STATUS.has(res.status)) throw new Error(`HTTP ${res.status}`);
     return res;
   },
-  getRetryDelay: (attempts) => (attempts <= 5 ? Math.min(2 ** (attempts - 1), 16) : null),
+  getRetryDelay: (attempts) => (attempts <= 5 && !net.signal.aborted ? Math.min(2 ** (attempts - 1), 16) : null),
 });
 
 /** The Mediabunny source of a live stream, `live` being the plan's (plan.js). */
@@ -56,7 +56,7 @@ export function liveSource(net, { picture, sound, variables = new Map(), mpd }, 
   const master = [
     "#EXTM3U",
     ...[...variables].map(([name, value]) => `#EXT-X-DEFINE:NAME="${name}",VALUE="${value}"`),
-    `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",NAME="sound",DEFAULT=YES,AUTOSELECT=YES,URI="${sound.url}"`,
+    `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",DEFAULT=YES,AUTOSELECT=YES,URI="${sound.url}"`,
     `#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="sound"`,
     picture.url,
   ].join("\n");
@@ -70,6 +70,8 @@ export function liveSource(net, { picture, sound, variables = new Map(), mpd }, 
     texts.has(path) ? new BufferSource(new TextEncoder().encode(await texts.get(path)())) : new UrlSource(path, options)
   );
 }
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const lines = async (track) => linesOf({ width: await track.getDisplayWidth(), height: await track.getDisplayHeight() });
 
@@ -94,26 +96,38 @@ async function pickTracks(input, { maxLines = Infinity, audioOnly = false } = {}
  * (everything the server still has) or a number of seconds to reach back.
  */
 export async function record(job, source, { liveFrom = "now", quality } = {}) {
-  const pause = new AbortController();
   let conversion = null;
   let stopped = false;
-  // Pausing suspends the track pumps at their next checkpoint, but a pump
-  // waiting on the live edge may never reach one; cancel() wakes it. A
-  // composable conversion's cancel leaves the output intact for finish().
-  job.stop = () => {
-    stopped = true;
-    pause.abort();
-    setTimeout(() => conversion?.cancel(), 2000);
-  };
+  // Neither a pause nor cancel() reaches a track that waits for its next
+  // segment, and a stream that has gone silent never has one. So such a track
+  // is left waiting: what it had is written. Its requests end with the job.
+  let leave;
+  const left = new Promise((resolve) => (leave = resolve));
   const { cancel } = job;
   job.cancel = () => {
     cancel();
     conversion?.cancel();
+    leave();
   };
+  job.stop = job.cancel; // until there is a recording
 
   const video = await newVideo(job);
   const { writer } = video;
   job.bytes = () => writer.bytes;
+  const pause = new AbortController();
+  let empty = Infinity; // the size of the file before any picture
+  // Stopped in the first moment, it waits for something to keep. The tracks
+  // pause at their next packet. A composable conversion's cancel leaves the
+  // output intact for finish().
+  const stopRecording = async () => {
+    if (stopped) return;
+    stopped = true;
+    for (const until = Date.now() + 10_000; writer.bytes <= empty && Date.now() < until; ) await sleep(100);
+    pause.abort();
+    await sleep(500);
+    conversion.cancel();
+    leave();
+  };
   const input = new Input({ source, formats: ALL_FORMATS });
   let watch;
   try {
@@ -123,12 +137,14 @@ export async function record(job, source, { liveFrom = "now", quality } = {}) {
     // Every track must say live: before hydration an HLS VOD's audio track can
     // report live, which would trim a VOD down to its last seconds.
     const live = (await Promise.all(primary.map((t) => t.isLive()))).every(Boolean);
-    // By default record from the live edge (when the user pressed record).
-    // Copying starts at the preceding key frame.
+    // By default record from where the live edge was when the user pressed
+    // record, which finding out about the stream took a while from. Copying
+    // starts at the preceding key frame.
     let trim;
     if (live && liveFrom !== "start") {
       const edge = await input.computeDuration(primary, { skipLiveWait: true });
-      trim = { start: Math.max(0, edge - (Number(liveFrom) || 0)) };
+      const since = (Date.now() - job.startedAt) / 1000;
+      trim = { start: Math.max(0, edge - since - (Number(liveFrom) || 0)) };
     }
 
     // Composable: we own the output's lifecycle, so a paused (stopped) live
@@ -141,21 +157,23 @@ export async function record(job, source, { liveFrom = "now", quality } = {}) {
       throw conversion.discardedTracks.length ? new Error(conversion.discardedTracks.map((d) => d.reason).join(", ")) : new UserError("errNoTracks");
     }
 
-    if (live) job.goLive();
-    else conversion.onProgress = (p) => (job.progress = () => p);
-
     await writer.start();
-    const empty = writer.bytes; // the file's first few, before any picture
+    empty = writer.bytes;
+    if (live) {
+      job.stop = stopRecording;
+      job.goLive();
+    } else conversion.onProgress = (p) => (job.progress = () => p);
     let heard = { bytes: empty, at: Date.now() };
     watch = setInterval(() => {
       const { bytes } = writer;
       if (bytes !== heard.bytes) heard = { bytes, at: Date.now() };
       else if (Date.now() - heard.at < QUIET_MS) return;
-      else if (bytes > empty) job.stop();
+      else if (live && bytes > empty) job.stop();
       else job.net.abort(new StalledError()), job.cancel();
     }, 1000);
     try {
-      await conversion.execute({ pauseSignal: pause.signal });
+      await Promise.race([conversion.execute({ pauseSignal: pause.signal }), left]);
+      job.net.signal.throwIfAborted();
     } catch (e) {
       // What was recorded until something broke is worth keeping.
       if (!(stopped && e instanceof ConversionCanceledError) && !(live && writer.bytes > empty && !job.net.signal.aborted)) throw e;

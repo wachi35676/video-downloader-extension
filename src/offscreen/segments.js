@@ -2,6 +2,7 @@
 // order they will be needed. What is waiting in memory stays under a limit.
 
 import { UserError } from "./errors.js";
+import { HttpError } from "./net.js";
 
 const AT_ONCE = 6;
 const AHEAD_BYTES = 64 * 2 ** 20;
@@ -144,7 +145,7 @@ export class Segments {
           to: piece.to,
           onBytes: (n) => (piece.got += n),
         });
-        if (!bytes.length && piece !== this.#pieces.at(-1)) throw new Error("the server sent an empty segment");
+        if (!bytes.length && piece !== this.#pieces.at(-1)) throw new HttpError(204);
         resize(bytes.length);
         const average = this.#average.get(this.#listOf.get(piece));
         average.bytes += bytes.length;
