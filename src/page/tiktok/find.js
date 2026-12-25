@@ -14,28 +14,31 @@ const PAGE_DATA = "__UNIVERSAL_DATA_FOR_REHYDRATION__";
 /** @returns {Promise<object|null>} the post in the shape of TikTok's JSON, or null */
 export async function findPost(video) {
   if (video.duration === Infinity) return null; // a live room
-  const named = idOf(video);
-  const id = named ?? idInProps(video);
+  let post = inEmbed(video);
+  const sure = post?.id ?? idOf(video);
+  const id = sure ?? idInProps(video) ?? idInAddress();
   if (!id) return null;
 
-  let post = inProps(video, id) ?? piecesInProps(video, id) ?? inJson(document.getElementById(PAGE_DATA)?.textContent, id);
-  // TikTok rounds lengths down to whole seconds. NaN: not known yet.
-  const apart = () => Math.abs((video.duration || NaN) - (post?.video.duration || NaN));
-  if (!named && !(apart() < 1.1)) return null;
+  post ??= inProps(video, id) ?? piecesInProps(video, id) ?? inJson(document.getElementById(PAGE_DATA)?.textContent, id);
   // Nothing usable here: the post's own page has the same JSON.
   if (!post || isStale(post)) post = (await fromItsPage(id)) ?? post;
   if (!post) return null;
-  if (apart() > 2) throw new Error(`the player shows ${video.duration} s, post ${id} has ${post.video.duration} s`);
+
+  // TikTok rounds lengths down to whole seconds. NaN: one of them is not known.
+  const apart = Math.abs((video.duration || NaN) - (post.video.duration || NaN));
+  if (!sure && !(apart < 1.1)) return null;
+  if (apart > 2) throw new Error(`the player shows ${video.duration} s, post ${id} has ${post.video.duration} s`);
   return post;
 }
 
 /** The post's id, as written on the elements around the player. */
 function idOf(video) {
   const box = video.closest('[id^="xgwrapper-"], [data-player-item-id], [data-cinema-mode-snap-row]');
-  if (box) return box.id.match(/^xgwrapper-\d+-(\d+)$/)?.[1] ?? box.dataset.playerItemId ?? box.dataset.cinemaModeSnapRow;
-  // An embedded player has its frame to itself, and the post in its address.
-  return location.pathname.match(/^\/(?:embed(?:\/v\d+)?|player\/v\d+)\/(\d+)/)?.[1];
+  return box && (box.id.match(/^xgwrapper-\d+-(\d+)$/)?.[1] ?? box.dataset.playerItemId ?? box.dataset.cinemaModeSnapRow);
 }
+
+/** An embedded player has its frame to itself, and the post in its address: the first one, if it is a playlist. */
+const idInAddress = () => location.pathname.match(/^\/(?:embed(?:\/v\d+)?|player\/v\d+)\/(\d+)/)?.[1];
 
 /**
  * Should those names change one day: the closest component that holds a post,
@@ -62,6 +65,30 @@ const isPost = (value, id) => {
 /** Feeds, single videos and the full-window viewer hand the whole post down, under different names. */
 const inProps = (video, id) => fromReact(video, (props) => Object.values(props).find((value) => isPost(value, id)));
 
+/** The player that other sites embed is an app of its own, with the same post in another shape. */
+function inEmbed(video) {
+  const item = fromReact(video, ({ itemInfo }) => (itemInfo?.id_str && itemInfo.video_info ? itemInfo : null));
+  if (!item) return null;
+  const { url_list: UrlList, profiles } = item.video_info;
+  return {
+    id: item.id_str,
+    desc: item.desc,
+    author: item.author_info?.unique_id,
+    video: {
+      bitrateInfo: profiles?.map(({ play_addr: a, ...p }) => ({
+        PlayAddr: { UrlList: a?.url_list, Width: a?.width, Height: a?.height },
+        CodecType: p.codec_type,
+        Bitrate: p.bitrate,
+        // Picture only: `video_extra` then says where in the file its index is.
+        Format: p.format?.toLowerCase() || (/base_range_info|"dash"/i.test(p.video_extra) ? "dash" : "mp4"),
+      })),
+      // What the player takes when it can't play HEVC.
+      PlayAddrStruct: { UrlList },
+      codecType: "h264",
+    },
+  };
+}
+
 /** Small cards (Explore, profiles, search) hand their player only the files and the caption. */
 function piecesInProps(video, id) {
   const found = {};
@@ -77,7 +104,7 @@ function piecesInProps(video, id) {
     video: {
       duration: play?.duration,
       bitrateInfo,
-      PlayAddrStruct: play && { UrlList: [play.url].flat(), UrlKey: play.urlKey, Width: play.width, Height: play.height },
+      PlayAddrStruct: play && { UrlList: [play.url].flat(), Width: play.width, Height: play.height },
       codecType: play?.codecType,
       bitrate: play?.bitrate,
       format: play?.format?.toLowerCase(),

@@ -23,7 +23,7 @@ export function filesOf(video) {
     // TikTok's watermark and an ending of its own.
     const urls = [...new Set(address?.UrlList)].filter((url) => /^https:\/\//.test(url));
     if (!urls.length || format === "dash") return;
-    const key = address.UrlKey ?? urls[0].replace(/\?.*/, "");
+    const [key] = urls[0].split(/(?<!\/play\/)\?/); // the same file is often listed twice, signed twice
     if (!files.has(key)) files.set(key, { urls, width: address.Width, height: address.Height, bitrate, codec: codec ?? "" });
   };
   for (const b of video.bitrateInfo ?? []) add(b.PlayAddr, b.CodecType, b.Bitrate, b.Format);

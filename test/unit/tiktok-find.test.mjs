@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { findPost } from "../../src/page/tiktok/find.js";
+import { toSource } from "../../src/page/tiktok/source.js";
+import { embedded } from "../fixtures/tiktok/embedded.mjs";
 
 const posts = JSON.parse(fs.readFileSync(new URL("../fixtures/tiktok/posts.json", import.meta.url), "utf8"));
 const { feed, twoH264: other, h264Last: explore, single, photo } = posts;
@@ -155,11 +157,24 @@ test("a tab older than its addresses gets new ones", async (t) => {
   assert.equal(page.requests.length, 1);
 });
 
-test("an embedded player is named by its address", async () => {
+const urlsOf = (post) => toSource(post, 1).options.map(({ url }) => url);
+
+test("an embedded player holds its post in another shape", async () => {
+  globalThis.location = new URL(`/player/v1/${feed.id}`, "https://www.tiktok.com");
+  for (const post of [feed, other, explore, single, posts.h264At720p]) {
+    const found = await findPost(player([{}], [{ results: [], items: [embedded(post)] }, { itemInfo: embedded(post) }], post.video.duration + 0.4));
+    // In a playlist the frame's address stays with the first video.
+    assert.deepEqual([found.id, urlsOf(found), toSource(found).title], [post.id, urlsOf(post), toSource({ ...post, textExtra: undefined }).title]);
+  }
+  assert.deepEqual(page.requests, []);
+});
+
+test("an embedded player that keeps its post to itself is named by its address, if the length agrees", async () => {
   page.json = pageOf(single);
   for (const path of [`/embed/v2/${single.id}`, `/embed/${single.id}?lang=en`, `/player/v1/${single.id}?autoplay=1`]) {
     globalThis.location = new URL(path, "https://www.tiktok.com");
     assert.deepEqual(await findPost(player([{}], [], 10.61)), single, path);
+    assert.equal(await findPost(player([{}], [], 14.2)), null, path); // the next one of a playlist
   }
 });
 
