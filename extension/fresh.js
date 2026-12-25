@@ -88,6 +88,7 @@ function openPages() {
 
 /** Runs inside a page, in the extension's own world. */
 function whatIsHere() {
+  globalThis.comesLater = true; // for src/button/main.js: what is put in now has not come with the page
   return {
     host: location.hostname,
     button: !!globalThis.videoButton, // src/button/inspect.js, of this extension and not of the one before

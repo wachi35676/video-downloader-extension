@@ -30,7 +30,11 @@ chrome.storage.local.get("refill").then(async ({ refill }) => {
   if (refill == null) return;
   await chrome.storage.local.remove("refill");
   await new Promise((done) => setTimeout(done, refill));
-  for (const tab of await chrome.tabs.query({ url: "http://*/*" })) await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["dist/button.js"] });
+  for (const tab of await chrome.tabs.query({ url: "http://*/*" })) {
+    const target = { tabId: tab.id, allFrames: true };
+    await chrome.scripting.executeScript({ target, func: () => void (globalThis.comesLater = true) });
+    await chrome.scripting.executeScript({ target, files: ["dist/button.js"] });
+  }
 });
 // Says how a save is going; resolves to the button's answer: does the person see it?
 globalThis.tell = (state, save = got.findLast((m) => m.type === "save")) =>
