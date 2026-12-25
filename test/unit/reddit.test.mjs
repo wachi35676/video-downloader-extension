@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { ask, h, load, page, shadow } from "./others-page.mjs";
+import { ask, h, html, load, page, shadow } from "./others-page.mjs";
 
 // None of this was recorded from a live page: reddit.com shows the test browser
 // a "Prove your humanity" page. The elements and attributes are the ones that
@@ -140,17 +140,16 @@ test("a video without sound is known to be so", async () => {
   assert.ok((await ask(video)).source.options.every((o) => o.silent));
 });
 
-test("a post on another site", async () => {
+test("a post on another site, as it is", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_798_200_000_000 }); // it was recorded a bit earlier
   const video = h("video");
-  page(
-    "https://embed.reddit.com/r/aww/comments/1abcde/cat/?embed=true",
-    h("a", { href: "https://www.reddit.com/user/someone/" }, "u/someone"),
-    h("h1", {}, h("shreddit-embed-title", {}, "\n  Cat falls off a table\n")),
-    shadow(h("shreddit-player", { src: HLS, "post-id": "t3_1abcde" }), video)
-  );
+  page("https://embed.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/?embed=true", ...html(fs.readFileSync(new URL("../fixtures/reddit/embed.html", import.meta.url), "utf8")));
+  shadow(document.querySelector("shreddit-player"), video);
   const { source } = await ask(video);
-  assert.equal(source.title, "someone - Cat falls off a table");
-  assert.equal(source.options[0].url, HLS);
+  assert.equal(source.id, "reddit:zv89llsvexdz");
+  assert.equal(source.title, "someone - That small heart attack.");
+  assert.deepEqual(sizes(source.options.slice(0, 1)), ["h264 264x480"]);
+  assert.deepEqual(kinds(source.options), ["file m2-res_480p.mp4", "stream HLSPlaylist.m3u8", "stream HLSPlaylist.m3u8", "stream DASHPlaylist.mpd", "file m2-res_360p.mp4", "file m2-res_240p.mp4"]);
 });
 
 test("a name that cannot be read does not cost the addresses", async () => {

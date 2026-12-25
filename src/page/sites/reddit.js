@@ -35,13 +35,13 @@ export function filesIn(json, now = Date.now()) {
   } catch {
     return [];
   }
-  const files = findAll(data, (o) => /^https:\/\/[^?#]+\.mp4(\?|$)/.test(o.url)).flatMap(({ url, dimensions }) => {
+  const files = findAll(data, (o) => /^https:\/\/[^?#]+\.mp4(\?|$)/.test(o.url)).flatMap(({ url, dimensions, videoCodec }) => {
     const { pathname, searchParams } = new URL(url);
     if (searchParams.has("e") && searchParams.get("e") * 1000 < now + 60_000) return []; // too late
     const name = pathname.split("/").pop(); // m2-res_720p.mp4, m2-vp9-res_720p.mp4
     const height = dimensions?.height || Number(name.match(/(\d+)p?\.mp4$/)?.[1]) || 0;
     const width = dimensions?.width || height;
-    return { kind: "file", url, width, height, codec: name.match(/vp9|av1|hevc/)?.[0] ?? "h264" };
+    return { kind: "file", url, width, height, codec: videoCodec?.toLowerCase() ?? name.match(/vp9|av1|hevc/)?.[0] ?? "h264" };
   });
   const other = (file) => file.codec !== "h264";
   return files.sort((a, b) => other(a) - other(b) || b.width * b.height - a.width * a.height);
@@ -67,14 +67,15 @@ export function optionsFrom({ packaged, addresses }, now) {
 /** Who posted it and what it is called, wherever this kind of page has that. */
 function names(player) {
   const comment = around(player, "shreddit-comment");
-  const byId = (element, name) => document.getElementById(element?.getAttribute(name) ?? "");
-  const post = around(player, "shreddit-post") ?? byId(player, "post-id") ?? byId(comment, "postid") ?? (comment && document.querySelector("shreddit-post"));
+  const posts = [...document.querySelectorAll("shreddit-post")]; // other elements have a post's id, too
+  const byId = (id) => posts.find((one) => id && one.getAttribute("id") === id);
+  const post = around(player, "shreddit-post") ?? byId(player.getAttribute("post-id")) ?? byId(comment?.getAttribute("postid")) ?? (comment && posts[0]);
   const own = player.getAttribute("post-title"); // all there is of an advert, or in the results of a search
   if (post) return [(comment ?? post).getAttribute("author"), post.getAttribute("post-title") ?? own];
   const thing = player.closest(".thing"); // old Reddit
   if (thing) return [thing.dataset.author, thing.querySelector("a.title")?.textContent];
   if (/^embed\.|redditmedia/.test(location.hostname)) {
-    return [document.querySelector('a[href*="/user/"]')?.pathname?.split("/")[2], document.querySelector("shreddit-embed-title, h1")?.textContent];
+    return [document.querySelector('a[href*="/user/"]')?.pathname?.split("/")[2], document.querySelector("h1")?.textContent];
   }
   return [own];
 }
