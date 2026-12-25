@@ -101,14 +101,16 @@ export function factsOf(record, store = plainJson) {
   const facts = addresses(record, store);
   const story = read(record, "creation_story", store);
   const owner = ownerOf(record, store) ?? authorOf(story, store);
-  // Without a title of its own, these give a video's text, or are made up: "NASA's video".
+  // A video's name is its title; it is empty when there is none. The others then
+  // give the text of the post, or something made up: "NASA's video".
+  const titles = ["video_title", "title", ...(record.__typename === "Video" ? ["name"] : [])];
   const saved = firstText(record, store, "savable_title", "title_with_fallback");
   return merge(facts, {
     live: (read(record, "is_live_streaming", store) ?? read(record, "is_live_stream", store)) || undefined,
     locked: isLocked(read(record, "drm_info", store)) || undefined,
     seconds: read(record, "playable_duration_in_ms", store) / 1000 || read(record, "length_in_second", store) || undefined,
     owner,
-    title: firstText(record, store, "video_title", "title") ?? (owner && saved && !saved.includes(owner) ? saved : undefined),
+    title: firstText(record, store, ...titles) ?? (owner && saved && !saved.includes(owner) ? saved : undefined),
     text: textOf(story, store) ?? textAt(record, "message", store),
   });
 }
