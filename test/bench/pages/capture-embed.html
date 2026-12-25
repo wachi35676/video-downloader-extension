@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>A player of another site</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<h1>An article</h1><input value="typed here">
+<iframe width="760" height="460" allow="autoplay; fullscreen"></iframe>
+<script>
+// The same server under its other name: for the browser that is another site.
+document.querySelector("iframe").src = `http://${location.hostname === "localhost" ? "127.0.0.1" : "localhost"}:${location.port}/pages/capture-tokens.html`;
+</script>

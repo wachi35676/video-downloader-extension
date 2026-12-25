@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>A player in a worker, where that is possible</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const video = document.querySelector("video");
+if (MediaSource.canConstructInDedicatedWorker) {
+  document.title += ": yes";
+  const code = `
+    onmessage = async ({ data: { base, film } }) => {
+      const media = new MediaSource();
+      postMessage(media.handle, [media.handle]);
+      await new Promise((r) => (media.onsourceopen = r));
+      media.duration = film.seconds;
+      await Promise.all(["video", "audio"].map(async (kind) => {
+        const { id, type } = film[kind][0];
+        const buffer = media.addSourceBuffer(type);
+        for (let n = 0; n <= film.pieces; n++) {
+          const piece = n ? id + "-" + String(n).padStart(4, "0") : "init-" + id;
+          const bytes = await (await fetch(base + "/capture/plain/" + film.name + "/" + piece)).arrayBuffer();
+          buffer.appendBuffer(bytes);
+          await new Promise((r) => (buffer.onupdateend = r));
+        }
+      }));
+      media.endOfStream();
+    };`;
+  const worker = new Worker(URL.createObjectURL(new Blob([code])));
+  worker.onmessage = ({ data }) => (video.srcObject = data);
+  worker.postMessage({ base: location.origin, film: await (await fetch("/capture/film/film")).json() });
+} else play(video, { film: "film", way: ways.once });
+</script>

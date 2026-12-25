@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Several qualities</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script type="module">
+import { play, ways } from "/capture/player.js";
+const video = document.querySelector("video");
+// Poor at first, better soon, worse for a while in the middle.
+const quality = (count) => (count < 2 ? 2 : count < 4 ? 1 : count === 9 || count === 10 ? 1 : 0);
+play(video, { film: "film", way: ways.once, quality });
+</script>
