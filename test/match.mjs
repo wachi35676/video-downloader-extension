@@ -29,7 +29,7 @@ export async function frameNow(t, video) {
           const late = setTimeout(() => done(v.currentTime), 700);
           v.requestVideoFrameCallback?.((_, m) => (clearTimeout(late), done(m.mediaTime)));
         });
-        g.drawImage(v, 0, 0);
+        g.drawImage(v, 0, 0, w, h); // its size may have changed meanwhile: players go up in quality
         try {
           // Averages, as ffmpeg makes them below. Drawn small at once, Edge
           // takes single pixels, which makes noise of thin lines and fine patterns.
