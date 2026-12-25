@@ -167,7 +167,8 @@ function askSite(video) {
 
 async function save(video) {
   const busy = latest(video);
-  if (busy && !["done", "failed"].includes(busy.state)) return;
+  if (busy?.state === "recording") return void chrome.runtime.sendMessage({ type: "save-stop", id: [...saves].find(([, save]) => save === busy)[0] });
+  if (busy && !["done", "failed", "cancelled"].includes(busy.state)) return;
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("");
   saves.set(id, { video, state: "preparing", progress: 0 });
   draw();

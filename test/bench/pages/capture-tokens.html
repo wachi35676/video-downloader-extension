@@ -4,5 +4,5 @@
 <script type="module">
 import { play, ways } from "/capture/player.js";
 const video = document.querySelector("video");
-play(video, { film: "film", way: ways.once });
+play(video, { film: new URLSearchParams(location.search).get("film") ?? "film", way: ways.once });
 </script>

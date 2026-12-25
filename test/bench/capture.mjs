@@ -41,6 +41,8 @@ const LADDER = [
   { width: 256, height: 144, rate: "120k" },
 ];
 
+const TRACKS = ["v0", "v1", "v2", "a0", "a1"];
+
 const RECIPES = {
   film: { seconds: 40, picture: "testsrc2=size=640x360:rate=30", tone: 440 },
   other: { seconds: 40, picture: "mandelbrot=size=640x360:rate=30", tone: 880 }, // as long as "film"
@@ -50,6 +52,7 @@ const RECIPES = {
   webm: { seconds: 20, picture: "testsrc2=size=640x360:rate=30", tone: 440, webm: true },
   protected: { seconds: 12, picture: "testsrc2=size=640x360:rate=30", tone: 440, protected: true },
   clear: { seconds: 12, picture: "testsrc2=size=640x360:rate=30", tone: 440 }, // as long as "protected"
+  middle: { seconds: 240, from: "film" },
   long: { seconds: 1200, from: "film" },
 };
 
@@ -64,14 +67,14 @@ export function film(name) {
   if (recipe.from) {
     // Long ones are not encoded, but the same again and again.
     const source = film(recipe.from);
-    const track = (n) => {
-      const files = fs.readdirSync(source).filter((f) => f.startsWith(`${n}-`)).sort();
-      const whole = path.join(dir, `whole-${n}.mp4`);
-      fs.writeFileSync(whole, Buffer.concat([`init-${n}`, ...files].map((f) => fs.readFileSync(path.join(source, f)))));
+    const input = (track) => {
+      const files = fs.readdirSync(source).filter((f) => f.startsWith(`${track}-`)).sort();
+      const whole = path.join(dir, `all-${track}.mp4`);
+      fs.writeFileSync(whole, Buffer.concat([`init-${track}`, ...files].map((f) => fs.readFileSync(path.join(source, f)))));
       return ["-stream_loop", "-1", "-i", whole];
     };
-    ff(dir, ...[0, 1, 2, 3, 4].flatMap(track), ...[0, 1, 2, 3, 4].flatMap((n) => ["-map", String(n)]), "-t", String(recipe.seconds), "-c", "copy", ...dash("mp4"));
-    for (const n of [0, 1, 2, 3, 4]) fs.rmSync(path.join(dir, `whole-${n}.mp4`));
+    ff(dir, ...TRACKS.flatMap(input), ...TRACKS.flatMap((_, n) => ["-map", String(n)]), "-t", String(recipe.seconds), "-c", "copy", ...dash("mp4"));
+    for (const track of TRACKS) fs.rmSync(path.join(dir, `all-${track}.mp4`));
   } else {
     const inputs = ["-f", "lavfi", "-t", String(recipe.seconds), "-i", recipe.picture, "-f", "lavfi", "-t", String(recipe.seconds), "-i", `sine=frequency=${recipe.tone}:beep_factor=4:sample_rate=48000`];
     const split = `[0:v]split=3[p0][q1][q2];[q1]scale=${LADDER[1].width}:${LADDER[1].height}[p1];[q2]scale=${LADDER[2].width}:${LADDER[2].height}[p2]`;
@@ -83,10 +86,9 @@ export function film(name) {
       ff(dir, ...inputs, ...maps, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0", "-bf", "2", "-c:a", "aac", ...rates, ...dash("mp4", lock));
     }
   }
-  const tracks = ["v0", "v1", "v2", "a0", "a1"];
   for (const f of fs.readdirSync(dir)) {
     const m = f.match(/^(init-)?(\d)(-\d+)?$/);
-    if (m) fs.renameSync(path.join(dir, f), path.join(dir, `${m[1] ?? ""}${tracks[m[2]]}${m[3] ?? ""}`));
+    if (m) fs.renameSync(path.join(dir, f), path.join(dir, `${m[1] ?? ""}${TRACKS[m[2]]}${m[3] ?? ""}`));
   }
   fs.writeFileSync(path.join(dir, "done"), "");
   return dir;

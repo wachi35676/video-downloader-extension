@@ -36,6 +36,7 @@ const PAGES = {
   protected: { offer: false },
   "turns-protected": { error: /DRM|protect/i },
   changes: { error: /rec_otherVideo/ },
+  stop: { page: "tokens", film: "middle", stop: true },
   // Only when asked for by name:
   long: { film: "long", timeout: 900_000, only: true },
   shaka: { film: "film", mixed: true, only: true }, // see test/bench/capture.mjs for where these two come from
@@ -139,8 +140,10 @@ const sound = () =>
 
 let bad = 0;
 try {
-  for (const [name, film] of names.map((n) => n.split(":"))) {
-    const page = { ...PAGES[name], ...(film && { film, timeout: 900_000 }) };
+  for (const [name, other] of names.map((n) => n.split(":"))) {
+    const page = { ...PAGES[name], ...(other && { film: other, timeout: 900_000 }) };
+    const file = page.page ?? name; // capture-<file>.html
+    const film = other ?? (page.page && page.film);
     const { nth = 0, then = nth } = page;
     const say = (ok, text) => {
       if (!ok) bad++;
@@ -150,14 +153,14 @@ try {
       errors.length = 0;
       await story();
       const from = site.hits.length;
-      await t.open(`${site.url}/pages/capture-${name}.html${film ? `?film=${film}` : ""}`, 800);
+      await t.open(`${site.url}/pages/capture-${file}.html${film ? `?film=${film}` : ""}`, 800);
       const play = async () => page.play && name === "click" && (await t.page.mouse.click(360, 220));
       await play();
       const ready = await until(async () => ((p) => p?.duration > 0 && p.time > 1 && (!page.ready || Math.abs(p.duration - page.ready) < 0.5))(await player(nth)), 30_000);
       if (!ready) throw new Error("the page itself does not play");
       const field = page.inFrame && t.page.locator("input");
       if (field) await field.fill("typed by a person");
-      const loads = () => site.hits.slice(from).filter((h) => h.path === `/pages/capture-${page.inFrame ? "tokens" : name}.html`).length;
+      const loads = () => site.hits.slice(from).filter((h) => h.path === `/pages/capture-${page.inFrame ? "tokens" : file}.html`).length;
       await press(nth);
       if (!(await until(async () => (await state()) === "failed", 60_000))) throw new Error(`no failure to begin with, but ${await state()}`);
       const before = await player(nth);
@@ -175,7 +178,21 @@ try {
         continue;
       }
       if (!(await until(() => loads() > 1, 30_000))) throw new Error("the page was not loaded again");
-      const file = await until(async () => {
+      if (page.stop) {
+        // They have had enough.
+        const begun = await until(async () => told.push(...(await story())) && told.some((line) => line.includes("found")) && (await state()) === "recording", 60_000);
+        await t.wait(1500);
+        const half = await player(then);
+        await press(then);
+        const over = await until(async () => (await state()) === "cancelled", 15_000);
+        await t.wait(1500);
+        const left = await player(then);
+        const files = await t.worker.evaluate(async () => Array.fromAsync((await navigator.storage.getDirectory()).keys()));
+        const fine = begun && over && !half.native && left.native && !left.own && left.muted && (await sound()).paused && Math.abs(left.time - before.time) < 1.5 && !files.length && t.files().every((f) => had.has(f));
+        say(fine, `given up at ${half.time.toFixed(1)} s: ${JSON.stringify({ begun, over, half, left, files })}`);
+        continue;
+      }
+      const saved = await until(async () => {
         const now = await state();
         if (page.loud && now === "recording" && !quiet?.real) quiet = await sound();
         // It waits for somebody to press play. (Also where that does not help: then the page is asked for its other codecs.)
@@ -191,12 +208,12 @@ try {
       const took = ((Date.now() - clicked) / 1000).toFixed(1);
       if (page.error) {
         const why = told.findLast((line) => line.startsWith("failed")) ?? told.join(" | ");
-        say(file === "failed" && page.error.test(why), `${file} after ${took} s: ${why.slice(0, 160)}`);
+        say(saved === "failed" && page.error.test(why), `${saved} after ${took} s: ${why.slice(0, 160)}`);
         continue;
       }
-      if (!file || file === "failed") throw new Error(`${file ?? "nothing"} after ${took} s\n${told.map((line) => `       ${line.slice(0, 600)}`).join("\n")}`);
+      if (!saved || saved === "failed") throw new Error(`${saved ?? "nothing"} after ${took} s\n${told.map((line) => `       ${line.slice(0, 600)}`).join("\n")}`);
       await t.wait(700);
-      const wrong = compare(path.join(t.downloads, file), page);
+      const wrong = compare(path.join(t.downloads, saved), page);
       const after = await player(then);
       if (loads() !== (name === "webm" ? 3 : 2)) wrong.push(`the page was loaded ${loads()} times`);
       if (field && (await field.inputValue()) !== "typed by a person") wrong.push("the page around the frame was loaded again, too");
@@ -209,7 +226,7 @@ try {
       if (!after.native || after.own) wrong.push("the recorder is still there");
       // It went on until the click.
       if (!calm && !(after.time > before.time - 0.5 && after.time < before.time + (clicked - seen) / 1000 + 0.5)) wrong.push(`the video is at ${after.time.toFixed(1)} s, it was at ${before.time.toFixed(1)} s ${clicked - seen} ms before the click`);
-      const { seconds, mb, video, audio } = probe(path.join(t.downloads, file));
+      const { seconds, mb, video, audio } = probe(path.join(t.downloads, saved));
       say(!wrong.length, `${took} s for ${seconds} s, ${mb} MB, ${video}, ${audio}${wrong.length ? ` — ${wrong.join("; ")}` : ""}${errors.length ? ` (page errors: ${errors.slice(0, 2).join(" | ").slice(0, 200)})` : ""}`);
     } catch (e) {
       say(false, String(e.message ?? e));
