@@ -77,11 +77,12 @@ export class Session {
 
   /**
    * `url` and `page` (readRequest() in request.js) are from a request of the
-   * player's; `real`: it has the real token. `renew(patient)` resolves to the
-   * player's newest token, { token, real }; when `patient`, it waits for the
-   * real one as long as that may come. `room()` resolves when there is room
-   * for more. `onBytes(n)` hears what arrives; negative if it was for nothing,
-   * and 0 once a second while the server has us wait: that is no stall.
+   * player's; `real`: it has the real token, or no better one will come.
+   * `renew(patient)` resolves to the player's newest token, { token, real };
+   * when `patient`, it waits for the real one as long as that may come.
+   * `room()` resolves when there is room for more. `onBytes(n)` hears what
+   * arrives; negative if it was for nothing, and 0 once a second while the
+   * server has us wait: that is no stall.
    * `stall` and `retryAfter` (ms) are shorter in tests.
    */
   constructor({ url, page, real, videoId, seconds, tracks, signal, renew = async () => null, room = async () => {}, onBytes = () => {}, stall = STALL, retryAfter = 1000 }) {
@@ -188,8 +189,10 @@ export class Session {
     const note = { from: this.#playerMs, at: Date.now(), bytes: 0, segments: [], others: new Set(), end: "" };
     let reader;
     try {
-      const res = await overLine(fetch(url.href, { method: "POST", body, credentials: "omit", cache: "no-store", signal: AbortSignal.any([this.signal, line.signal]) }));
+      const res = await overLine(fetch(url.href, { method: "POST", body, credentials: "omit", cache: "no-store", redirect: "manual", signal: AbortSignal.any([this.signal, line.signal]) }));
       reader = res.body?.getReader();
+      // Another server is named in the reply itself (part 43). HTTP's way would ask there without the body.
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) throw new Error("sent on by HTTP");
       if (res.status >= 500) throw new Broken(`HTTP ${res.status}`);
       if (!res.ok) throw Object.assign(this.#refusal([401, 403, 429].includes(res.status)), { cause: `HTTP ${res.status}` });
       const type = res.headers.get("content-type") ?? "nothing";

@@ -72,6 +72,7 @@ const REFUSALS = [
   ["HTTP 429", { fail: { on: 2, status: 429 } }, {}, "yt_errRefused", true],
   ["HTTP 400", { fail: { on: 2, status: 400 } }, {}, "yt_errRefused"],
   ["the page has to be loaded again", { reload: 2 }, {}, "yt_errRefused"],
+  ["sent to another address by HTTP", { fail: { on: 2, status: 302, headers: { location: "https://rr1---sn-stand-in.googlevideo.com/videoplayback?sabr=1" } } }, {}, /sent on by HTTP/],
   ["an error of the protocol", { sabrError: 2 }, {}, /sabr\.malformed_config/],
   ["a file that was not asked for", { foreign: 2 }, {}, /was not asked for/],
   ["another video", { wrongVideo: 1 }, {}, /came instead of/],
@@ -235,6 +236,12 @@ test("stopped, refused, broken off: no file, and nothing is left", async () => {
     const { file, error, left } = await save(tabWith("short"));
     assert.deepEqual([file, error, left], [undefined, "yt_errRefused", []]);
   });
+  // The player has the whole clip and will never show its real token, so nobody is told to wait for that.
+  for (const [whole, wanted] of [[true, "yt_errRefused"], [false, "yt_errNoToken"]])
+    await withServer({ refuse: 1 }, async () => {
+      const { error } = await save(tabWith("short", { player: { whole, more: false }, sent: [[0, { real: false }]] }));
+      assert.equal(error, wanted);
+    });
 });
 
 test("a disk slower than the line: what waits in memory has a limit", async () => {

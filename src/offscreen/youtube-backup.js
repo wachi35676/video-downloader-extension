@@ -97,7 +97,7 @@ export async function downloadBackup(request, { quality = {}, newFile, onProgres
   const session = new Session({
     url: asked.url,
     page: known,
-    real: asked.real,
+    real: asked.real || player.whole, // no better one will come
     videoId: page.id,
     seconds: player.seconds,
     tracks: files.map((file, i) => new Track({ ...file, out: pipes[i] })),
@@ -127,7 +127,7 @@ export async function downloadBackup(request, { quality = {}, newFile, onProgres
     throw both.reason;
   } finally {
     // #if dev
-    globalThis.devLog?.(`YouTube, by the player's requests: ${session.tracks.map((t) => t.key).join(" + ")}, ${asked.real ? "real token" : known.token ? "stand-in token" : "no token"} at first\n${session.story.join("\n")}`);
+    globalThis.devLog?.(`YouTube, by the player's requests: ${session.tracks.map((t) => t.key).join(" + ")}, ${asked.real ? "real token" : known.token ? "stand-in token" : "no token"} at first, ${over.signal.reason ?? "all there"}\n${session.story.join("\n")}`);
     // #endif
   }
 }

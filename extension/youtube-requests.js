@@ -49,7 +49,8 @@ export function requestFor(list = [], { playback, files = [] }) {
 
 /**
  * Runs in the page: what its player holds about video `id`, or null. `advert`:
- * one is playing in front; `more`: it will ask for more of the video.
+ * one is playing in front; `whole`: it has all of the video; `more`: it will
+ * ask for more.
  */
 export function readPlayer(id) {
   for (const player of document.querySelectorAll(".html5-video-player")) {
@@ -61,7 +62,7 @@ export function readPlayer(id) {
     const { playabilityStatus: status, videoDetails: details, streamingData: data } = reply;
     const advert = player.classList.contains("ad-showing");
     const video = player.querySelector("video");
-    const whole = video?.buffered.length === 1 && video.buffered.start(0) < 0.5 && video.buffered.end(0) > video.duration - 0.5;
+    const whole = !advert && video?.buffered.length === 1 && video.buffered.start(0) < 0.5 && video.buffered.end(0) > video.duration - 0.5;
     return {
       status: status?.status ?? "",
       reason: status?.reason ?? "",
@@ -70,6 +71,7 @@ export function readPlayer(id) {
       media: data?.serverAbrStreamingUrl ?? "",
       formats: data?.adaptiveFormats ?? [],
       advert,
+      whole,
       more: advert || !(whole || video?.paused),
     };
   }
