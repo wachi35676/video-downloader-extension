@@ -88,7 +88,7 @@ function route(m) {
 }
 
 chrome.runtime.onMessage.addListener((m, sender) => {
-  if (!sender.tab && /^stream-/.test(m?.type)) route(m);
+  if (sender.url === chrome.runtime.getURL("offscreen.html") && /^stream-/.test(m?.type)) route(m);
 });
 
 /** Now and then: is the document still there? `slept`: ms this PC was asleep. */

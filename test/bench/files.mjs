@@ -13,6 +13,7 @@
 //   /pace/<kB>/<file>     that many kB per second
 //   /named/<file>         says it is called "evil.exe", and no type
 //   /moved/<file>         302 to /media/<file>
+//   /to/<address>         302 to any address
 
 import fs from "node:fs";
 import path from "node:path";
@@ -83,5 +84,8 @@ export const fileAreas = {
   },
   moved(req, res, rest) {
     res.writeHead(302, { location: `/media/${rest.join("/")}` }).end();
+  },
+  to(req, res, rest) {
+    res.writeHead(302, { location: rest.join("/") }).end();
   },
 };

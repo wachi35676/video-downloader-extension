@@ -655,6 +655,26 @@ test("the tab is closed: the save goes on, and a notification says how it ended"
   assert.deepEqual(edge.notifications.map((n) => n.message), ["notifySaved|A clip"]);
 });
 
+test("Edge puts the tab to sleep meanwhile: it holds nothing up, and hears the end when it wakes", async () => {
+  for (const [servers, state, notes] of [
+    [{ [A]: video(5e6, { speed: 1e6 }) }, "done", []],
+    [{ [A]: status(404) }, "failed", ["notifyFailed|A clip|errGone"]],
+  ]) {
+    const edge = new Browser(servers);
+    const button = edge.button();
+    button.click({ source: source(file(A)) });
+    await edge.run(50);
+    button.asleep = true;
+    await edge.run(30_000);
+    assert.deepEqual([button.state, edge.notifications.map((n) => n.message), edge.badge], ["preparing", notes, ""]);
+    assert.ok(Object.values(edge.storage.saves).every((save) => save.told), "put away all the same");
+    button.wake();
+    await edge.run(100);
+    assert.equal(button.state, state);
+    assert.deepEqual([edge.remains, edge.problems], [[], []]);
+  }
+});
+
 test("a failure nobody can see on the page becomes a notification, one that is seen does not", async () => {
   for (const [visible, wanted] of [[true, []], [false, ["notifyFailed|A clip|errGone"]]]) {
     const edge = new Browser({ [A]: status(404) });
@@ -738,6 +758,24 @@ test("a name the browser refuses all the same is replaced by a plain one", async
   button.click({ source: { ...source(file(A)), id: "x:2136273221947367699" } });
   await edge.run(10_000);
   saved({ edge, button }, "X video 2136273221947367699.mp4");
+});
+
+test("of a finished save, nothing is kept but how it went", async () => {
+  const secret = `${A}?key=1234`;
+  const { edge, button } = await save({ [secret]: video(), [B]: status(404) }, { source: { ...source(file(secret)), title: "A private film" } });
+  saved({ edge, button }, "A private film.mp4");
+  button.click({ source: { ...source(file(B)), id: "site:2", title: "Another film" } });
+  await edge.run(10_000);
+  assert.equal(button.state, "failed");
+  const kept = JSON.stringify(edge.storage.saves);
+  assert.equal(Object.keys(edge.storage.saves).length, 2);
+  for (const word of ["private", "Another", "1234", "example"]) assert.ok(!kept.includes(word), `${word} in ${kept}`);
+  // Edge stops the worker for having nothing to do. Whatever wakes it more than an hour later clears that away, too.
+  edge.kill();
+  await edge.run(3_700_000);
+  button.click({ source: source(file(A)) });
+  await edge.run(100);
+  assert.equal(Object.keys(edge.storage.saves).length, 1);
 });
 
 // --- What a page must not be able to do ------------------------------------------------------------------------

@@ -83,8 +83,8 @@ export const cookiesFor = (url, documentUrl) => (isWeb(url) && isWeb(documentUrl
 
 /**
  * The browser's fetch() on behalf of the document at `documentUrl`: only what it
- * may ask for, also where a redirect ends, and with cookies only as above. `tag`
- * takes the place of a fragment (rules.js).
+ * may ask for, also where a redirect ends, and with cookies only as above (never
+ * when `init` says "omit"). `tag` takes the place of a fragment (rules.js).
  */
 export async function fetchFor(documentUrl, url, init, tag = "") {
   const no = () => Object.assign(new Error("the page named an address that is not its own to ask"), { final: true });
@@ -95,7 +95,7 @@ export async function fetchFor(documentUrl, url, init, tag = "") {
     res.body?.cancel().catch(() => {});
     throw no();
   };
-  const cookies = cookiesFor(url, documentUrl);
+  const cookies = init?.credentials === "omit" ? "omit" : cookiesFor(url, documentUrl);
   const res = await get(url, cookies);
   if (cookies === "omit" || cookiesFor(res.url || url, documentUrl) === "include") return res;
   // Sent on to another site, and Edge has put that one's cookies in. What it
