@@ -220,6 +220,15 @@ describe("manifests that say things their own way", () => {
   const token = `.ts?X-Amz-Credential=${"A".repeat(60)}&X-Amz-Security-Token=${"b".repeat(1200)}&X-Amz-Signature=${"c".repeat(64)}`;
   offers("two hours in small pieces with long signatures: 5 MB", ...film(vod(7207.2, { piece: 2.002, ending: token }), { duration: 7207.2 }));
 
+  {
+    // Written as 6.0 where it is 6.006; the player knows by now.
+    const pieces = [0, 1, 2, 3, 4].map((n) => request(at(`/f/77/seg-${n}.ts`), 300 + n * 50));
+    const hour = (duration, more) => [{ net: { [url]: vod(3600) }, streams: [load(url)] }, video({ duration, buffered: [[0, 30]], requests: pieces, ...more })];
+    offers("an hour that is 3.6 s longer than its playlist says", /77/, ...hour(3603.6));
+    offers("… next to a clip of half a minute", /77/, ...hour(3603.6, { count: 2, others: [other({ duration: 30 })] }));
+    offers("… but not next to a player whose film it is", "seenPieces", ...hour(3603.6, { count: 2, others: [other({ duration: 3600 })] }));
+  }
+
   const [m, v, i] = ["master", "720", "iframes"].map((n) => at(`/f/78/${n}.m3u8`));
   const ad = "https://ads.example/spot/index.m3u8";
   const pictures = `#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-I-FRAMES-ONLY\n${Array.from({ length: 10 }, (_, n) => `#EXTINF:6.00000,\n#EXT-X-BYTERANGE:9400@376\nseg-${n}.ts\n`).join("")}#EXT-X-ENDLIST\n`;

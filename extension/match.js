@@ -287,8 +287,10 @@ export function match(video, streams) {
   const neighbours = others.filter((o) => o.player == null || o.player !== video.player);
   const taken = best.theirs.some((o) => neighbours.includes(o));
   if (taken && !best.named && (!best.began || !(video.duration || onAir(video)))) return unsure;
-  // The next film, then? Unless the seconds of this one are in the buffer.
-  if ((others.length || judged.length > 1) && best.off > best.exact && !(best.agrees >= 0.5 && !neighbours.length)) return unsure;
+  // The next film, then? Unless the seconds of this one are in the buffer, and
+  // it is no neighbour that fetched them.
+  const fetched = best.agrees >= 0.5 && !neighbours.some((o) => best.film.some((s) => !clash(s, o)));
+  if ((others.length || judged.length > 1) && best.off > best.exact && !fetched) return unsure;
   return { streams: best.film.sort((a, b) => a.unknown - b.unknown || b.master - a.master || b.lines - a.lines || b.time - a.time), why: null };
 }
 
