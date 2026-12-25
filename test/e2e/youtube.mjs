@@ -1,8 +1,9 @@
 // YouTube, end to end in Edge, against the stand-in on this machine
 // (test/fixtures/youtube/site.mjs). Nothing here reaches the real site.
 //
-// The stand-in has no media the way the page's own player gets it, so every
-// save here goes the second way (youtube.js); youtube-backup.mjs has the first.
+// The stand-in answers the first way with something that nobody understands, so
+// every save here goes the second way (youtube.js); youtube-backup.mjs has the
+// first.
 //
 //   node test/e2e/youtube.mjs            all checks
 //   node test/e2e/youtube.mjs feed embed only those whose name has one of these words
@@ -14,7 +15,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { probe, start } from "../kit.mjs";
 import { nameOf } from "../../src/page/youtube-player.js";
-import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
+import { ADVERT, DUBBED, LONG, LONG_SHORT, MINUTE, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
 
 const site = await serve();
 const t = await start("youtube-e2e", { args: site.browser, fresh: true });
@@ -31,6 +32,11 @@ const said = () => t.worker.evaluate(() => said.splice(0));
 
 const url = (path) => `https://www.youtube.com/${path}`;
 const own = (from) => site.log.slice(from).filter((e) => e.path === "/youtubei/v1/player" || e.path.startsWith("/s/player/") || (e.host.endsWith("googlevideo.com") && e.method === "GET"));
+
+// Requests of the first way since `from`. They look like those of the page's
+// player, but they are numbered 1, 2, 3 (page.js gives its own a fraction).
+const isFirstWay = (e) => e.method === "POST" && /^\d+$/.test(e.rn);
+const firstWay = (from) => site.log.slice(from).filter(isFirstWay);
 
 /** Saves what is on screen and checks that it is `video`, whole, under its name, H.264 with AAC, without cookies. */
 async function saves(video, { options, playerRequests = 1 } = {}) {
@@ -228,13 +234,38 @@ try {
     return `${took} s`;
   });
 
-  await check("the media server doesn't answer the first way: the other one's turn in good time", async () => {
-    await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
-    site.answer = ({ host, req }) => host.endsWith("googlevideo.com") && req.method === "POST" && new Promise(() => {});
-    const { took } = await saves(SHORTS[13]);
-    assert.ok(took > 5 && took < 15, `${took} s`);
+  await check("more than a minute in the ordinary player: straight to the small file, and the button says so", async () => {
+    await t.open(url(`watch?v=${MINUTE.id}`), 2500);
+    const from = site.log.length;
+    const { took, messages } = await saves(MINUTE);
+    assert.equal(messages.at(-1).lesser, 360);
+    assert.deepEqual(firstWay(from), []);
     return `${took} s`;
   });
+
+  await check("a Short of more than a minute: the first way", async () => {
+    await t.open(url(`shorts/${LONG_SHORT.id}`), 2500);
+    const from = site.log.length;
+    await saves(LONG_SHORT);
+    assert.equal(firstWay(from).length, 1);
+  });
+
+  for (const [name, answer] of [
+    ["silent", () => new Promise(() => {})],
+    ["broken", ({ res }) => (res.writeHead(503).end(), true)],
+    ["refusing", ({ res }) => (res.writeHead(403).end(), true)],
+  ])
+    await check(`the media server is ${name}: said so, and no other way is tried`, async () => {
+      await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
+      const from = site.log.length;
+      site.answer = (request) => isFirstWay(request.entry) && answer(request);
+      await said();
+      const r = await t.save();
+      const { text } = (await said()).at(-1);
+      assert.deepEqual([r.state, r.file], ["failed", null]);
+      assert.deepEqual(own(from), []);
+      return `${r.took} s: ${text}`;
+    });
 
   for (const [name, reason, key] of [
     ["a bot check: said so, and nothing else tried", "Sign in to confirm you\u2019re not a bot", "yt_errBotCheck"],
