@@ -96,15 +96,17 @@ async function askPlayer(id, { page, token, client = CLIENT, cookies = false, si
 // --- One video --------------------------------------------------------------------
 
 /**
- * Looks up the video of `request` ({ url, tabId, frameId } from the worker).
- * For a live stream, `live` has its HLS `manifest`, `dash()` (if the stream has
- * one) for a fresh DASH manifest address, and `dvr`: can it be recorded from
- * its start?
+ * What the page's own player knows about the video (background.js), or null.
+ * A page that is too busy to answer is not waited for.
  */
-async function open({ url, tabId, frameId }, signal) {
-  const id = new URL(url).searchParams.get("v");
-  if (!id) throw new UserError("yt_errNoId");
-  const page = await Promise.race([askWorker({ type: "youtube-page", tabId, frameId, id }), wait(2000)]).catch(() => null);
+const pageOf = ({ tabId, frameId }, id) => Promise.race([askWorker({ type: "youtube-page", tabId, frameId, id }), wait(2000)]).catch(() => null);
+
+/**
+ * Looks up a video. For a live stream, `live` has its HLS `manifest`, `dash()`
+ * (if the stream has one) for a fresh DASH manifest address, and `dvr`: can it
+ * be recorded from its start?
+ */
+async function open(id, page, tabId, signal) {
   playerScript(page?.playerId).catch(() => {}); // meanwhile
 
   const tokenFor = (files) => askWorker({ type: "youtube-token", tabId, files }).catch(() => null);
@@ -227,25 +229,32 @@ async function backup() {
   }
 }
 
+// Is this the end of it? A bot check and protection always are. So is YouTube's
+// own "no", unless the person's own player is playing the video all the same.
+const final = (e, page) => e instanceof BotCheck || e.key === "errDrm" || (e instanceof Unplayable && !page?.playable);
+
 /**
- * Saves the video of `request`: { url, tabId, frameId }. Returns { file }, or
- * { live } for a live stream (see open()). `onProgress(done, total)` reports
- * bytes; `newFile()` gives the handle of a new temporary file.
+ * Saves the video of `request` ({ url, tabId, frameId } from the worker).
+ * Returns { file }, or { live } for a live stream (see open()).
+ * `onProgress(done, total)` reports bytes; `newFile()` gives the handle of a
+ * new temporary file.
  */
 export async function saveYouTube(request, options) {
+  const id = new URL(request.url).searchParams.get("v");
+  if (!id) throw new UserError("yt_errNoId");
+  const page = await pageOf(request, id);
   try {
-    const video = await open(request, options.signal);
+    const video = await open(id, page, request.tabId, options.signal);
     return video.live ? { live: video.live } : { file: await download(video, options) };
   } catch (e) {
     if (options.signal.aborted) throw options.signal.reason;
-    // YouTube's own "no", a bot check above all, is an answer, not a fault.
-    const other = e instanceof Unplayable ? null : await backup();
+    const other = final(e, page) ? null : await backup();
     if (!other) throw e;
     console.warn("YouTube: trying the other way", e);
     try {
       return { file: await other.downloadBackup(request, options) };
     } catch (e2) {
-      throw e2 instanceof Unplayable || options.signal.aborted ? e2 : e;
+      throw options.signal.aborted || e2 instanceof BotCheck ? e2 : e;
     }
   }
 }

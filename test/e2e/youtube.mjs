@@ -1,0 +1,232 @@
+// YouTube, end to end in Edge, against the stand-in on this machine
+// (test/fixtures/youtube/site.mjs). Nothing here reaches the real site.
+//
+//   node test/e2e/youtube.mjs            all checks
+//   node test/e2e/youtube.mjs feed embed only those whose name has one of these words
+//
+// Every stand-in video has a length of its own, so the saved file tells which
+// one it is.
+
+import assert from "node:assert/strict";
+import { start } from "../kit.mjs";
+import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, VISITOR, WATCH } from "../fixtures/youtube/site.mjs";
+
+const site = await serve();
+const t = await start("youtube-e2e", { args: site.browser, fresh: true });
+const words = process.argv.slice(2);
+const results = [];
+
+// What the extension told the button last, with the text the button keeps to itself.
+await t.worker.evaluate(() => {
+  globalThis.said = [];
+  const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+  chrome.tabs.sendMessage = (tab, message, options) => (message.type === "save-state" && said.push({ ...message, at: Date.now() }), send(tab, message, options));
+});
+const said = () => t.worker.evaluate(() => said.splice(0));
+
+const url = (path) => `https://www.youtube.com/${path}`;
+const own = (from) => site.log.slice(from).filter((e) => e.path === "/youtubei/v1/player" || e.path.startsWith("/s/player/") || (e.host.endsWith("googlevideo.com") && e.method === "GET"));
+
+/** Saves what is on screen and checks that it is `video`, whole, H.264 with AAC, without cookies. */
+async function saves(video, { options, title } = {}) {
+  const from = site.log.length;
+  await said();
+  const r = await t.save(undefined, options);
+  const messages = await said();
+  assert.equal(r.state, "done", `state ${r.state}: ${messages.at(-1)?.text} ${JSON.stringify(r)}`);
+  assert.ok(Math.abs(r.file.seconds - video.seconds) < 0.15, `wanted ${video.seconds} s (${video.id}), got ${r.file.seconds} s`);
+  assert.match(r.file.video, /^h264 /);
+  assert.equal(r.file.audio, "aac");
+  if (title) assert.equal(r.file.name, title);
+  const asked = own(from);
+  assert.deepEqual(asked.filter((e) => e.cookies), [], "no cookies in the extension's requests");
+  assert.deepEqual(asked.filter((e) => e.status >= 400), [], "nothing refused");
+  assert.equal(asked.filter((e) => e.path === "/youtubei/v1/player").length, 1, "one player request");
+  return { took: r.took, file: r.file, messages, asked };
+}
+
+/** Tries to save, expects `key`'s message on the button and no file. */
+async function fails(key, options) {
+  await said();
+  const r = await t.save(undefined, options);
+  const { text } = (await said()).at(-1) ?? {};
+  assert.equal(r.state, "failed", JSON.stringify(r));
+  assert.equal(r.file, null);
+  const wanted = await t.worker.evaluate((k) => chrome.i18n.getMessage("yt_errYouTube", chrome.i18n.getMessage(k)), key);
+  assert.equal(text, wanted);
+  return { took: r.took, text };
+}
+
+const seconds = (list) => `median ${[...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]} s, worst ${Math.max(...list)} s`;
+
+async function check(name, run) {
+  if (words.length && !words.some((w) => name.includes(w))) return;
+  const from = Date.now();
+  site.answer = null;
+  Object.assign(site, { mbps: 300, delay: 30 });
+  try {
+    const note = await run();
+    results.push(true);
+    console.log(`ok    ${name}${note ? `: ${note}` : ""}  (${((Date.now() - from) / 1000).toFixed(0)} s)`);
+  } catch (e) {
+    results.push(false);
+    console.log(`FAIL  ${name}: ${e.message}`);
+    await t.shot(name.replace(/\W+/g, "-")).catch(() => {});
+  }
+}
+
+const key = (k) => t.page.keyboard.press(k);
+const shown = () => t.page.evaluate(() => document.querySelector(".html5-video-player").getVideoData().video_id);
+
+try {
+  await check("feed: every Short of it, one after the other", async () => {
+    await t.open(url(`shorts/${SHORTS[0].id}`), 2500);
+    const took = [];
+    for (const [i, v] of SHORTS.entries()) {
+      if (i) await key("ArrowDown"), await t.wait(1200);
+      took.push((await saves(v, { title: `Stand-in Channel - ${v.title}.mp4` })).took);
+    }
+    return `${took.length} of ${SHORTS.length}, ${seconds(took)}`;
+  });
+
+  await check("feed: back up, and right after a swipe", async () => {
+    await t.open(url(`shorts/${SHORTS[5].id}`), 2500);
+    const order = [6, 7, 6, 5, 4, 5];
+    let at = 5;
+    for (const i of order) {
+      await key(i > at ? "ArrowDown" : "ArrowUp");
+      at = i;
+      // At once: the address and the player do not agree yet.
+      await saves(SHORTS[i]);
+    }
+    return `${order.length} of ${order.length}`;
+  });
+
+  await check("feed: loaded ahead, and never asked for again", async () => {
+    await t.open(url(`shorts/${SHORTS[2].id}?once&late=0`), 1500);
+    for (const v of SHORTS.slice(3, 5)) {
+      await key("ArrowDown");
+      await t.wait(1000);
+      await saves(v);
+    }
+  });
+
+  await check("first second: the player's token comes 4 s after the page", async () => {
+    await t.open(url(`shorts/${SHORTS[8].id}?late=4000`), 0);
+    const { took } = await saves(SHORTS[8]);
+    return `${took} s`;
+  });
+
+  await check("watch page", async () => {
+    await t.open(url(`watch?v=${WATCH.id}`), 2500);
+    const { took } = await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    return `${took} s`;
+  });
+
+  await check("advert in front: the video, not the advert", async () => {
+    await t.open(url(`watch?v=${WATCH.id}&advert=20000`), 2000);
+    assert.equal(await shown(), ADVERT.id, "the stand-in shows the advert");
+    await saves(WATCH, { title: `${WATCH.title}.mp4` });
+  });
+
+  await check("small player", async () => {
+    await t.open(url(`watch?v=${WATCH.id}&small`), 2500);
+    assert.equal(await t.page.evaluate(() => location.pathname), "/feed/trending");
+    await saves(WATCH, { title: `${WATCH.title}.mp4` });
+  });
+
+  await check("hover preview", async () => {
+    await t.open(url(""), 2500);
+    await saves(WATCH);
+  });
+
+  for (const host of ["youtube.com", "youtube-nocookie.com"])
+    await check(`embed on another site: ${host}`, async () => {
+      await t.open(`https://other-site.test/?host=${host}&id=${WATCH.id}`, 3000);
+      await saves(WATCH, { title: `${WATCH.title}.mp4` });
+    });
+
+  await check("dubbed: the original language", async () => {
+    await t.open(url(`watch?v=${DUBBED.id}`), 2500);
+    const { asked } = await saves(DUBBED);
+    assert.deepEqual([...new Set(asked.filter((e) => e.itag === 140).map((e) => e.track))], ["original"]);
+  });
+
+  await check("only the stand-in token, and a file small enough for it", async () => {
+    await t.open(url(`shorts/${TINY.id}?never`), 1500);
+    await saves(TINY, { title: `Stand-in Channel - ${TINY.title}.mp4` });
+  });
+
+  await check("only the stand-in token, and a bigger file: says what to do, asks for nothing it won't get", async () => {
+    await t.open(url(`shorts/${SHORTS[3].id}?never`), 1500);
+    const from = site.log.length;
+    const { took } = await fails("yt_errNoToken");
+    assert.equal(own(from).filter((e) => e.host.endsWith("googlevideo.com")).length, 0);
+    return `${took} s`;
+  });
+
+  await check("a bot check: said so, and nothing else tried", async () => {
+    await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
+    site.answer = ({ url, res }) => {
+      if (url.pathname !== "/youtubei/v1/player") return false;
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you’re not a bot" } }));
+      return true;
+    };
+    const from = site.log.length;
+    await fails("yt_errBotCheck");
+    assert.deepEqual(own(from).filter((e) => !e.path.startsWith("/s/player/")).map((e) => e.path), ["/youtubei/v1/player"]);
+  });
+
+  await check("too many requests (429): the same", async () => {
+    await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
+    site.answer = ({ url, res }) => url.pathname === "/youtubei/v1/player" && (res.writeHead(429).end("unusual traffic"), true);
+    const from = site.log.length;
+    await fails("yt_errBotCheck");
+    assert.equal(own(from).filter((e) => e.path === "/youtubei/v1/player").length, 1);
+  });
+
+  await check("googlevideo refuses: said so, not asked again and again", async () => {
+    await t.open(url(`shorts/${SHORTS[1].id}`), 2500);
+    site.answer = ({ host, req, res }) => host.endsWith("googlevideo.com") && req.method === "GET" && (res.writeHead(403).end(), true);
+    const from = site.log.length;
+    await fails("yt_errRefused");
+    assert.ok(own(from).filter((e) => e.host.endsWith("googlevideo.com")).length <= 4);
+  });
+
+  await check("a line that breaks now and then", async () => {
+    await t.open(url(`shorts/${SHORTS[9].id}`), 2500);
+    let n = 0;
+    site.answer = ({ host, req, res }) => {
+      if (!host.endsWith("googlevideo.com") || req.method !== "GET" || ++n > 2) return false;
+      res.destroy();
+      return true;
+    };
+    const r = await t.save();
+    assert.ok(Math.abs(r.file.seconds - SHORTS[9].seconds) < 0.15, JSON.stringify(r));
+    assert.ok(n > 2);
+  });
+
+  await check("ordinary line (40 Mbit/s, 60 ms): the progress moves", async () => {
+    Object.assign(site, { mbps: 40, delay: 60 });
+    await t.open(url(`shorts/${SHORTS[13].id}`), 2500);
+    const { took, messages, asked } = await saves(SHORTS[13]);
+    const steps = new Set(messages.filter((m) => m.state === "downloading").map((m) => Math.round((m.progress ?? 0) * 100)));
+    assert.ok(steps.size >= 6, `steps: ${[...steps]}`);
+    const bytes = asked.filter((e) => e.itag).reduce((sum, e) => sum + e.to - e.from + 1, 0);
+    return `${took} s for ${(bytes / 1e6).toFixed(1)} MB, of which ${((bytes * 8) / 40e6).toFixed(1)} s is the line; steps ${[...steps].join(" ")}`;
+  });
+
+  await check("long: 10 minutes, 235 MB", async () => {
+    Object.assign(site, { mbps: 800 });
+    await t.open(url(`watch?v=${LONG.id}`), 4000);
+    const { took, file } = await saves(LONG, { options: { timeout: 170_000 } });
+    return `${took} s, ${file.mb} MB`;
+  });
+} finally {
+  if (t.logs.length) console.log(t.logs.slice(-12).join("\n"));
+  await t.close();
+  site.close();
+}
+const failed = results.filter((ok) => !ok).length;
+console.log(`${results.length - failed} of ${results.length} checks passed`);
+process.exitCode = failed || !results.length ? 1 : 0;

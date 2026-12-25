@@ -76,7 +76,7 @@ function formats(v, withAddresses, base) {
   return formatsOf({ seconds: v.seconds, stamp: v.stamp, tall: v.tall, dubs: v.dubs }).map(({ signatureCipher, ...f }) => {
     const kind = f.itag === 137 ? "video" : f.itag === 140 ? "audio" : null;
     const size = kind ? fs.statSync(file(kind, v)).size : Number(f.contentLength);
-    const url = `${base}/videoplayback?expire=1&id=o-${v.id}&itag=${f.itag}&lmt=${f.lastModified}&c=MWEB&n=${N}&clen=${size}&video=${v.id}`;
+    const url = `${base}/videoplayback?expire=1&id=o-${v.id}&itag=${f.itag}&lmt=${f.lastModified}&c=MWEB&n=${N}&clen=${size}&video=${v.id}&track=${encodeURIComponent(f.audioTrack?.displayName.split(" ").at(-1) ?? "")}`;
     // What base.js turns back into the signature: reversed, and three letters too many.
     const s = reversed(`abc${signature(v, f.itag)}`);
     return { ...f, contentLength: String(size), ...(withAddresses && { signatureCipher: new URLSearchParams({ s, sp: "sig", url }).toString() }) };
@@ -149,7 +149,7 @@ export async function serve({ delay = 30, mbps = 300 } = {}) {
       const [from, to] = (req.headers.range?.match(/(\d+)-(\d+)/) ?? [0, 0, Number(q.get("clen")) - 1]).slice(1).map(Number);
       const token = Buffer.from(q.get("pot") ?? "", "base64url").toString();
       const good = token.startsWith(`real:${v.id}:`) || (token.startsWith(`cold:${v.id}:`) && to < MB);
-      Object.assign(entry, { video: v.id, itag: Number(q.get("itag")), from, to, token: token.replace(/\.+$/, "") });
+      Object.assign(entry, { video: v.id, itag: Number(q.get("itag")), track: q.get("track"), from, to, token: token.replace(/\.+$/, "") });
       if (!good || q.get("sig") !== signature(v, q.get("itag")) || q.get("n") !== MOVED) return res.writeHead(403, open).end();
       const data = fs.readFileSync(file(q.get("itag") === "140" ? "audio" : "video", v));
       const part = data.subarray(from, to + 1);

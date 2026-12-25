@@ -532,11 +532,11 @@ function readYouTubePage(id) {
   const config = (name) => globalThis.ytcfg?.get?.(name) ?? globalThis.ytcfg?.data_?.[name];
   const client = config("INNERTUBE_CONTEXT")?.client;
   if (!client) return null;
-  let formats = [];
+  let reply;
   for (const player of document.querySelectorAll(".html5-video-player")) {
     try {
-      const reply = player.getPlayerResponse?.();
-      if (reply?.videoDetails?.videoId === id) formats = reply.streamingData?.adaptiveFormats ?? [];
+      const loaded = player.getPlayerResponse?.();
+      if (loaded?.videoDetails?.videoId === id) reply = loaded;
     } catch {}
   }
   const script = config("PLAYER_JS_URL") ?? document.querySelector('script[src*="/s/player/"]')?.src;
@@ -545,7 +545,8 @@ function readYouTubePage(id) {
     playerId: script?.match(/\/player\/([\w-]+)\//)?.[1] ?? null,
     signatureTimestamp: config("STS") ?? null,
     signedIn: !!config("LOGGED_IN"),
-    formats: formats.map((f) => [f.itag, f.lastModified]),
+    playable: reply?.playabilityStatus?.status === "OK",
+    formats: (reply?.streamingData?.adaptiveFormats ?? []).map((f) => [f.itag, f.lastModified]),
   };
 }
 
