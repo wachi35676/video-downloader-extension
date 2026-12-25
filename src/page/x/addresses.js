@@ -10,9 +10,11 @@
 
 const VIDEO = /^https:\/\/[\w-]+\.twimg\.com\/(?:\w*video|dm_gif)(?:_thumb|_preview)?\/(\d+)\//;
 const GIF = /^https:\/\/[\w-]+\.twimg\.com\/tweet_video(?:_thumb)?\/([\w-]+)/;
+const GOES_UP = /\/(?:\.|%2e)/i; // "…/video/1/../2/…" is video 2, and none of X's addresses
 
 /** The video an address belongs to: its number, "gif/<name>" for a GIF, or null. */
 export function keyOf(url) {
+  if (GOES_UP.test(url)) return null;
   const gif = GIF.exec(url)?.[1];
   return VIDEO.exec(url)?.[1] ?? (gif ? `gif/${gif}` : null);
 }

@@ -83,10 +83,13 @@ The last resort is to load the page again and record the video while it plays.
 It is never done without being asked for:
 
 - A button that can offer it sends `canRecord: true` with its "save". If that save
-  fails, and recording could help, its `save-state` has `record: true`.
+  fails, and recording could help, its `save-state` has `record: true`, `takes`
+  (about how many seconds) and, when something was typed that would be lost,
+  `typed: true`. The button says all of that before it can be clicked.
 - When the person agrees, the button sends another "save" with a new `id` and
-  `record: true, look, quick`. It has this one way and no other; a failure does not
-  offer it again.
+  `record: true, look, quick`, and `typed: true` when it had said so. It has this one
+  way and no other; a failure does not offer it again. Only when something was typed
+  since the offer was made, nothing is loaded and the offer comes again, with `typed`.
 - The page is loaded anew meanwhile. The states of such a save therefore go to the
   tab and frame, not to the document that was clicked in, and carry `path` (which
   player it is) and `waiting` (the person has to start it, or an advert is on).
@@ -106,7 +109,11 @@ above; this is what happens after the person has agreed.
    protected video; and never on YouTube, X, Instagram, Facebook, TikTok or Reddit.
    `lookAt(video)` gives `look`, by which the video is recognised once the page is
    there again: its length, the picture at that moment, its place.
-2. `extension/capture.js` registers the recorder for that site, loads the tab again
+2. `extension/capture.js` knows what it would cost the person: `takes(seconds)`, by
+   what was measured, and `typedIn(save)`, whether something typed would be lost. It
+   asks the frames that would be loaded again; they say yes or no, never what it is,
+   and no answer within 3 s counts as yes.
+   After the click it registers the recorder for that site, loads the tab again
    (or only the frame the video is in) and takes the registration away as soon as
    the recorder has spoken. On no other page, and at no other time, is anything of
    it there.
@@ -171,14 +178,22 @@ so it collects facts from three sides and compares them (`match.js`):
 - `in-page.js`: functions that run in the frame only after a click. They read
   manifests from the browser's cache, look behind a `blob:` address, and ask the
   page's own player what it plays. No player is known by name except JW Player
-  and Video.js; any object that holds this `<video>` and an address counts.
+  and Video.js; any object that holds this `<video>` and an address counts. The
+  addresses they ask for end in `#t=0`: no server sees that, but the two above do,
+  and do not note them as something the player asked for.
 
 First goes out what cannot be it: another length, or asked for only when the
 player already had its film. What is left is compared, facts before hints: the
 seconds in the buffer against the pieces that were fetched, the length, the size
-of the picture; then what the player says, whose frame asked, and when. **If two
-films are left and nothing tells them apart, the answer is "can't tell"**, never
-the likelier one.
+of the picture; then what the player says, whose frame asked, and when. As soon as
+there is more than one film the length has to fit exactly: the next episode is as
+long as this one, but for a second. **If two films are left and nothing tells them
+apart, the answer is "can't tell"**, never the likelier one.
+`test/unit/generic-rivals.test.mjs` has the situations.
+
+What the page says next to the player ("1080p", "download") is offered only when it
+is as long as what plays, and one film: several of one size and format under
+different names are a list of films.
 
 `VideoInfo`, what `inspect()` returns:
 
@@ -188,7 +203,8 @@ the likelier one.
 | `duration`, `live`, `growing` | seconds or null; endless; a live stream that shows how much there has been so far |
 | `width`, `height`, `buffered` | of the picture; `[from, to][]` |
 | `since`, `ready` | when it last began to load something, and when it knew the length (ms, the worker's clock) |
-| `others` | the same of every other player that this frame has had |
+| `player` | a number for this `<video>` element |
+| `others` | the same of everything else that this frame's players have loaded; with the same `player`: what this element had before |
 | `requests` | what the frame asked for: `{ url, by, type, size, first, last, times, inside }`; `inside`: a service worker was asked first |
 | `addresses` | hints written near the player: `{ url, type, lines, by }`, `by` = `source`, `attribute`, `link`, `page` or `script` |
 | `camera`, `protected` | a camera, call or drawing; has keys for protected videos |
@@ -197,10 +213,12 @@ the likelier one.
 Options that only come from here, besides `file`, `stream` and `media`:
 
 - `{ kind: "page", url }`: only the page itself can load it (its service worker
-  answers for the address). `readInPage()` reads it there, piece by piece.
+  answers for the address). `readInPage()` reads it there, piece by piece, and has
+  a look at the beginning like at any other file.
 - `ext`: the file's ending, when the address does not have one (`blob:`).
 - `texts: { address: manifest }`: the page's own copy of the manifests, for
-  addresses that were good for one request only.
+  addresses that were good for one request only. Also a master of our own, when the
+  playlists of picture and sound were seen and the one that named both is gone.
 - `lines`: what a stream will be saved in: the biggest H.264 picture.
 
 When there is nothing to offer, `why` is the message that says so: `seenNotStarted`,
@@ -246,13 +264,16 @@ a clock of its own and a worker that can be stopped at any call it makes.
 
 Of an extension that was added with "Load unpacked", Edge goes on running the
 service worker it saw first, also after a restart, next to new scripts in the
-pages. So every build writes a new number into `extension/dist/build.js`, and
+pages. (When it starts it registers a worker again only for another version
+number, and even then the old script stays, since its address is the same.) So
+every build writes a new number into `extension/dist/build.js`, and
 `extension/fresh.js` compares the one it was started with to the one in the
 folder: when Edge starts, and every few minutes. If they differ, the extension is
 loaded again, once for each number, while no save runs, the popup is closed and no
 button is up. **After a change in `extension/` run `npm run build`, too**, or Edge
 will not notice. (`test/kit.mjs` loads the extension again at every start, so tests
-always run what is in the folder.)
+always run what is in the folder. `node test/e2e/fresh.mjs` checks all this with an
+extension that was added the way a person does it, `test/edge.mjs`.)
 
 Pages that are open while the extension is added, switched on or loaded again have
 no button, or one that reaches nobody any more. The dead one takes itself off, and

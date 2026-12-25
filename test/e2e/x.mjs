@@ -14,7 +14,6 @@
 // places that are left wait for another day. One page load per place; not for
 // a loop.
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -26,7 +25,7 @@ export const PLACES = {
   // Profiles, scrolling down
   nba: { url: "https://x.com/NBA" },
   science: { url: "https://x.com/Rainmaker1973" },
-  sports: { url: "https://x.com/SportsCenter" }, // a still picture of its own
+  sports: { url: "https://x.com/SportsCenter", then: elsewhereAndBack }, // still pictures the author chose
   quotes: { url: "https://x.com/elonmusk" }, // the videos are in quoted posts
   // Single posts
   several: { url: "https://x.com/UltimaShadowX/status/1577719286659006464" }, // four videos, and four in a reply
@@ -37,11 +36,8 @@ export const PLACES = {
   // Embedded: by itself, and in a frame on another site
   embed: { url: "https://platform.twitter.com/embed/Tweet.html?id=1958993831380050018" }, // of August 2025: X's files of that time froze in some players
   frame: { url: "/pages/x-embed.html" },
-  // 4K files, and broadcasts: those are streams of hours, so only the start is looked at. Late, because they go on.
+  // 4K files, and broadcasts: those are streams of hours, so only the start is looked at. Last, because they go on.
   space: { url: "https://x.com/SpaceX" },
-  // From a profile to a post and back, inside the app. Last, because X asks a
-  // visitor to log in here (25 December 2026), and that ends the run.
-  opened: { url: "https://x.com/NBA", most: 1, then: postAndBack },
 };
 
 const pictureOf = (url) => /pbs\.twimg\.com\/([^.?]+)/.exec(url ?? "")?.[1];
@@ -100,20 +96,10 @@ async function look(t) {
   return all.sort((a, b) => a.y - b.y);
 }
 
-/** What is on screen where the player is, for files the page may not read itself. */
-async function frameOnScreen(t, video) {
-  const time = () => video.frame.evaluate((ref) => window.vdlVideos[ref].currentTime, video.ref);
-  const before = await time();
-  const shot = await t.page.screenshot({ clip: { x: video.x, y: Math.max(0, video.y), width: video.width, height: video.height } });
-  const grey = execFileSync("ffmpeg", ["-v", "error", "-i", "-", "-vf", "scale=32:32:flags=area,format=gray", "-f", "rawvideo", "-"], { input: shot });
-  return { time: (before + (await time())) / 2, grey: [...grey] };
-}
-
 /** Clicks the button on `video` and checks what was saved. */
 async function check(t, video, truths) {
   const truth = truths.findLast((x) => x.picture === pictureOf(video.poster)) ?? truths.findLast((x) => x.files.includes(video.address));
   let seen = await frameNow(t, video);
-  if (video.playing && seen && !seen.grey) seen = await frameOnScreen(t, video); // a plain file, as GIFs are
   await video.frame.evaluate(() => (window.vdlTest = {}));
   const known = new Set(await t.worker.evaluate(async () => (await chrome.downloads.search({})).map((d) => d.id)));
   const stream = !truth;
@@ -124,7 +110,7 @@ async function check(t, video, truths) {
 
   if (stream) {
     // A broadcast: no file to compare with. The right stream, and it gets going.
-    const ok = source?.options.every((o) => o.kind === "stream") && saved.state === "downloading";
+    const ok = source?.options.every((o) => o.kind === "stream") && ["downloading", "recording"].includes(saved.state);
     return { ...row, ok, wrong: ok ? undefined : `state ${saved.state}, ${JSON.stringify(source)?.slice(0, 200)}`, title: source?.title, kind: "stream" };
   }
 
@@ -160,20 +146,23 @@ async function check(t, video, truths) {
 /**
  * How long Edge takes right now to begin a download that needs nothing from
  * the extension or from X: a small file from this PC. On a busy PC a time says
- * nothing without this one next to it.
+ * nothing without this one next to it. (The worker takes the file back by
+ * itself, because it belongs to no save.)
  */
 const yardstick = (t, base) =>
   t.worker
     .evaluate(async (url) => {
       const from = Date.now();
-      const id = await chrome.downloads.download({ url });
-      let item;
-      do {
-        [item] = await chrome.downloads.search({ id });
-      } while (item?.state === "in_progress" && Date.now() - from < 10_000 && (await new Promise((r) => setTimeout(r, 50)), true));
-      await chrome.downloads.removeFile(id).catch(() => {});
-      await chrome.downloads.erase({ id });
-      return Date.parse(item.startTime) - from;
+      const begun = new Promise((done) => {
+        chrome.downloads.onCreated.addListener(function see(item) {
+          if (item.url !== url) return;
+          chrome.downloads.onCreated.removeListener(see);
+          done(Date.parse(item.startTime) - from);
+        });
+        setTimeout(done, 10_000, null);
+      });
+      chrome.downloads.download({ url }).catch(() => {});
+      return begun;
     }, `${base}/media/a.mp4`)
     .catch(() => null);
 
@@ -190,7 +179,7 @@ async function stopAtLogin(t) {
   throw new LoginAsked("X asks to log in");
 }
 
-/** Every video of the open page, scrolling down like a reader. */
+/** Every video of the open page, scrolling down like a reader. None at all is a failure, too. */
 async function saveAll(t, truths, report, { most = 12 } = {}) {
   const height = await t.page.evaluate(() => innerHeight);
   const wheel = async (by) => {
@@ -223,25 +212,30 @@ async function saveAll(t, truths, report, { most = 12 } = {}) {
     video = video && (await look(t)).find((v) => v.what === video.what);
     if (video) await report(await check(t, video, truths));
   }
+  if (!done.size) await report({ ok: false, wrong: "no video to click on" });
 }
 
-/** From the profile to one post, inside the app, and back. */
-async function postAndBack(t, truths, report) {
-  const video = (await look(t))[0] ?? null;
-  const post = truths.find((x) => video?.posts.includes(x.post)) ?? truths[0];
-  const link = t.page.locator(`article a[href$="/status/${post.post}"]`).first();
+/**
+ * From one profile to another inside the app, without loading a page, and back.
+ * (To open a post from a profile, X asks a visitor to log in.)
+ */
+async function elsewhereAndBack(t, truths, report) {
+  const here = new URL(t.page.url()).pathname;
+  const there = await t.page.locator('article a[href^="/"]').evaluateAll((links, here) => links.map((a) => a.getAttribute("href")).find((to) => /^\/\w+$/.test(to) && to.toLowerCase() !== here.toLowerCase()), here);
+  if (!there) throw new Error("no link to another account");
+  const link = t.page.locator(`article a[href="${there}"]`).first();
   await link.scrollIntoViewIfNeeded();
   await link.click();
-  for (let i = 0; i < 40 && !/\/status\//.test(t.page.url()); i++) {
+  for (let i = 0; i < 40 && new URL(t.page.url()).pathname !== there; i++) {
     await stopAtLogin(t);
     await t.wait(250);
   }
-  if (!/\/status\//.test(t.page.url())) throw new Error("the post did not open");
-  await t.wait(3500);
-  await saveAll(t, truths, (row) => report({ ...row, place: "opened, the post" }), { most: 1 });
+  if (new URL(t.page.url()).pathname !== there) throw new Error(`${there} did not open`);
+  await t.wait(5000);
+  await saveAll(t, truths, (row) => report({ ...row, place: `${here}, on to ${there}` }), { most: 1 });
   await t.page.goBack();
-  await t.wait(3500);
-  await saveAll(t, truths, (row) => report({ ...row, place: "opened, back" }), { most: 2 });
+  await t.wait(5000);
+  await saveAll(t, truths, (row) => report({ ...row, place: `${here}, back` }), { most: 2 });
 }
 
 /** @param {string[]} names of PLACES, or addresses */
@@ -268,7 +262,7 @@ export async function run(t, names, base) {
     for (let i = 0; i < 80 && !(await t.videos().catch(() => [])).length; i++) await t.wait(250);
     await t.wait(place.settle ?? 4000);
     try {
-      await saveAll(t, truths, report, { most: place.most });
+      await saveAll(t, truths, report);
       await place.then?.(t, truths, report);
       await stopAtLogin(t);
     } catch (e) {

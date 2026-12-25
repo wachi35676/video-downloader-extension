@@ -3,6 +3,10 @@
 // use anything from outside itself. They only read: nothing here changes the
 // page. Most run in the extension's own world, where the page cannot see them;
 // those marked MAIN need the page's own.
+//
+// What they ask the network for ends in "#t=0": the server never sees that, but
+// background.js and src/button/inspect.js do, and do not take it for something
+// the page's player asked for. (An ordinary way to say "from the start".)
 
 /** Runs one of these in a frame. Null when the frame is gone, refuses, or takes too long. */
 export async function run({ tabId, frameId }, func, args = [], { world = "ISOLATED", limit = 10_000 } = {}) {
@@ -18,14 +22,16 @@ export async function run({ tabId, frameId }, func, args = [], { world = "ISOLAT
  * Manifests as the page itself got them, from the browser's cache: that costs
  * no second request, and it works for addresses that are good for one only.
  * With `again` it asks the server anew instead, to see whether it would answer.
+ * Null for a refusal, "" for a server that does not answer at all. In the
+ * page's own world the mark is left out: a service worker of the page would see it.
  */
-export async function readTexts(urls, again) {
+export async function readTexts(urls, { again = false, mark = "#t=0" } = {}) {
   const get = async (url, credentials) => {
     try {
-      const res = await fetch(url, { cache: again ? "no-store" : "force-cache", credentials, signal: AbortSignal.timeout(6000) });
-      return res.ok ? (await res.text()).slice(0, 4_000_000) : null;
-    } catch {
-      return null;
+      const res = await fetch(url.replace(/#.*/s, "") + mark, { cache: again ? "no-store" : "force-cache", credentials, signal: AbortSignal.timeout(6000) });
+      return res.ok ? (await res.text()).slice(0, 16_000_000) : null; // (two hours with signed addresses: 5 MB)
+    } catch (e) {
+      return e.name === "TimeoutError" ? "" : null; // it says nothing, and will not to anybody else
     }
   };
   return Promise.all(urls.map(async (url) => (await get(url, "same-origin")) ?? (await get(url, "include"))));
@@ -76,7 +82,7 @@ export async function measure(urls, limit) {
       video.muted = true;
       video.onloadedmetadata = () => done({ duration: Number.isFinite(video.duration) ? video.duration : null, width: video.videoWidth, height: video.videoHeight });
       video.onerror = () => done(null);
-      video.src = url;
+      video.src = url.startsWith("http") ? url.replace(/#.*/s, "") + "#t=0" : url;
     });
   return Promise.all(urls.map(one));
 }
@@ -99,9 +105,9 @@ export async function findInside(urls) {
     }
   };
   const look = async (url) => {
-    const res = await fetch(url, { cache: "force-cache", signal: AbortSignal.timeout(5000) });
+    const res = await fetch(url.startsWith("http") ? url.replace(/#.*/s, "") + "#t=0" : url, { cache: "force-cache", signal: AbortSignal.timeout(5000) });
     const text = res.ok ? await res.text() : "";
-    if (text.length > 4_000_000) return;
+    if (text.length > 16_000_000) return;
     const all = unpack(text);
     if (all) return void found.push({ from: url, text: all, whole: true });
     const stack = [JSON.parse(text)];
@@ -250,16 +256,26 @@ export async function readPart(url, from, step) {
   }
 }
 
-/** Keeps a part in the extension's own world, out of the page's sight. */
+/**
+ * Keeps a part in the extension's own world, out of the page's sight. Of the
+ * first one it gives the beginning back (base64), to see what kind of file it is.
+ */
 export async function keepPart(id, url) {
   try {
     const blob = await (await fetch(url)).blob();
-    ((globalThis.videoButtonParts ??= {})[id] ??= []).push(blob);
     URL.revokeObjectURL(url);
-    return true;
+    const parts = ((globalThis.videoButtonParts ??= {})[id] ??= []);
+    parts.push(blob);
+    const start = parts.length > 1 ? [] : new Uint8Array(await blob.slice(0, 64 * 1024).arrayBuffer());
+    return { start: btoa(Array.from(start, (byte) => String.fromCharCode(byte)).join("")) };
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Lets go of them. */
+export function dropParts(id) {
+  delete globalThis.videoButtonParts?.[id];
 }
 
 /** One blob: address for all parts, for a download that starts right away. */

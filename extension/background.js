@@ -13,6 +13,7 @@
 import "./capture.js";
 import "./save.js";
 import "./fresh.js";
+import { isWeb } from "./address.js";
 import { isStreamType, isStreamUrl, sameStream } from "./seen.js"; // which stream is whose
 // #if youtube
 import { keep, readPlayer, requestFor, wholeRequest } from "./youtube-requests.js";
@@ -101,7 +102,9 @@ chrome.webRequest.onHeadersReceived.addListener(
   (d) => {
     // Without a tab: a worker of a page, or this extension's own downloads.
     const owner = d.tabId >= 0 ? d.tabId : /^https?:/.test(d.initiator ?? "") ? "workers" : null;
-    if (owner == null || d.statusCode >= 400) return;
+    // isWeb: a page can make up addresses of any length, and all tabs share 10 MB.
+    // "#t=0": this extension, reading something in the page (in-page.js).
+    if (owner == null || d.statusCode >= 400 || !isWeb(d.url) || d.url.endsWith("#t=0")) return;
     const type = d.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
     if (isStreamType(type) || isStreamUrl(d.url)) {
       withStreams((streams) => {
@@ -169,10 +172,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 const withTokens = (fn) => withSession("ytTokens", fn);
 // Whole requests, for the second way of saving (youtube-requests.js).
 const withRequests = (fn) => withSession("ytRequests", fn);
+// Any page can send something to that server, but only YouTube's player means it.
+const YOUTUBE = /^https:\/\/([\w-]+\.)*youtube(-nocookie)?\.com$/;
 
 chrome.webRequest.onBeforeRequest.addListener(
   (d) => {
-    if (d.tabId < 0) return;
+    if (d.tabId < 0 || !YOUTUBE.test(d.initiator)) return;
     const raw = d.requestBody?.raw?.[0]?.bytes;
     const body = raw && new Uint8Array(raw);
     const request = readRequest(d.url, body);

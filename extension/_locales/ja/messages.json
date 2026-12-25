@@ -78,6 +78,9 @@
   "errNotVideo": {
     "message": "サイトから動画ではないデータが返されました"
   },
+  "errDamaged": {
+    "message": "サイトの動画が壊れています"
+  },
   "errEncrypted": {
     "message": "暗号化/DRMのため取得できません: $p1$",
     "placeholders": {

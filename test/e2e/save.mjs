@@ -45,12 +45,14 @@ fs.writeFileSync(
 );
 const background = path.join(extension, "background.js");
 fs.writeFileSync(background, `import "./notes.js";\n${fs.readFileSync(background, "utf8")}`);
-// A name of the internet that leads to the bench: its pages are not on "this PC".
+// Names of the internet that lead to the bench: two sites that are not on "this PC".
 const PUBLIC = "site.bench.example";
-const ARGS = [`--host-resolver-rules=MAP *.bench.example 127.0.0.1`];
+const OTHER = "files.other.example";
+const ARGS = [`--host-resolver-rules=MAP *.bench.example 127.0.0.1, MAP *.other.example 127.0.0.1`];
 
 const site = await serve();
 const publicUrl = site.url.replace("127.0.0.1", PUBLIC);
+const otherUrl = site.url.replace("127.0.0.1", OTHER);
 let t; // the browser (kit.mjs)
 let watcher; // a page of the extension
 
@@ -641,6 +643,41 @@ const cases = {
     const name = title("Outside");
     assert.equal((await p.end(await p.click(video(name, A, file(`${publicUrl}/media/a.mp4`))))).state, "done");
     await check(name, { seconds: A, from: "http://site.bench.example/media/a.mp4" });
+    await p.close();
+  },
+
+  async "cookies go to the page's own site alone, also behind a redirect"() {
+    // The person is known on both sites.
+    await (await Page.open(`${otherUrl}/cookie/set?${OWN}`)).close();
+    const p = await Page.open(`${publicUrl}/cookie/set?${OWN}`);
+    const asked = (path) => site.hits.filter((h) => h.path.endsWith(path)).map((h) => [h.host.split(":")[0], !!h.cookie]);
+
+    // The page's own site: the file needs its cookie, and is saved.
+    const name = title("With its cookie");
+    assert.equal((await p.end(await p.click(video(name, B, file(`${publicUrl}/cookie/b.mp4`))))).state, "done");
+    await check(name, { seconds: B, from: "http://site.bench.example/cookie/b.mp4" });
+
+    // Another one: asked as a stranger would, and not a second time with cookies.
+    site.hits.splice(0);
+    let end = await p.end(await p.click(video(title("Elsewhere"), A, file(`${otherUrl}/cookie/a.mp4`), { kind: "stream", url: `${otherUrl}/cookie/a.mp4` })));
+    assert.deepEqual([end.state, end.reason], ["failed", "refused"]);
+    assert.ok(asked("/cookie/a.mp4").length >= 2);
+    assert.deepEqual([...new Set(asked("/cookie/a.mp4").map(String))], [`${OTHER},false`]);
+
+    // Its own server sends on to the other one: what counts is the answer without cookies.
+    site.hits.splice(0);
+    end = await p.end(await p.click(video(title("Sent on"), A, file(`${publicUrl}/to/${otherUrl}/cookie/a.mp4`))));
+    assert.deepEqual([end.state, end.reason], ["failed", "refused"]);
+    assert.deepEqual(asked("/cookie/a.mp4").at(-1), [OTHER, false]);
+    const sent = title("Sent on, free");
+    assert.equal((await p.end(await p.click(video(sent, A, file(`${publicUrl}/to/${otherUrl}/media/a.mp4`))))).state, "done");
+    await check(sent, { seconds: A, from: "/to/http://files.other.example/media/a.mp4" });
+
+    // Sent into the person's own network: whatever it finds there is not saved.
+    const since = Date.now();
+    end = await p.end(await p.click(video(title("Sent inside"), A, file(`${publicUrl}/to/${site.url}/media/a.mp4`), { kind: "stream", url: `${publicUrl}/to/${site.url}/media/hls/master.m3u8` })));
+    assert.equal(end.state, "failed", JSON.stringify(end));
+    assert.deepEqual(await created(since), []);
     await p.close();
   },
 

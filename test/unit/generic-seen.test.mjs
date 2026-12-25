@@ -1,84 +1,12 @@
-// What the button offers for a video (extension/seen.js), with a pretended
-// browser: a list of what the tab loaded, and servers that answer from a table.
-// The shapes come from real pages (survey of 25 December 2026), the addresses
-// are made up.
+// What the button offers for a video (extension/seen.js). The shapes come from
+// real pages (survey of 25 December 2026), the addresses are made up.
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { describe, test } from "node:test";
-import { ownFile, seen } from "../../extension/seen.js";
+import { ownFile } from "../../extension/seen.js";
+import { ask, browser, DOC, NOW, urls, video } from "./generic-browser.mjs";
 
-const NOW = 1_800_000_000_000;
-const DOC = "DOCUMENT-1";
 const playlist = (seconds, name = "s", extra = "") => `#EXTM3U\n#EXT-X-TARGETDURATION:4\n${extra}${Array.from({ length: Math.ceil(seconds / 4) }, (_, i) => `#EXTINF:${Math.min(4, seconds - i * 4).toFixed(3)},\n${name}${i}.ts\n`).join("")}#EXT-X-ENDLIST\n`;
 const master = (...variants) => `#EXTM3U\n${variants.map(([w, h]) => `#EXT-X-STREAM-INF:BANDWIDTH=${w * h},RESOLUTION=${w}x${h}\n${Math.min(w, h)}.m3u8\n`).join("")}`;
-
-const inFrame = new AsyncLocalStorage(); // is a function running in the page just now?
-
-/**
- * @param net      address -> text, or { text, type?, uses?, byWorkerOnly? } (uses: how many requests it answers)
- * @param cached   addresses the page's cache still holds
- * @param files    address -> [seconds, width, height], what a <video> finds out about a file
- * @param player   what the page's own player says (askPlayers)
- * @param blob     what is behind the player's blob: address (openBlob)
- */
-function browser({ net = {}, cached = [], files = {}, player = null, blob = null, streams = [], workers = [], media = [], outer = null }) {
-  const asked = []; // by anybody
-  const byWorker = [];
-  const uses = {};
-  const copies = new Map(cached.map((url) => [url, net[url].text ?? net[url]]));
-  globalThis.fetch = async (url, { cache } = {}) => {
-    url = String(url);
-    if (cache === "force-cache" && copies.has(url)) return new Response(copies.get(url));
-    asked.push(url);
-    if (!inFrame.getStore()) byWorker.push(url);
-    const entry = net[url];
-    const answer = typeof entry === "string" ? { text: entry } : entry;
-    if (answer?.byWorkerOnly && inFrame.getStore()) throw new TypeError("no CORS");
-    uses[url] = (uses[url] ?? 0) + 1;
-    if (!answer || uses[url] > (answer.uses ?? Infinity)) return new Response("no", { status: 403 });
-    if (cache !== "no-store") copies.set(url, answer.text);
-    return new Response(answer.text, { headers: { "content-type": answer.type ?? "text/plain" } });
-  };
-  const inPage = {
-    askPlayers: () => player,
-    openBlob: () => blob,
-    measure: (urls) => urls.map((url) => files[url] && { duration: files[url][0], width: files[url][1], height: files[url][2] }),
-  };
-  const record = (r) => ({ frameId: 0, documentId: DOC, first: NOW + 100, time: NOW + 100, type: "", ...r });
-  globalThis.chrome = {
-    storage: { session: { get: async () => ({ streams: { 7: streams.map(record), workers }, media: { 7: media.map(record) } }) } },
-    scripting: {
-      executeScript: async ({ func, args, target }) => {
-        if (target.frameIds[0] === 0 && !func.name) return [{ result: outer }]; // the page around a frame
-        return [{ result: await inFrame.run(true, () => (inPage[func.name] ?? func)(...args)) }];
-      },
-    },
-  };
-  return { asked, byWorker };
-}
-
-const video = (more = {}) => ({
-  src: "blob:https://site.example/1",
-  streamed: true,
-  duration: 60,
-  live: false,
-  width: 1280,
-  height: 720,
-  buffered: [],
-  since: NOW,
-  ready: NOW + 500,
-  others: [],
-  requests: [],
-  opened: NOW - 5000,
-  addresses: [],
-  title: "A title",
-  titles: { title: "A title", own: null, near: null, page: "A title" },
-  count: 1,
-  frameUrl: "https://site.example/watch/123",
-  ...more,
-});
-const ask = (v, frameId = 0) => seen(v, 7, frameId, DOC);
-const urls = ({ options }) => options.map((o) => `${o.kind} ${o.url}`);
 
 describe("a plain address", () => {
   const at = "https://img.example/photo/ae5Ag7B_460sv";
