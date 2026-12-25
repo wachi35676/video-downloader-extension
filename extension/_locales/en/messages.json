@@ -381,10 +381,6 @@
       }
     }
   },
-  "buttonTyped": {
-    "message": "What you typed on this page will be lost",
-    "description": "On-video button, third line under buttonRecord, when there is text in a field of the page"
-  },
   "buttonGone": {
     "message": "The site no longer has this video",
     "description": "On-video button, a failure (HTTP 404 or 410)"
@@ -507,6 +503,10 @@
   },
   "rec_holes": {
     "message": "Parts of the video did not load"
+  },
+  "buttonTyped": {
+    "message": "What you typed on this page will be lost",
+    "description": "On-video button, third line under buttonRecord, when there is text in a field of the page"
   },
   "buttonStopped": {
     "message": "The extension was stopped",

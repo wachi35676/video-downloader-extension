@@ -172,6 +172,7 @@ const shape = new ResizeObserver(() => current && soon(0));
 function leave() {
   last = current;
   left = now();
+  parked = pointer && view.hit(pointer.x, pointer.y) ? pointer : null;
   current = null;
   shape.disconnect();
   view.hide();
@@ -186,6 +187,7 @@ let spotFor = ""; // … for which size of it
 let checked = 0; // when that spot was last known to be free
 let wasOn = false; // the pointer was on the button
 let surprise = null; // { x, y, until }: the button has just come up under the pointer there
+let parked = null; // the pointer was on the button when that went: from post to post of a feed it waits there for the next
 let menuOf = null; // the video whose menu was opened, see hasMenuAt()
 let doing = "save"; // what a click on the button does …
 let turned = -Infinity; // … and since when, if that has changed before the person's eyes
@@ -244,7 +246,8 @@ function arrange(video, visible) {
   if (pointer && !resting) {
     const isUnder = view.hit(pointer.x, pointer.y);
     view.hover(isUnder && !pointer.touch);
-    if (isUnder && !wasThere) surprise = { x: pointer.x, y: pointer.y, until: t + NOTICE };
+    const isParked = !!parked && Math.hypot(pointer.x - parked.x, pointer.y - parked.y) < 3;
+    if (isUnder && !wasThere && !isParked) surprise = { x: pointer.x, y: pointer.y, until: t + NOTICE };
   }
   current = video;
   if (!moved) return;
@@ -396,6 +399,8 @@ on("message", (e) => {
   if (e.data === SHOWN) {
     elsewhere = e.source;
     keyboard = null;
+    // The pointer is there now, whether or not this frame was told that it left.
+    if (pointer && now() - pointer.at > PACE) pointer = null;
   } else if (e.source === elsewhere) elsewhere = null;
   if (current || !elsewhere) soon(0);
 });
@@ -620,11 +625,13 @@ function onMessage(message, sender, sendResponse) {
 }
 
 /** Is there a script of ours that may answer? Anywhere else an answer would be the page's own. */
-const hasScript = () =>
-  chrome.runtime.getManifest().content_scripts.some(
-    // Every site's pattern is "*://*.x.com/*": this domain, and those below it.
-    ({ world, matches }) => world === "MAIN" && matches.some((pattern) => `.${location.hostname}`.endsWith(pattern.slice(5, -2)))
-  );
+function hasScript() {
+  const isHost = (pattern) => {
+    const host = pattern.split("/")[2]; // "x.com", or "*.x.com" for that and everything below it
+    return host[0] === "*" ? `.${location.hostname}`.endsWith(host.slice(1)) : host === location.hostname;
+  };
+  return chrome.runtime.getManifest().content_scripts.some(({ world, matches }) => world === "MAIN" && matches.some(isHost));
+}
 
 let asked = 0;
 /** What the site's own script knows about this video, or null. */

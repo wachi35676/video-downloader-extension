@@ -337,9 +337,6 @@
       }
     }
   },
-  "buttonTyped": {
-    "message": "このページに入力した内容は失われます"
-  },
   "buttonGone": {
     "message": "この動画はサイトから削除されています"
   },
@@ -452,6 +449,9 @@
   },
   "rec_holes": {
     "message": "動画の一部を読み込めませんでした"
+  },
+  "buttonTyped": {
+    "message": "このページに入力した内容は失われます"
   },
   "buttonStopped": {
     "message": "拡張機能が停止しました"

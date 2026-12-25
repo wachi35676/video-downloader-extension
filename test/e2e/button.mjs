@@ -87,10 +87,11 @@ let { worker } = t;
 const cdp = await t.ctx.newCDPSession(page);
 await cdp.send("Runtime.enable");
 const broken = []; // exceptions out of the button's script
-cdp.on("Runtime.exceptionThrown", ({ exceptionDetails: d }) => {
+const onException = ({ exceptionDetails: d }) => {
   const text = d.exception?.description ?? d.text;
   if (/chrome-extension/.test(`${d.url} ${text}`)) broken.push(text);
-});
+};
+cdp.on("Runtime.exceptionThrown", onException);
 
 let failed = 0;
 function check(what, ok, ...detail) {
@@ -838,6 +839,23 @@ const groups = {
       check(`after the wheel, without moving: on post ${post} (player ${player}), and not marked`, b?.state === "idle", b);
       await until(() => page.evaluate(() => !busy), 4000);
     }
+    // The pointer waits on the button from post to post. There every click is meant, however soon it comes.
+    b = await button();
+    await page.mouse.move(...middle(b), { steps: 3 });
+    await wait(400);
+    for (const post of [5, 6]) {
+      await page.evaluate(() => {
+        window.wasGone = false;
+        document.querySelector("[data-video-button]").addEventListener("beforetoggle", (e) => e.newState === "closed" && (window.wasGone = true), { once: true });
+      });
+      await page.mouse.wheel(0, 400);
+      await page.waitForFunction(() => { const b = document.querySelector("[data-video-button]"); return window.wasGone && b?.matches(":popover-open") && getComputedStyle(b).opacity > 0; }, null, { polling: "raf", timeout: 6000 }).catch(() => {});
+      const next = await saveFrom(async () => (await page.mouse.down(), page.mouse.up()));
+      check(`the pointer waits on the button: post ${post} is saved at once`, next?.video.src.endsWith(`post=${post}`), next?.video.src);
+      await tell({ state: "cancelled" });
+      await until(() => page.evaluate(() => !busy), 4000);
+      await wait(1100);
+    }
     // The player is swapped between pointing and clicking.
     await page.mouse.move(at.x + 4, at.y, { steps: 2 });
     b = await button();
@@ -916,6 +934,10 @@ const groups = {
 
   async frames() {
     await open(`${site.url}/pages/button-frames.html?other=${encodeURIComponent(foreign)}`);
+    // It has a process of its own, as an embedded player of another site has.
+    const inner = await t.ctx.newCDPSession(page.frames().find((f) => f.url().startsWith(foreign)));
+    inner.on("Runtime.exceptionThrown", onException);
+    await inner.send("Runtime.enable");
     const isOne = () =>
       until(async () => {
         const all = await Promise.all(page.frames().map((f) => f.evaluate(() => [...document.querySelectorAll("[data-video-button]")].filter((h) => h.matches(":popover-open")).length)));
@@ -1193,8 +1215,15 @@ const groups = {
       };
       const time = profile.samples.reduce((sum, id, i) => sum + (isOurs(id) ? profile.timeDeltas[i] : 0), 0);
       const per = (name) => Math.round((after[name] - before[name]) / seconds);
-      return { "ours, ms per second": +(time / 1000 / seconds).toFixed(2), "layouts per second": per("LayoutCount"), "style recalculations per second": per("RecalcStyleCount") };
+      return { "ours, ms per second": +(time / 1000 / seconds).toFixed(2), "ours, ms in all": +(time / 1000).toFixed(1), "layouts per second": per("LayoutCount"), "style recalculations per second": per("RecalcStyleCount") };
     };
+    // What the same piece of work takes at this moment: says how busy the PC is.
+    const reference = () => page.evaluate(() => {
+      const from = performance.now();
+      let x = 0;
+      for (let i = 0; i < 2e7; i++) x = (x * 31 + i) | 0;
+      return x === 0.5 ? 0 : Math.round(performance.now() - from);
+    });
     const scrollAbout = async () => {
       for (let i = 0; i < 60; i++) {
         await page.mouse.wheel(0, i < 40 ? 220 : -300);
@@ -1210,6 +1239,14 @@ const groups = {
     const none = await ours(scrollAbout);
     console.log("       the same without a video:        ", JSON.stringify(none));
     check("a page without video: next to nothing", none["ours, ms per second"] < 2, none);
+    // The script starts in every frame, also in those of adverts.
+    const count = 40;
+    const begin = await ours(() =>
+      page.evaluate((count) => Promise.all(Array.from({ length: count }, () => new Promise((done) => document.body.append(Object.assign(document.createElement("iframe"), { onload: done, width: 120, height: 60, srcdoc: "<p>An advert" }))))), count)
+    );
+    const each = begin["ours, ms in all"] / count;
+    console.log(`       a frame without video opens:      ${each.toFixed(2)} ms each (reference: ${await reference()} ms)`);
+    check("to start in a frame takes next to nothing", each < 3, begin);
     await open("button-feed");
     await over("video");
     await button();
@@ -1244,7 +1281,8 @@ const groups = {
       ["notfound", { state: "failed", reason: "notFound" }],
       ["refused", { state: "failed", reason: "refused" }],
       ["protected", { state: "failed", reason: "protected" }],
-      ["record", { state: "failed", reason: "notFound", record: true }],
+      ["record", { state: "failed", reason: "notFound", record: true, takes: 170 }],
+      ["typed", { state: "failed", reason: "notFound", record: true, takes: 170, typed: true }],
       ["recorded", { state: "recording", progress: 0.42 }],
       ["waiting", { state: "recording", waiting: "play" }],
       ["advert", { state: "recording", waiting: "advert" }],

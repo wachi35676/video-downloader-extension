@@ -150,4 +150,4 @@ With reduced motion nothing moves or scales; the ring breathes instead of turnin
 - `pointer-events: none`. Clicks are taken by their position, before the page gets them. So hover
   previews go on under the button, the player keeps its focus, and full screen works. The price: the cursor
   over the button is the page's.
-- No fonts, no images, no framework: 30 KB in every frame, and nothing runs until the pointer moves.
+- No fonts, no images, no framework: 32 KB in every frame, and nothing runs until the pointer moves.
