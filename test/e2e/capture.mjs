@@ -78,20 +78,19 @@ function compare(file, { film, mixed, codecs = ["h264", "aac"] }) {
 }
 
 const site = await serveCapture();
-// A copy of the extension: it may be built again while this runs.
-const extension = path.join(ROOT, ".test", "capture-extension");
-fs.rmSync(extension, { recursive: true, force: true });
-fs.cpSync(path.join(ROOT, "extension"), extension, { recursive: true });
+let extension = path.join(ROOT, "extension");
 if (calm) {
-  // The button always asks for the quick way.
+  // The button always asks for the quick way: a copy that does not.
+  const copy = path.join(ROOT, ".test", "capture-calm");
+  fs.rmSync(copy, { recursive: true, force: true });
+  fs.cpSync(extension, copy, { recursive: true });
+  extension = copy;
   const file = path.join(extension, "dist/button.js");
   const text = fs.readFileSync(file, "utf8");
   if (!text.includes("quick:!0")) throw new Error("the button does not ask for the quick way any more");
   fs.writeFileSync(file, text.replaceAll("quick:!0", "quick:!1"));
 }
 const t = await start("p-capture", { extension, args: ["--autoplay-policy=document-user-activation-required"] });
-// A busy computer takes its time.
-for (let i = 0; !t.worker && i < 120; i++) t.worker = t.ctx.serviceWorkers()[0] ?? (await t.wait(1000));
 const errors = [];
 t.page.on("pageerror", (e) => errors.push(String(e)));
 t.page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

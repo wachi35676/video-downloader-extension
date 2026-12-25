@@ -1,6 +1,6 @@
-// Is this the same video? Two copies of a page are compared by a picture: the
-// person's player is drawn very small at the moment of the click, and the copy
-// at the same moment of its video.
+// Is this the same video? A picture tells: the player is drawn very small at
+// the moment of the click, and again, once the page is there again, at the same
+// moment of its video.
 
 export const WIDTH = 32;
 export const HEIGHT = 18;
