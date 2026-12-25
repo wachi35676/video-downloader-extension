@@ -46,7 +46,9 @@ function players(root = document, found = []) {
  * @param {(message: object) => void} options.tell
  *   waiting   no such video is playing yet; the person may have to start it
  *   nothing   … they did, and still no player has asked for anything
- *   other     a video of the same length, with other pictures
+ *   other     { likeness } a video of the same length, with other pictures
+ *   unsure    there are several of that length, and the picture does not tell which
+ *   protected
  *   found     { source, duration, likeness, path }
  *   progress  { covered }  0…1
  *   covered   everything has been handed over
@@ -58,6 +60,7 @@ function players(root = document, found = []) {
 export function drive({ look, quick, recorder, tell, signal }) {
   let theirs = -Infinity; // when the person last did something with the video
   let resting = false; // they have paused it
+  let ours = { to: -1, play: false }; // what was last done here, which is not theirs
   let wanted = []; // stretches to be fetched once more
   let wake = null;
   const again = (ranges) => {
@@ -84,8 +87,18 @@ export function drive({ look, quick, recorder, tell, signal }) {
   /** False when it is another video. */
   async function record(video) {
     const same = await compare(video);
-    if (same === false) tell({ type: "other" });
-    if (same === false) return false;
+    if (same !== null && same < ALIKE) {
+      tell({ type: "other", likeness: same });
+      return false;
+    }
+    if (same === null) {
+      await wait(2000); // for others that come a little later
+      // Saving a neighbour's video would be worse than saving none.
+      if (fitting(players()).length > 1) {
+        tell({ type: "unsure" });
+        return true;
+      }
+    }
     if (!signal.aborted) tell({ type: "found", source: recorder.sourceOf(video), duration: video.duration, likeness: same, path: pathTo(video) });
     while (!signal.aborted && (await playThrough(video))) {
       tell({ type: "covered" });
@@ -101,6 +114,10 @@ export function drive({ look, quick, recorder, tell, signal }) {
 
   // --- Which player? -----------------------------------------------------------
 
+  function fitting(videos) {
+    return videos.filter((video) => !refused.has(video) && recorder.sourceOf(video) !== null && Math.abs(video.duration - look.duration) <= SAME_LENGTH);
+  }
+
   async function find() {
     const began = Date.now();
     let said = false;
@@ -108,13 +125,14 @@ export function drive({ look, quick, recorder, tell, signal }) {
     for (const type of ["pointerup", "keyup"]) addEventListener(type, (e) => e.isTrusted && (touched ||= Date.now()), { capture: true, passive: true, signal });
     for (; !signal.aborted; await wait(TICK * 2)) {
       if (document.readyState === "loading") continue;
-      const fitting = players().filter((video) => !refused.has(video) && recorder.sourceOf(video) !== null && Math.abs(video.duration - look.duration) <= SAME_LENGTH);
-      // Several of the same length: the one where it was. The picture has the last word.
+      const all = players();
+      if (all.some((video) => video.mediaKeys)) return void tell({ type: "protected" });
+      // Several of the same length: first the one where it was. The picture has the last word.
       const distance = (video) => {
         const { x, y, width, height } = video.getBoundingClientRect();
         return Math.hypot(x + width / 2 + scrollX - look.box.x - look.box.width / 2 - look.scroll.x, y + height / 2 + scrollY - look.box.y - look.box.height / 2 - look.scroll.y);
       };
-      const [video] = fitting.sort((a, b) => distance(a) - distance(b));
+      const [video] = fitting(all).sort((a, b) => distance(a) - distance(b));
       if (video) return video;
       if (!said && Date.now() - began > 5000) {
         said = true;
@@ -126,13 +144,13 @@ export function drive({ look, quick, recorder, tell, signal }) {
     return null;
   }
 
-  /** How alike the two pictures are; false: another video; null: it cannot be told. */
+  /** How alike the two pictures are; null: it cannot be told. */
   async function compare(video) {
     if (!look.picture || detail(look.picture) < PLAIN) return null;
     let best = null;
     // The frame on the screen and the time beside it can be a few frames apart.
     for (const shift of [0, -0.05, -0.1, 0.05, 0.1]) {
-      video.currentTime = Math.min(Math.max(look.time + shift, 0), video.duration - 0.05);
+      seek(video, Math.min(look.time + shift, video.duration - 0.05));
       for (const until = Date.now() + 20_000; Date.now() < until && !signal.aborted; await wait(30)) {
         if (!video.seeking && video.readyState >= 2) break;
       }
@@ -140,7 +158,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
       if (picture) best = Math.max(best ?? -1, likeness(picture, look.picture));
       if (best > 0.95) break;
     }
-    return best === null || best >= ALIKE ? best : false;
+    return best;
   }
 
   // --- Whose video is it? -----------------------------------------------------------
@@ -149,9 +167,15 @@ export function drive({ look, quick, recorder, tell, signal }) {
   function take(video) {
     const { loop } = video;
     const loud = quick ? hush(video) : () => {};
-    const isTheirs = (e) => e.target === video && navigator.userActivation.isActive;
+    const isTheirs = (e) => {
+      if (e.target !== video || !navigator.userActivation.isActive) return false;
+      if (e.type === "seeking") return Math.abs(video.currentTime - ours.to) > 0.05;
+      return !(e.type === "play" && ours.play);
+    };
     const heard = (e) => {
-      if (!isTheirs(e)) return;
+      const yes = isTheirs(e);
+      if (e.target === video && e.type === "play") ours.play = false;
+      if (!yes) return;
       if (e.type === "seeking" || e.type === "play") theirs = Date.now();
       if (e.type !== "seeking") resting = e.type === "pause" && !video.ended;
     };
@@ -164,9 +188,19 @@ export function drive({ look, quick, recorder, tell, signal }) {
       if (Date.now() - theirs < THEIRS) return loud();
       // The browser stops a video that turns loud without a click of theirs, so it is stopped here.
       if (quick) video.pause();
-      if (quick) video.currentTime = look.time;
+      if (quick) seek(video, look.time);
       loud();
     };
+  }
+
+  function seek(video, to) {
+    ours.to = Math.min(Math.max(to, 0), video.duration);
+    video.currentTime = ours.to;
+  }
+
+  function play(video) {
+    ours.play = true;
+    video.play().catch(() => (ours.play = false));
   }
 
   // --- Playing it through ---------------------------------------------------------
@@ -179,7 +213,6 @@ export function drive({ look, quick, recorder, tell, signal }) {
     let nudges = 0;
     let sought = { to: -1, at: 0 };
     let whole = 0; // when nothing but perhaps a last bit was missing
-    const seek = (to) => (video.currentTime = Math.min(Math.max(to, 0), video.duration));
     for (; !signal.aborted; await wait(TICK)) {
       const source = recorder.sourceOf(video);
       const { duration } = video;
@@ -210,24 +243,24 @@ export function drive({ look, quick, recorder, tell, signal }) {
       const here = loaded.find(([a, b]) => a <= now + HOLE && b >= now);
       const ahead = here ? here[1] - now : 0;
       most = Math.max(most, ahead);
-      if (video.paused) video.play().catch(() => {});
+      if (video.paused) play(video);
       // A player that has enough in hand waits, too, until the playhead comes nearer.
       if (Date.now() - news > STUCK && (quick || ahead < 1)) {
         news = Date.now();
         if (++nudges > 6) return void tell({ type: "stuck", at: next });
         tell({ type: "nudge", n: nudges, at: next });
         // What gets players going again: a little further, a little back, away and back.
-        seek([next + 0.1, next - 4, next + 30, next - 1, next + 0.5, next - 8][nudges - 1]);
+        seek(video, [next + 0.1, next - 4, next + 30, next - 1, next + 0.5, next - 8][nudges - 1]);
         continue;
       }
       if (video.seeking) continue;
       if (here && next >= here[0] - 0.5 && next <= here[1] + 0.5) {
         const keep = Math.min(12, Math.max(2, most / 2));
-        if (quick && ahead >= Math.min(most - 0.5, keep * 2) && ahead > keep + 1) seek(here[1] - keep);
+        if (quick && ahead >= Math.min(most - 0.5, keep * 2) && ahead > keep + 1) seek(video, here[1] - keep);
       } else if (sought.to !== next || Date.now() - sought.at > 3000) {
         // What is missing next is somewhere else.
         sought = { to: next, at: Date.now() };
-        seek(next - 0.1);
+        seek(video, next - 0.1);
       }
     }
     return false;

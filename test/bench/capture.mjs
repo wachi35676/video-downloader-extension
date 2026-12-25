@@ -9,6 +9,10 @@
 //   /capture/once/<ticket>            … and this is it
 //   /capture/scrambled/<film>/<file>  AES-CTR; only the page's own script can read it
 //   /capture/plain/<film>/<file>
+//   /capture/stream/<visit>/<film>/   index.m3u8 and index.mpd for real players:
+//                                     a manifest is given out once per visit,
+//                                     a piece only to the page itself
+//   /npm/<path>                       files from node_modules (hls.js, dashjs)
 //
 // The films are made with ffmpeg on first use.
 
@@ -107,8 +111,29 @@ function describe(name) {
   return { name, seconds, piece: PIECE, pieces, video: LADDER.map((size, i) => ({ id: `v${i}`, type: type("video", i), ...size })), audio: [0, 1].map((i) => ({ id: `a${i}`, type: type("audio", i + 3) })) };
 }
 
+/** The manifests of a film: its three pictures with the better sound. */
+function manifest(name, file) {
+  const { seconds, piece, pieces, video, audio } = describe(name);
+  const codec = (track) => track.type.match(/codecs="([^"]+)"/)[1];
+  const speed = (track) => parseInt(track.rate, 10) * 1000;
+  const listed = (id) => {
+    const lines = Array.from({ length: pieces }, (_, n) => `#EXTINF:${Math.min(piece, seconds - n * piece).toFixed(3)},\n${id}-${pad(n + 1)}`);
+    return `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:${piece}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI="init-${id}"\n${lines.join("\n")}\n#EXT-X-ENDLIST\n`;
+  };
+  const single = file.match(/^([va]\d)\.m3u8$/)?.[1];
+  if (single) return listed(single);
+  if (file === "index.m3u8") {
+    const variants = video.map((v) => `#EXT-X-STREAM-INF:BANDWIDTH=${speed(v) + 160_000},RESOLUTION=${v.width}x${v.height},CODECS="${codec(v)},${codec(audio[0])}",AUDIO="sound"\n${v.id}.m3u8`);
+    return `#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",NAME="one",DEFAULT=YES,AUTOSELECT=YES,URI="a0.m3u8"\n${variants.join("\n")}\n`;
+  }
+  if (file !== "index.mpd") return null;
+  const set = (kind, tracks) => `<AdaptationSet contentType="${kind}" segmentAlignment="true" startWithSAP="1"><SegmentTemplate timescale="1" duration="${piece}" startNumber="1" initialization="init-$RepresentationID$" media="$RepresentationID$-$Number%04d$"/>${tracks.map((t) => `<Representation id="${t.id}" mimeType="${kind}/mp4" codecs="${codec(t)}" ${kind === "video" ? `width="${t.width}" height="${t.height}" bandwidth="${speed(t)}"` : 'bandwidth="128000" audioSamplingRate="48000"'}/>`).join("")}</AdaptationSet>`;
+  return `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" mediaPresentationDuration="PT${seconds}S" minBufferTime="PT4S"><Period start="PT0S">${set("video", video)}${set("audio", audio.slice(0, 1))}</Period></MPD>`;
+}
+
 export async function serveCapture(port = 0) {
   const tickets = new Map();
+  const given = new Set(); // manifests, by visit
   const hits = [];
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
@@ -124,7 +149,23 @@ export async function serveCapture(port = 0) {
         const body = file(here, "pages", ...parts.slice(1));
         return body ? send(200, TYPES[".html"], body, { "x-frame-options": url.searchParams.has("deny") ? "DENY" : "ALLOWALL" }) : send(404, "text/plain", "");
       }
+      if (parts[0] === "npm") {
+        const body = file(root, "node_modules", ...parts.slice(1));
+        return body ? send(200, TYPES[".js"], body) : send(404, "text/plain", "");
+      }
       if (parts[0] !== "capture") return send(404, "text/plain", "");
+      if (parts[1] === "stream") {
+        const [, , visit, of, what] = parts;
+        const text = manifest(of, what);
+        if (text) {
+          const id = `${visit} ${what}`;
+          if (given.has(id)) return send(403, "text/plain", "used");
+          given.add(id);
+          return send(200, what.endsWith(".mpd") ? "application/dash+xml" : "application/vnd.apple.mpegurl", text);
+        }
+        const body = req.headers["sec-fetch-site"] === "same-origin" ? file(film(of), what) : null;
+        return body ? send(200, "application/octet-stream", body) : send(403, "text/plain", "");
+      }
       const [, area, name, piece] = parts;
       if (area === "player.js") return send(200, TYPES[".js"], fs.readFileSync(path.join(here, "capture-player.js")));
       if (area === "film") return send(200, TYPES[".json"], JSON.stringify(describe(name)));

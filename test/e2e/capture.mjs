@@ -19,6 +19,8 @@ const PAGES = {
   mixed: { film: "film", mixed: true },
   evicts: { film: "film" },
   sequence: { film: "film" },
+  hlsjs: { film: "film", mixed: true },
+  dashjs: { film: "film", mixed: true },
   uneven: { film: "uneven" },
   short: { film: "short" },
   resume: { film: "film" },
@@ -75,7 +77,9 @@ const site = await serveCapture();
 const extension = path.join(ROOT, ".test", "capture-extension");
 fs.rmSync(extension, { recursive: true, force: true });
 fs.cpSync(path.join(ROOT, "extension"), extension, { recursive: true });
-const t = await start("p-capture", { extension });
+const t = await start("p-capture", { extension, args: ["--autoplay-policy=document-user-activation-required"] });
+// A busy computer takes its time.
+for (let i = 0; !t.worker && i < 120; i++) t.worker = t.ctx.serviceWorkers()[0] ?? (await t.wait(1000));
 const errors = [];
 t.page.on("pageerror", (e) => errors.push(String(e)));
 t.page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -124,19 +128,21 @@ try {
       if (!ready) throw new Error("the page itself does not play");
       const field = name === "frame" && t.page.locator("input");
       if (field) await field.fill("typed by a person");
+      const loads = () => site.hits.slice(from).filter((h) => h.path === `/pages/capture-${name === "frame" ? "tokens" : name}.html`).length;
       await press(nth);
-      const offered = await until(async () => ["offer", "failed"].includes(await state()) && state(), 30_000);
-      if (page.offer === false) {
-        say(offered === "failed", `state ${offered}, no offer to record`);
-        continue;
-      }
-      if (offered !== "offer") throw new Error(`no offer, but ${offered}`);
+      if (!(await until(async () => (await state()) === "failed", 60_000))) throw new Error(`no failure to begin with, but ${await state()}`);
       const before = await player(nth);
       const had = new Set(t.files());
       const clicked = Date.now();
       await press(nth);
       let recording = false;
       let touched = false;
+      if (page.offer === false) {
+        await t.wait(5000);
+        say(loads() === 1 && (await state()) === "failed", `nothing to record: loaded ${loads()} time(s), then ${await state()}`);
+        continue;
+      }
+      if (!(await until(() => loads() > 1, 30_000))) throw new Error("the page was not loaded again");
       const file = await until(async () => {
         const now = await state();
         recording ||= now === "recording";
@@ -157,9 +163,8 @@ try {
       if (!file || file === "failed") throw new Error(`${file ?? "nothing"} after ${took} s, recording was ${recording ? "seen" : "never seen"}\n${(await story()).map((line) => `       ${line.slice(0, 600)}`).join("\n")}`);
       await t.wait(700);
       const wrong = compare(path.join(t.downloads, file), page);
-      const loads = site.hits.slice(from).filter((h) => h.path === `/pages/capture-${name === "frame" ? "tokens" : name}.html`).length;
       const after = await player(nth);
-      if (loads !== (name === "webm" ? 3 : 2)) wrong.push(`the page was loaded ${loads} times`);
+      if (loads() !== (name === "webm" ? 3 : 2)) wrong.push(`the page was loaded ${loads()} times`);
       if (field && (await field.inputValue()) !== "typed by a person") wrong.push("the page around the frame was loaded again, too");
       if (!recording) wrong.push("nobody saw it recording");
       if (!after.native || after.own) wrong.push("the recorder is still there");

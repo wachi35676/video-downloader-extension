@@ -35,6 +35,7 @@ export class Film {
     this.pieces = []; // { init, at, size, offset, from, to }
     this.qualities = []; // { type, codec, width, height, config, bytes }
     this.runs = [];
+    this.troubles = []; // { source, error }: what could not be read; it may be of an advert, which nobody wants
   }
 
   /** The same buffer again: its type changed. */
@@ -50,9 +51,15 @@ export class Film {
     const buffer = this.buffers.get(id);
     if (!buffer) return;
     buffer.latest = this.runs.length;
-    for (const { kind, bytes: whole } of buffer.cutter.push(bytes)) {
-      if (kind === "init") buffer.init = this.#init(whole);
-      else await this.#piece(id, buffer, whole, { offset, from, to });
+    try {
+      for (const { kind, bytes: whole } of buffer.cutter.push(bytes)) {
+        if (kind === "init") buffer.init = this.#init(whole);
+        else await this.#piece(id, buffer, whole, { offset, from, to });
+      }
+    } catch (error) {
+      if (error instanceof ProtectedError) throw error;
+      this.troubles.push({ source: buffer.source, error });
+      buffer.cutter.reset();
     }
   }
 

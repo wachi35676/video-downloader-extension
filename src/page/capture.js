@@ -11,49 +11,13 @@
 // person has agreed to have the page loaded again for it. Then the worker
 // (extension/capture.js) puts this script and link.js into that one loading.
 //
+//   start.js   puts these together
 //   record.js  passes on everything the page gives to its MediaSources
 //   drive.js   finds the video that was clicked and has it played through
+//   offer.js   what the page is told about the browser: that it plays H.264
 //   link.js    in the extension's own world: on to the offscreen document
 //   look.js    which video was clicked, for finding it again
 
-import { drive } from "./capture/drive.js";
-import { offerOnlyH264, stayInThePage } from "./capture/offer.js";
-import { record } from "./capture/record.js";
+import { start } from "./capture/start.js";
 
-const NOBODY = 10_000; // ms without an answer
-
-const { port1: port, port2 } = new MessageChannel();
-const tell = (message, transfer = []) => port.postMessage(message, transfer);
-const over = new AbortController();
-const undo = [offerOnlyH264(tell), stayInThePage()];
-const recorder = record(tell);
-let driver = null;
-
-const stop = () => {
-  over.abort();
-  recorder.stop();
-  for (const f of undo.splice(0)) f();
-  port.close();
-};
-const nobody = setTimeout(stop, NOBODY);
-
-port.onmessage = ({ data }) => {
-  switch (data.type) {
-    case "go":
-      clearTimeout(nobody);
-      if (data.anyCodec) undo.shift()?.();
-      driver = drive({ look: data.look, quick: data.quick, recorder, tell, signal: over.signal });
-      driver.over.catch((e) => tell({ type: "error", text: String(e?.stack ?? e) }));
-      return;
-    case "again":
-      return driver?.again(data.ranges);
-    case "stop": // done, given up, or this is another frame of the page
-      return stop();
-  }
-};
-
-// Protected video is not ours to save.
-addEventListener("encrypted", () => tell({ type: "protected" }), true);
-
-// Heard by link.js, which is on this window before any script of the page.
-postMessage({ type: "vdl:recorder" }, "/", [port2]);
+start(true);

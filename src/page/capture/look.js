@@ -4,6 +4,16 @@
 
 import { pictureOf } from "./likeness.js";
 
+const lengths = new WeakMap(); // video -> how long it was when somebody last asked
+
+/** Many players give a live stream a length, too: it grows, and its beginning is thrown away. */
+function isLive(video) {
+  const { duration, seekable } = video;
+  const before = lengths.get(video) ?? duration;
+  lengths.set(video, duration);
+  return duration === Infinity || duration - before > 0.5 || (seekable.length > 0 && seekable.start(0) > 1);
+}
+
 /**
  * The instant answer: null when the last resort could save this video, else why not:
  * "file" (it has an address of its own), "camera", "protected", "live" or "empty" (nothing loaded yet).
@@ -13,7 +23,7 @@ export function whyNot(video) {
   if (video.srcObject instanceof MediaStream) return "camera";
   const address = video.currentSrc || video.src;
   if (!address.startsWith("blob:") && !video.srcObject) return address ? "file" : "empty";
-  if (video.duration === Infinity) return "live";
+  if (isLive(video)) return "live";
   return video.duration > 0 ? null : "empty";
 }
 

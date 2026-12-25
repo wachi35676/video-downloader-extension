@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>dash.js</title>
+<style>body{margin:40px;font:16px system-ui}video{width:640px;height:360px;background:#000;display:block}</style>
+<video autoplay muted controls></video>
+<script src="/npm/dashjs/dist/legacy/umd/dash.all.min.js"></script>
+<script>
+const player = dashjs.MediaPlayer().create();
+player.initialize(document.querySelector("video"), `/capture/stream/${crypto.randomUUID()}/film/index.mpd`, true);
+</script>

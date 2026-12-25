@@ -55,13 +55,13 @@ function patient(port) {
 const ask = (message) => chrome.runtime.sendMessage(message);
 
 /** Has the page loaded again, and waits for the recorder in it. */
-async function loadAgain({ tabId, frameId, url }) {
+async function loadAgain({ tabId, frameId, url }, anyCodec) {
   const key = `${tabId} ${frameId}`;
   const { promise, resolve, reject } = Promise.withResolvers();
   const late = setTimeout(() => reject(new UserError("errNotBack")), BACK);
   expected.set(key, resolve);
   try {
-    const { error } = (await ask({ type: "capture-load", tabId, frameId, url })) ?? {};
+    const { error } = (await ask({ type: "capture-load", tabId, frameId, url, anyCodec })) ?? {};
     if (error) throw new Error(error);
     return await promise;
   } finally {
@@ -96,8 +96,7 @@ export async function capture(job, tools) {
     const store = await rawFile(await newFile("raw"));
     try {
       onProgress({ progress: 0 });
-      const port = await loadAgain(job);
-      const { film, tracks } = await follow(port, { ...job, anyCodec }, store, tools);
+      const { film, tracks } = await follow(await loadAgain(job, anyCodec), job, store, tools);
       const out = await newFile("mp4");
       await write(film, tracks, new StreamTarget(await out.createWritable(), { chunked: true }), { signal, onProgress: (part) => onProgress({ progress: 0.97 + part * 0.03 }) });
       return await out.getFile();
@@ -111,7 +110,7 @@ export async function capture(job, tools) {
 }
 
 /** Listens to one recorder until the film is whole; gives the video back in any case. */
-function follow(port, { look, quick, anyCodec }, store, { signal, onProgress, log = () => {} }) {
+function follow(port, { look, quick }, store, { signal, onProgress, log = () => {} }) {
   const { promise, resolve, reject } = Promise.withResolvers();
   const film = new Film(store);
   const held = new Map(); // buffer -> all it ever held, as the browser says
@@ -161,8 +160,10 @@ function follow(port, { look, quick, anyCodec }, store, { signal, onProgress, lo
       case "nothing":
         throw new NoSuchCodec();
       case "other":
-        log("another video");
+        log("another video", m.likeness);
         return until(OTHER, "errOtherVideo");
+      case "unsure":
+        throw new UserError("errOtherVideo");
       case "found":
         log("found", m);
         sources.add(m.source);
@@ -182,6 +183,7 @@ function follow(port, { look, quick, anyCodec }, store, { signal, onProgress, lo
 
   function covered() {
     const tracks = plan(film, sources);
+    for (const { source, error } of film.troubles) if (sources.has(source)) log("cannot be read:", String(error?.stack ?? error));
     log("covered", tracks.map((t) => ({ type: t.type, codec: t.quality.codec, size: `${t.quality.width}x${t.quality.height}`, start: t.start, end: t.end, holes: t.holes, strange: t.strange })));
     if (!tracks.length) throw new UserError("errNoTracks");
     const wrong = differences(film, tracks, held);
@@ -198,7 +200,7 @@ function follow(port, { look, quick, anyCodec }, store, { signal, onProgress, lo
   }
 
   port.listen(hear, () => reject(new UserError("errLeft")));
-  port.tell({ type: "go", look, quick, anyCodec });
+  port.tell({ type: "go", look, quick });
   return promise.finally(() => {
     clearTimeout(limit);
     abort();
