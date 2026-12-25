@@ -7,7 +7,7 @@ const site = await serve();
 const t = await start("bench");
 let bad = 0;
 try {
-  const names = process.argv.length > 2 ? process.argv.slice(2) : fs.readdirSync(path.join(import.meta.dirname, "pages")).map((f) => f.slice(0, -5)).filter((f) => !f.startsWith("generic-")); // those need test/e2e/generic.mjs
+  const names = process.argv.length > 2 ? process.argv.slice(2) : fs.readdirSync(path.join(import.meta.dirname, "pages")).map((f) => f.slice(0, -5)).filter((f) => !/^(generic|button)-/.test(f)); // those have tests of their own in test/e2e
   for (const name of names) {
     await t.open(`${site.url}/pages/${name}.html`, 1800);
     const r = await t.save(undefined, { timeout: 20_000 }).catch((e) => ({ error: e.message }));

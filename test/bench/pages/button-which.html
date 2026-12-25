@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Which of these is a video to save?</title>
+<style>
+  body { margin: 0; font: 16px system-ui; }
+  .hero { position: relative; height: 480px; overflow: hidden; color: #fff; }
+  .hero video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .hero h1 { position: relative; margin: 140px 80px; font-size: 48px; }
+  section { padding: 24px 40px; display: flex; gap: 24px; align-items: start; flex-wrap: wrap; }
+  .stack { position: relative; width: 320px; height: 180px; }
+  .stack video { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .carousel { width: 320px; height: 180px; overflow: hidden; } .carousel div { display: flex; width: 960px; } .carousel video { width: 320px; height: 180px; }
+</style>
+<div class="hero" id="hero"><video src="/media/silent.mp4" autoplay muted loop playsinline></video><h1>Welcome to our product, made with care</h1></div>
+<section>
+  <video id="product" src="/media/silent.mp4" autoplay muted loop width="320" height="180"></video><!-- silent and endless, but a video of something -->
+  <video id="tiny" src="/media/a.mp4" autoplay muted loop width="60" height="34"></video>
+  <video id="invisible" src="/media/a.mp4" autoplay muted loop width="320" height="180" style="opacity:0"></video>
+  <div style="opacity:0"><video id="inside" src="/media/a.mp4" autoplay muted loop width="320" height="180"></video></div>
+</section>
+<section>
+  <div class="stack" id="stack"><video id="under" src="/media/a.mp4" autoplay muted loop></video><video id="next" src="/media/b.mp4" muted preload="auto" style="opacity:0"></video></div>
+  <div class="stack" id="ad"><video id="content" src="/media/a.mp4" muted preload="auto"></video><video id="advert" src="/media/b.mp4" autoplay muted loop></video></div>
+  <canvas id="canvas" width="320" height="180" hidden></canvas><video id="camera" autoplay muted width="320" height="180"></video>
+</section>
+<section><div class="carousel" id="carousel"><div><video id="first" src="/media/a.mp4" autoplay muted loop></video><video id="second" src="/media/b.mp4" autoplay muted loop></video><video src="/media/a.mp4" muted></video></div></div><p id="beside" style="width:300px;height:180px;background:#eee">The second video of the row lies under here, cut off</p></section>
+<script>
+  const pen = canvas.getContext("2d");
+  setInterval(() => { pen.fillStyle = `hsl(${Date.now() / 20} 80% 50%)`; pen.fillRect(0, 0, 320, 180); }, 100);
+  camera.srcObject = canvas.captureStream(10);
+</script>
