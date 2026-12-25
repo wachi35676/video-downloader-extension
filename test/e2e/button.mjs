@@ -25,6 +25,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (answer === "never") return true;
   if (answer) sendResponse(typeof answer === "function" ? answer(message) : answer);
 });
+// As extension/fresh.js does it: loaded again, the extension gives open pages the new button. (Only when a check asked for it, and that late.)
+chrome.storage.local.get("refill").then(async ({ refill }) => {
+  if (refill == null) return;
+  await chrome.storage.local.remove("refill");
+  await new Promise((done) => setTimeout(done, refill));
+  for (const tab of await chrome.tabs.query({ url: "http://*/*" })) await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["dist/button.js"] });
+});
 // Says how a save is going; resolves to the button's answer: does the person see it?
 globalThis.tell = (state, save = got.findLast((m) => m.type === "save")) =>
   chrome.tabs.sendMessage(save.tabId, { type: "save-state", id: save.id, progress: null, paused: false, live: false, silent: false, reason: null, text: null, ...state }, save.documentId ? { documentId: save.documentId } : { frameId: 0 });
@@ -33,8 +40,20 @@ globalThis.tell = (state, save = got.findLast((m) => m.type === "save")) =>
 // What src/page/capture says about recording a video.
 const RECORD = `
 export const whyNot = (video) => (video.currentSrc.includes("guarded") ? "file" : null);
-export const lookAt = (video) => ({ time: video.currentTime });
+export const lookAt = (video) => (video.dataset.gone ? null : { time: video.currentTime });
 export const elementAt = ([index, name]) => document.querySelectorAll(name)[index] ?? null;
+`;
+
+// A site with a script of ours: localhost, where a page can say what the script knows about a video, and how fast it is.
+const SITE = `
+import { site } from "./src/page/site.js";
+site({
+  name: "bench",
+  resolve: async (video) => {
+    await new Promise((done) => setTimeout(done, window.slowly ?? 0));
+    return window.whichIsIt?.(video) ?? null;
+  },
+});
 `;
 
 async function standIn(to) {
@@ -42,9 +61,10 @@ async function standIn(to) {
   fs.rmSync(to, { recursive: true, force: true });
   for (const part of ["_locales", "icons"]) fs.cpSync(path.join(from, part), path.join(to, part), { recursive: true });
   const { name, version, default_locale, host_permissions, content_scripts } = JSON.parse(fs.readFileSync(path.join(from, "manifest.json"), "utf8"));
-  const manifest = { manifest_version: 3, name, version, default_locale, host_permissions, content_scripts: content_scripts.slice(0, 1), background: { service_worker: "worker.js" } };
+  const manifest = { manifest_version: 3, name, version, default_locale, host_permissions, content_scripts: [...content_scripts.slice(0, 1), { js: ["dist/site.js"], matches: ["*://*.localhost/*"], run_at: "document_start", all_frames: true, world: "MAIN" }], background: { service_worker: "worker.js" }, permissions: ["scripting", "storage"] };
   fs.writeFileSync(path.join(to, "manifest.json"), JSON.stringify(manifest));
   fs.writeFileSync(path.join(to, "worker.js"), WORKER);
+  await build({ absWorkingDir: ROOT, stdin: { contents: SITE, resolveDir: ROOT }, outfile: path.join(to, "dist/site.js"), bundle: true, format: "iife", target: "chrome120", logLevel: "error" });
   await build({ absWorkingDir: ROOT, entryPoints: ["src/button/main.js"], outfile: path.join(to, "dist/button.js"), bundle: true, format: "iife", target: "chrome120", logLevel: "error", plugins: [{ name: "record", setup: (b) => b.onLoad({ filter: /[\\/]button[\\/]record\.js$/ }, () => ({ contents: RECORD })) }] });
 }
 
@@ -57,7 +77,8 @@ clip("black.mp4", "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=5:d=20");
 // --- Tools ---------------------------------------------------------------------------------------
 
 const site = await serve();
-const other = await serve(); // another port is another site
+const other = await serve();
+const foreign = other.url.replace("127.0.0.1", "localhost"); // another site, which gets a process of its own, and has a script
 const extension = path.join(ROOT, ".test/button/extension");
 await standIn(extension);
 const t = await start("button", { extension });
@@ -89,6 +110,12 @@ const buttonOn = (at, ms) => until(async () => ((b) => b && inside(b, at) && b)(
 const gone = (ms) => until(async () => !(await t.drawn()), ms);
 const state = (wanted, ms) => until(async () => (await t.button())?.state === wanted, ms);
 const got = (type = "save") => worker.evaluate((type) => got.filter((m) => m.type === type), type);
+/** Does something, and resolves to the save that comes of it. */
+async function saveFrom(work, ms = 3000) {
+  const before = (await got()).length;
+  await work();
+  return until(async () => (await got())[before], ms);
+}
 const tell = (state) => worker.evaluate((state) => tell(state), state);
 const answers = (answer) => worker.evaluate((a) => void (answer = a), answer);
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
@@ -102,6 +129,8 @@ async function open(name) {
   await worker.evaluate(() => ((got.length = 0), (answer = { ok: true })));
 }
 const box = (what, frame = page) => (typeof what === "string" ? frame.locator(what).first().boundingBox() : what);
+
+const bring = (what) => page.locator(what).first().scrollIntoViewIfNeeded();
 
 /** Moves onto something the way a hand does; `at`: which part of it. */
 async function over(what, at = [0.5, 0.5], frame) {
@@ -169,9 +198,21 @@ const groups = {
     check("stays while the pointer is on it", await t.button());
     await page.mouse.move(3, 3);
     check("goes when the pointer leaves", await gone(2000));
-    await page.mouse.move(video.x + 100, video.y - 20);
-    await page.mouse.move(video.x + 100, video.y + video.height + 20, { steps: 3 });
-    check("does not flash when the pointer only crosses", (await watch(500)).length === 0);
+    // Crosses it; on a busy PC that may take longer than a hand needs, and then the button is right to come.
+    await page.evaluate(() => ((window.times = []), addEventListener("pointermove", (e) => times.push(e.timeStamp))));
+    let took;
+    for (let i = 0; i < 5; i++) {
+      await page.mouse.move(video.x + 100, video.y - 20);
+      await page.evaluate(() => (times.length = 0));
+      const flashes = watch(700);
+      await wait(60);
+      for (let y = 10; y < video.height; y += 60) await page.mouse.move(video.x + 100, video.y + y);
+      await page.mouse.move(video.x + 100, video.y + video.height + 20);
+      const seen = await flashes;
+      took = Math.round(await page.evaluate(() => times.at(-1) - times[0]));
+      if (took < 100) return check(`does not flash when the pointer only crosses (in ${took} ms)`, seen.length === 0, seen);
+    }
+    check("the PC is too busy to cross a video quickly", false, took);
   },
 
   async which() {
@@ -189,8 +230,7 @@ const groups = {
       const b = await button();
       if (want === true || !b) check(`shows for "${id}"`, b);
       else {
-        await press(b);
-        const [save] = (await until(async () => (await got()).slice(-1), 2000)) || [];
+        const save = await saveFrom(() => press(b));
         check(`"${id}" is the one that is to be seen`, save?.video.src.endsWith(want), save?.video.src);
         await tell({ state: "cancelled" });
       }
@@ -206,8 +246,7 @@ const groups = {
       const at = await over(`#${id}`);
       const b = await button();
       check(`the video is hidden, its picture is painted ("${id}")`, b && !b.covered && near(at.x + at.width - b.x - b.width, 12) && near(b.y - at.y, 12), b, at);
-      await press(b ?? at);
-      const [save] = (await until(async () => (await got()).slice(-1), 2000)) || [];
+      const save = await saveFrom(() => press(b ?? at));
       check("… and a click is for the video itself", save?.video.src.endsWith("a.mp4"), save?.video.src);
       await tell({ state: "cancelled" }).catch(() => {});
     }
@@ -221,9 +260,9 @@ const groups = {
         check(`${name}: none for "${id}"`, !(await t.drawn()));
       }
     }
-    await over("#next");
-    await press(await button());
-    const [save] = (await until(async () => (await got()).slice(-1), 2000)) || [];
+    await bring("#next");
+    const next = await buttonOn(await over("#next"));
+    const save = await saveFrom(() => press(next));
     check("with the next clip lying ready: the one that is to be seen", save?.video.src.endsWith("a.mp4"), save?.video.src);
   },
 
@@ -240,9 +279,44 @@ const groups = {
     await page.evaluate(() => menu.hidePopover());
 
     for (const id of ["layer", "poster"]) {
+      await bring(`#${id}`);
       b = await buttonOn(await over(`#${id}`));
       check(`through a ${id} over the video`, b && !b.covered, b);
     }
+
+    await bring("#owner");
+    b = await buttonOn(await over("#owner", [0.4, 0.6]));
+    const dots = await box("#dots");
+    check("below the site's own button in that corner", b && !touching(b, dots) && b.y < dots.y + dots.height + 16, b, dots);
+    await page.evaluate(() => (events.length = 0));
+    await press(dots);
+    await page.mouse.move(...middle(await box("#row1")), { steps: 5 });
+    await wait(300);
+    await page.mouse.down();
+    await page.mouse.up();
+    await wait(200);
+    b = await t.button();
+    check("out of the way of the menu that opens there", !b || !touching(b, await box("#rows")), b);
+    check("… whose entries can be clicked", (await page.evaluate(() => events)).includes("click row1") && !(await got()).length, await page.evaluate(() => events));
+
+    // A menu that a component opens right under the pointer, over the button.
+    await page.evaluate(() => scrollTo(0, 0));
+    await over("#link");
+    b = await button();
+    await page.mouse.move(...middle(b), { steps: 3 });
+    await wait(400);
+    await page.evaluate(() => (openTray(true), (events.length = 0)));
+    await page.mouse.down();
+    await page.mouse.up();
+    await wait(500);
+    check("a component's own menu over the button: the click is the menu's", (await page.evaluate(() => events)).includes("click tray") && !(await got()).length, await page.evaluate(() => events), (await got()).length);
+    b = await t.button();
+    check("… and the button makes room", b && !b.covered && b.x + b.width <= 500, b);
+    await page.evaluate(() => (openTray(false), (window.chatty = true)));
+    await away();
+    await over("#link");
+    check("a chat beside it that scrolls all the time changes nothing", await button(3000));
+    await page.evaluate(() => (window.chatty = false));
 
     await page.evaluate(() => scrollTo(0, 120));
     await over("#link", [0.5, 0.8]);
@@ -250,16 +324,21 @@ const groups = {
     check("below the page's sticky header", b && b.y >= 64 && !b.covered, b);
     await page.evaluate(() => scrollTo(0, 0));
 
-    await over("#link", [0.2, 0.5]);
-    await button();
-    await page.evaluate(() => veil.classList.add("open"));
-    check("goes when the page is dimmed for a dialog", await gone(2500));
-    await page.evaluate(() => veil.classList.remove("open"));
-    await page.evaluate(() => modal.showModal());
-    await over("#link", [0.2, 0.4]);
-    await wait(900);
-    check("none behind a modal dialog", !(await t.drawn()));
-    await page.evaluate(() => (modal.close(), lightbox.showModal()));
+    for (const how of ["dark", "light"]) {
+      await over("#link", [0.2, 0.5]);
+      const before = await button();
+      await page.evaluate((how) => veil.classList.add("open", how), how);
+      check(`goes when the page is dimmed for a dialog (${how})`, before && (await gone(2500)), before);
+      await page.evaluate(() => (veil.className = "veil"));
+    }
+    for (const what of ["modal", "part"]) {
+      await page.evaluate((what) => (what === "part" ? part.shadowRoot.querySelector("dialog") : modal).showModal(), what);
+      await over("#link", [0.2, 0.4]);
+      await wait(900);
+      check(`none behind a modal dialog${what === "part" ? " inside a component" : ""}`, !(await t.drawn()));
+      await page.evaluate(() => (part.shadowRoot.querySelector("dialog").close(), modal.close()));
+    }
+    await page.evaluate(() => lightbox.showModal());
     const film = await over("#lightbox video");
     b = await button();
     check("on the video inside a modal dialog", b && !b.covered && inside(b, film), b, film);
@@ -318,6 +397,7 @@ const groups = {
     await wait(200);
     check("other mouse buttons do nothing", (await got()).length === 2 && (await events()).length === 0);
 
+    await bring("#poster");
     b = await buttonOn(await over("#poster"));
     const before = b.state;
     await page.evaluate(([x, y]) => {
@@ -357,7 +437,19 @@ const groups = {
     await page.evaluate(() => (events.length = 0));
     await tap(...middle(b));
     check("a tap on it saves", await state("preparing", 2000));
-    check("… and the page sees no click", !(await page.evaluate(() => events.some((e) => e.startsWith("click")))), await page.evaluate(() => events));
+    await wait(400);
+    check("… and the page sees nothing of it", !(await page.evaluate(() => events.length)), await page.evaluate(() => events));
+    await tell({ state: "cancelled" });
+    check("it goes by itself: no pointer will leave", await gone(7000));
+    // Two quick taps are a "like" on many sites, also where the button is about to come up.
+    const sent = (await got()).length;
+    const corner = [x + width - 60, y + 28];
+    await tap(...corner);
+    await wait(80);
+    await tap(...corner);
+    await wait(400);
+    const taps = await page.evaluate(() => events.filter((e) => e.startsWith("touchstart")).length);
+    check("a double tap in its corner is the page's", taps === 2 && (await got()).length === sent, { taps });
   },
 
   async states() {
@@ -389,6 +481,7 @@ const groups = {
     await press(await t.button());
     check("a click saves it again", await until(async () => (await got()).length === 2, 2000));
     await says("saved without its sound", { state: "done", silent: true }, "Downloaded. Without sound. Download again");
+    await says("saved, but not as good as the site has it", { state: "done", lesser: 360 }, "Downloaded. Only in 360p. Download again");
 
     await wait(1100);
     await press(await t.button());
@@ -421,6 +514,10 @@ const groups = {
     await wait(1100);
     await press(h);
     check("a click tries again", (await state("preparing", 1500)) && (await until(async () => (await got()).length === before + 1, 2000)));
+    await open("two");
+    await over("video");
+    await press(await button());
+    await state("preparing");
     await tell({ state: "cancelled" });
     check("cancelled by the person: as if nothing had been", await state("idle", 1500));
   },
@@ -442,17 +539,34 @@ const groups = {
     await worker.evaluate(() => void (got.at(-1).documentId = undefined)); // this document is gone
     await over("#one", [0.3, 0.5]);
     check("the new page knows nothing of it at first", (await button())?.state === "idle");
-    await tell({ state: "recording", waiting: true });
+    await tell({ state: "recording", waiting: "play" });
     await wait(200);
     check("until it plays: says what to do, on whichever video", (await heard()).name === "Waiting for the video. Press play to record it", await heard());
+    await tell({ state: "recording", waiting: "advert" });
+    await wait(200);
+    check("during an advert there is nothing to do", (await heard()).name === "Waiting for the video. Recording starts after the advert", await heard());
     await tell({ state: "recording", progress: 0.12, path: [1, "video"] });
     await over("#two");
-    check("then the right one has it", await until(async () => (await heard()).name === "Recording 12%. Let the video play", 3000), await heard());
+    check("then the right one has it", await until(async () => (await heard()).name === "Recording 12%. Keep this page open, or click to stop", 3000), await heard());
     await over("#one", [0.3, 0.5]);
     check("… and the other one has not", await state("idle", 3000));
-    await tell({ state: "done", path: [1, "video"] });
     await over("#two");
-    check("saved", await state("done", 3000));
+    await state("recording", 3000);
+    await press(await t.button());
+    check("a click calls it off", (await until(async () => (await got("save-stop"))[0], 2000))?.id === (await got("save-stop"))[0]?.id && (await heard()).name === "Stopping", await heard());
+    await tell({ state: "cancelled", path: [1, "video"] });
+    check("… and then it is as if nothing had been", await state("idle", 2000));
+
+    await wait(1000);
+    await press(await t.button());
+    await until(async () => (await got()).length === 1, 2000);
+    await tell({ state: "failed", reason: "notFound", record: true });
+    await page.evaluate(() => void (document.querySelector("#two").dataset.gone = true));
+    await wait(1100);
+    const sent = (await got()).length;
+    await press(await t.button());
+    await wait(400);
+    check("when it cannot be recorded any more, the button says so and sends nothing", (await got()).length === sent && (await heard()).name === "Couldn't find the video file. Play the video, then try again", await heard());
   },
 
   async silence() {
@@ -487,30 +601,106 @@ const groups = {
     check("… and shows the answer", (await heard()).name === "Downloading, 70%", await heard());
     await worker.evaluate(() => void (answer = () => ({ state: "cancelled" })));
     check("a save nobody knows any more is given up", await state("idle", 14_000));
+
+    // The site's script never gets an answer: meanwhile the worker knows nothing of the save, and is not asked.
+    await open(`${foreign}/pages/two.html`);
+    await worker.evaluate(() => void (answer = (m) => (m.type === "save-check" ? { state: "cancelled" } : { ok: true })));
+    await page.evaluate(() => (window.slowly = 60_000));
+    await over("video");
+    const slow = await saveFrom(async () => press(await button()), 15_000);
+    check("a site's script that hangs: the click is not forgotten", slow?.siteError === "bench: timeout" && (await t.button())?.state === "preparing" && !(await got("save-check")).length, slow);
+
+    // Only our own scripts are asked. A page could name any address.
+    await open("two");
+    await page.evaluate(() =>
+      addEventListener(
+        "vdl:ask",
+        (e) => {
+          window.wasAsked = true;
+          e.preventDefault();
+          dispatchEvent(new CustomEvent("vdl:answer", { detail: JSON.stringify({ n: JSON.parse(e.detail).n, source: { id: "x", options: [{ kind: "file", url: "https://example.com/" }] } }) }));
+        },
+        true
+      )
+    );
+    await over("video");
+    const own = await saveFrom(async () => press(await button()));
+    check("a page without a script of ours is not asked", own?.source === null && !(await page.evaluate(() => window.wasAsked)), own);
   },
 
+  // The extension is loaded again, as after an update, or is taken away, while the page is open.
   async updated() {
+    let reloaded = Date.now();
+    const reload = async (refill) => {
+      await wait(Math.max(0, reloaded + 11_000 - Date.now())); // the browser switches an extension off that does this too often
+      reloaded = Date.now();
+      if (refill != null) await worker.evaluate((refill) => chrome.storage.local.set({ refill }), refill);
+      const old = worker;
+      await old.evaluate(() => chrome.runtime.reload()).catch(() => {});
+      return until(() => (worker = t.ctx.serviceWorkers().find((w) => w !== old)), 15_000);
+    };
+    const hosts = () => page.locator("[data-video-button]").count();
+    /** Presses the button in the moment in which its extension goes. (Too late, the click is the page's: again.) */
+    const pressed = async (refill) => {
+      for (let tries = 0; tries < 5; tries++) {
+        await open("plain");
+        await over("video");
+        const b = await button();
+        await page.mouse.move(...middle(b), { steps: 4 });
+        await page.evaluate(() => ((window.clicks = 0), addEventListener("click", () => clicks++)));
+        await answers(""); // the old worker gets nothing done any more
+        await wait(Math.max(0, reloaded + 11_100 - Date.now()));
+        const back = reload(refill);
+        await wait(20 + tries * 30);
+        await page.mouse.down();
+        await page.mouse.up();
+        const early = await until(async () => (await page.evaluate(() => document.querySelector("[data-video-button]")?.dataset.state)) === "preparing", 300);
+        await back;
+        if (early && !(await page.evaluate(() => clicks))) return true;
+        await wait(1500);
+      }
+      return false;
+    };
+
     await open("plain");
+    const near = () => worker.evaluate(async () => { const [tab] = await chrome.tabs.query({ active: true }); return (await chrome.tabs.sendMessage(tab.id, { type: "save-near" }).catch(() => null)) ?? null; });
+    check("nobody is near the button: it says nothing", (await near()) === null, await near());
     const video = await over("video");
-    await button();
-    const back = t.ctx.waitForEvent("serviceworker", { timeout: 15_000 });
-    await worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
-    worker = await back;
-    check("after an update of the extension the old button knows", await state("failed", 3000), await t.button());
-    check("… and says what to do", (await heard()).name === "The extension was updated. Reload to download", await heard());
-    await page.mouse.move(3, 3);
-    check("… but is in nobody's way", await gone(2500));
-    await page.mouse.move(video.x + 300, video.y + 200, { steps: 3 });
+    let b = await button();
+    check("somebody is: it asks for a moment", (await near()) === true);
+    await reload();
+    check("the extension goes: the button is gone, too", (await gone(3000)) && (await until(async () => !(await hosts()), 1000)), await hosts());
+    await page.evaluate(() => ((window.clicks = 0), addEventListener("click", () => clicks++)));
+    await page.mouse.click(...middle(b));
+    check("… and the click there is the page's", (await page.evaluate(() => clicks)) === 1);
+
+    await open("plain");
+    await over("video");
+    b = await button();
+    await reload(500);
+    await wait(1500);
+    await over("video", [0.4, 0.6]);
+    b = await button(4000);
+    check("the new one takes over in the open page", b?.state === "idle" && (await hosts()) === 1, b, await hosts());
+    check("… and works", await saveFrom(() => press(b)));
+
+    check("(a click in between)", await pressed(900));
+    const save = await until(async () => (await got())[0], 6000);
+    await wait(1500);
+    check("a click in between is taken over by the new button", save && (await got()).length === 1 && (await t.button())?.state === "preparing" && (await hosts()) === 1, (await got()).length, await t.button(), await hosts());
+    check("… and the page sees nothing of it", !(await page.evaluate(() => clicks)));
+
+    check("(a click, and no new button comes)", await pressed());
+    check("then it says what to do", (await state("failed", 6000)) && (await heard()).name === "The extension was stopped. Reload the page, then try again", await heard());
     const before = await page.evaluate(() => performance.timeOrigin);
-    await press(await button());
+    await wait(1100);
+    await press(await t.button());
     await page.waitForFunction((before) => performance.timeOrigin !== before && document.readyState === "complete", before, { timeout: 8000 }).catch(() => {});
     check("a click reloads the page", (await page.evaluate(() => performance.timeOrigin)) !== before);
     await wait(500);
     await over("video");
-    const b = await button();
-    check("which brings the new button", b?.state === "idle" && (await page.locator("[data-video-button]").count()) === 1, b);
-    await press(b);
-    check("that works", await until(async () => (await got()).length === 1, 3000));
+    b = await button();
+    check("which brings a button that works", b?.state === "idle" && (await hosts()) === 1 && (await saveFrom(() => press(b))), b);
   },
 
   async shapes() {
@@ -635,12 +825,26 @@ const groups = {
       const next = Object.assign(old.cloneNode(), { muted: true, src: "/media/b.mp4?swapped" });
       old.replaceWith(next);
     });
-    await page.mouse.down();
-    await page.mouse.up();
-    const save = (await until(async () => (await got()).slice(-1)[0], 2000)) || {};
-    check("a click is for the video that is under it now", save.video?.src.endsWith("swapped"), save.video?.src);
+    const save = await saveFrom(async () => (await page.mouse.down(), page.mouse.up()));
+    check("a click is for the video that is under it now", save?.video.src.endsWith("swapped"), save?.video.src);
     await page.evaluate(() => document.querySelectorAll("video").forEach((v) => v.remove()));
     check("no video, no button", await gone(6000));
+
+    // Posts of one length take turns in the same element, on the same page: none but the first was saved.
+    await page.goto(`${foreign}/pages/button-recycled.html?same`);
+    await wait(800);
+    await page.mouse.move(at.x - 20, at.y - 20);
+    await page.mouse.move(at.x, at.y, { steps: 3 });
+    const first = await saveFrom(async () => press(await button()));
+    await page.mouse.move(at.x, at.y, { steps: 3 });
+    await tell({ state: "done" });
+    check("a feed whose posts are of one length: saved", first?.source?.id === "bench:0" && (await state("done", 1500)), first?.source);
+    for (const post of [1, 2, 3]) {
+      await page.mouse.wheel(0, 400);
+      await wait(700);
+      check(`… post ${post} is not marked${post === 2 ? ", in the element of the first" : ""}`, (await button(3000))?.state === "idle", await t.button());
+      await until(() => page.evaluate(() => !busy), 4000);
+    }
 
     // The state goes with the content.
     await open("two");
@@ -659,20 +863,23 @@ const groups = {
   },
 
   async frames() {
-    await open(`${site.url}/pages/button-frames.html?other=${encodeURIComponent(other.url)}`);
-    for (const id of ["own", "same", "written", "foreign", "own", "foreign"]) {
-      const at = await over(`#${id}`);
-      const b = await buttonOn(at);
-      const count = await until(async () => {
+    await open(`${site.url}/pages/button-frames.html?other=${encodeURIComponent(foreign)}`);
+    const isOne = () =>
+      until(async () => {
         const all = await Promise.all(page.frames().map((f) => f.evaluate(() => [...document.querySelectorAll("[data-video-button]")].filter((h) => h.matches(":popover-open")).length)));
         return all.reduce((a, b) => a + b, 0) === 1;
       }, 1500);
-      check(`one button on the page: on "${id}"`, b && count, b, at);
+    for (const id of ["own", "same", "written", "foreign", "own", "foreign"]) {
+      const at = await over(`#${id}`);
+      const b = await buttonOn(at);
+      check(`one button on the page: on "${id}"`, b && (await isOne()), b, at);
     }
     await press(await t.button());
     check("a click inside a frame of another site", (await state("preparing", 1500)) && (await got()).length === 1);
     await over("#own");
-    check("the pointer goes to another video: the button goes with it", await until(async () => (await t.button())?.state === "idle", 3000));
+    check("the pointer goes to another video: the button goes with it", (await until(async () => (await t.button())?.state === "idle", 3000)) && (await isOne()));
+    const same = await over("#same");
+    check("… also into a third frame, while the save goes on", (await buttonOn(same))?.state === "idle" && (await isOne()), await t.button());
     await page.mouse.move(3, 3);
     check("then back to the save that is running", await until(async () => (await t.button())?.state === "preparing", 4000));
     const leaks = await Promise.all(page.frames().map((f) => f.evaluate(() => window.heard ?? [])));
@@ -694,6 +901,7 @@ const groups = {
     }
     await away();
     await page.evaluate(() => move());
+    await bring("#other");
     await wait(500);
     const at = await over("#other");
     const b = await button(3000);
@@ -713,6 +921,40 @@ const groups = {
     check("the preview goes on while the pointer is on the button", (await page.evaluate(() => left)) === 0 && (await t.button()));
     await press(b);
     check("a click saves it and opens no link", (await state("preparing", 1500)) && (await page.evaluate(() => location.hash === "")));
+
+    // The pointer goes to a card to open it, and happens to be where the button then comes up.
+    await open("button-preview");
+    let isOpened;
+    let took;
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.move(...middle(b).map((n, i) => n + (i ? 14 : 20)), { steps: 3 });
+      await page.mouse.move(...middle(b));
+      await page.waitForFunction(() => { const b = document.querySelector("[data-video-button]"); return b?.matches(":popover-open") && getComputedStyle(b).opacity > 0; }, null, { polling: "raf", timeout: 5000 });
+      took = Date.now();
+      await page.mouse.down();
+      await page.mouse.up();
+      took = Date.now() - took;
+      await wait(200);
+      isOpened = (await page.evaluate(() => location.hash)) === "#one" && !(await got()).length;
+      if (isOpened || took < 150) break;
+      await tell({ state: "cancelled" }).catch(() => {}); // the PC was too slow for a click that was on its way
+      await open("button-preview");
+    }
+    check("a click that was on its way when the button came up is the page's", isOpened, took, (await got()).length);
+    await wait(300);
+    check("… the next one is the button's", await saveFrom(async () => (await page.mouse.down(), page.mouse.up())));
+
+    // The browser's own ⋮ menu of a small player opens over the corner.
+    await open("button-keyboard");
+    const native = await over("#native");
+    check("on a small player with the browser's controls", await buttonOn(native));
+    await page.mouse.click(native.x + native.width - 28, native.y + native.height - 52);
+    check("… it makes room for their menu", await gone(1500));
+    await page.keyboard.press("Escape");
+    await away();
+    await wait(400);
+    await over("#native");
+    check("… and comes back after it", await button());
   },
 
   async fullscreen() {
@@ -927,7 +1169,8 @@ const groups = {
     });
     console.log("       with the button up:              ", JSON.stringify(still));
     check("with the button up: under 1 % of the time", still["ours, ms per second"] < 10, still);
-    const idle = await ours(() => wait(6000));
+    await gone(8000);
+    const idle = await ours(() => wait(5000));
     console.log("       … and the pointer at rest:       ", JSON.stringify(idle));
     check("at rest: nothing", idle["ours, ms per second"] < 2, idle);
   },
@@ -945,12 +1188,15 @@ const groups = {
       ["recording", { state: "recording", live: true }],
       ["done", { state: "done" }],
       ["silent", { state: "done", silent: true }],
+      ["lesser", { state: "done", lesser: 360 }],
       ["notfound", { state: "failed", reason: "notFound" }],
       ["refused", { state: "failed", reason: "refused" }],
       ["protected", { state: "failed", reason: "protected" }],
       ["record", { state: "failed", reason: "notFound", record: true }],
       ["recorded", { state: "recording", progress: 0.42 }],
-      ["waiting", { state: "recording", waiting: true }],
+      ["waiting", { state: "recording", waiting: "play" }],
+      ["advert", { state: "recording", waiting: "advert" }],
+      ["stopped", { state: "failed", reason: "stopped" }],
       ["long", { state: "failed", reason: "refused", text: "YouTube wants to check that you are not a bot. Reload this page, do what it asks, then try again" }],
     ];
     const modes = { white: {}, black: {}, a: {}, contrast: { contrast: "more" }, forced: { forcedColors: "active", colorScheme: "dark" }, calm: { reducedMotion: "reduce" } };
