@@ -3,7 +3,9 @@
 // Of an extension that was added with "Load unpacked", Edge goes on running the
 // worker it saw first. When the folder has changed, a restart brings the new
 // manifest and the new scripts for the pages, next to the old worker, and tells
-// nobody. Only loading the extension again ends that, so the worker does it.
+// nobody: a worker that is registered already is taken as it was, under a new
+// version number too. Only loading the extension again ends that, because Edge
+// then lets go of the old one first. So the worker does it.
 //
 // Every build has a number and writes it into dist/build.js, last of all.
 // Imported, it is the number of the code that runs here; read, it is the one in
