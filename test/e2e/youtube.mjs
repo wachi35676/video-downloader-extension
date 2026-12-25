@@ -8,7 +8,8 @@
 // one it is.
 
 import assert from "node:assert/strict";
-import { start } from "../kit.mjs";
+import path from "node:path";
+import { probe, start } from "../kit.mjs";
 import { ADVERT, DUBBED, LONG, serve, SHORTS, TINY, VISITOR, WATCH } from "../fixtures/youtube/site.mjs";
 
 const site = await serve();
@@ -52,9 +53,31 @@ async function fails(key, options) {
   const { text } = (await said()).at(-1) ?? {};
   assert.equal(r.state, "failed", JSON.stringify(r));
   assert.equal(r.file, null);
-  const wanted = await t.worker.evaluate((k) => chrome.i18n.getMessage("yt_errYouTube", chrome.i18n.getMessage(k)), key);
+  const wanted = await t.worker.evaluate((k) => chrome.i18n.getMessage(k), key);
   assert.equal(text, wanted);
   return { took: r.took, text };
+}
+
+/** Presses "Download" in the popup, opened for this tab, and waits for the file. */
+async function popup(quality = "best") {
+  const before = new Set(t.files());
+  const { id, tab } = await t.worker.evaluate(async () => ({ id: chrome.runtime.id, tab: (await chrome.tabs.query({ active: true }))[0].id }));
+  const page = await t.ctx.newPage();
+  try {
+    await page.goto(`chrome-extension://${id}/popup.html?tabId=${tab}`);
+    await page.waitForSelector(".item");
+    const titles = await page.$$eval(".item .title", (all) => all.map((e) => e.value));
+    await page.selectOption(".item .quality", quality);
+    await page.click(".item .actions button");
+    for (let i = 0; i < 300; i++) {
+      const file = t.files().find((f) => !before.has(f));
+      if (file) return { titles, file: probe(path.join(t.downloads, file)) };
+      await t.wait(200);
+    }
+    throw new Error(`no file; the popup says: ${await page.textContent(".item .note")}`);
+  } finally {
+    await page.close();
+  }
 }
 
 const seconds = (list) => `median ${[...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]} s, worst ${Math.max(...list)} s`;
@@ -150,6 +173,31 @@ try {
     await t.open(url(`watch?v=${DUBBED.id}`), 2500);
     const { asked } = await saves(DUBBED);
     assert.deepEqual([...new Set(asked.filter((e) => e.itag === 140).map((e) => e.track))], ["original"]);
+  });
+
+  await check("popup: a Short, and only the one on screen", async () => {
+    await t.open(url(`shorts/${SHORTS[6].id}`), 2500);
+    const { titles, file } = await popup();
+    assert.deepEqual(titles, [SHORTS[6].title]);
+    assert.ok(Math.abs(file.seconds - SHORTS[6].seconds) < 0.15, JSON.stringify(file));
+    assert.match(file.video, /^h264 /);
+    assert.equal(file.audio, "aac");
+  });
+
+  await check("popup: an embed on another site", async () => {
+    await t.open(`https://other-site.test/?host=youtube-nocookie.com&id=${WATCH.id}`, 3000);
+    const { titles, file } = await popup();
+    assert.equal(titles.length, 1);
+    assert.ok(Math.abs(file.seconds - WATCH.seconds) < 0.15, JSON.stringify(file));
+    assert.match(file.video, /^h264 /);
+  });
+
+  await check("popup: sound only", async () => {
+    await t.open(url(`watch?v=${WATCH.id}`), 2500);
+    const { file } = await popup("audio");
+    assert.match(file.name, /\.m4a$/);
+    assert.deepEqual([file.video, file.audio], [null, "aac"]);
+    assert.ok(Math.abs(file.seconds - WATCH.seconds) < 0.15, JSON.stringify(file));
   });
 
   await check("the page runs another build of the player script", async () => {

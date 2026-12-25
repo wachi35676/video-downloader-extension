@@ -48,6 +48,7 @@ function makePlayer(id) {
     getPlayerResponse: () => loaded?.response ?? null,
     getAdState: () => (shown === advert ? 1 : -1),
     getPresentingPlayerType: () => (shown === advert ? 2 : 1),
+    getAvailableQualityData: () => [{ qualityLabel: "1080p" }, { qualityLabel: "720p" }],
     async show(v, front) {
       loaded = v;
       shown = front ?? v;

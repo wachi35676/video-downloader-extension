@@ -13,12 +13,10 @@
 //   file      file.js      one plain file, as it is
 //   youtube   youtube.js   youtubei.js, like yt-dlp
 
-import { UserError, errorPayload } from "./errors.js";
 import { fetchFile } from "./file.js";
 import { saveMedia, saveStream } from "./finished.js";
-import { answers, cleanup, jobs, opfs, perform, revoke, send } from "./jobs.js";
+import { answers, jobs, perform, revoke, send } from "./jobs.js";
 import { record } from "./live.js";
-import { AUDIO_BLOB_TYPE } from "./output.js";
 // #if youtube
 import { saveYouTube } from "./youtube.js";
 import { youtubeLiveSource } from "./youtube-live.js";
@@ -35,51 +33,18 @@ function run(key, url, { openSource, ...options } = {}) {
 }
 
 // #if youtube
-async function runYouTube(request) {
-  const { key, liveFrom, quality } = request;
-  const abort = new AbortController();
-  const fileNames = [];
-  jobs.set(key, { stop: () => abort.abort(new UserError("errAborted")), fileNames });
-  let progress = 0;
-  let bytes = 0;
-  let told = -1;
-  const startedAt = Date.now();
-  // Short videos take a second or two: often enough to be seen moving.
-  const reporter = setInterval(() => {
-    if (bytes === told) return;
-    told = bytes;
-    send({ type: "stream-progress", key, live: false, progress, seconds: (Date.now() - startedAt) / 1000, bytes });
-  }, 150);
-  try {
-    const { live, file } = await saveYouTube(request, {
-      quality,
-      newFile: async () => {
-        const name = `${crypto.randomUUID()}.part`;
-        fileNames.push(name);
-        return (await opfs).getFileHandle(name, { create: true });
-      },
-      onProgress: (done, total) => ((bytes = done), (progress = done / total)),
-      signal: abort.signal,
-    });
+function runYouTube({ key, url, tabId, frameId, quality, liveFrom }) {
+  return perform(key, { init: { credentials: "omit" } }, async (job) => {
+    const video = await saveYouTube(job, { url, tabId, frameId, quality });
+    const { live } = video;
     // Live: the DASH segments give the best quality and can reach back to the
     // start of DVR streams; the HLS manifest is the fallback.
     if (live?.dash) {
       const from = liveFrom === "start" && live.dvr ? "start" : "now";
-      return run(key, null, { liveFrom: "start", quality, openSource: () => youtubeLiveSource(live.dash, { from, quality }) });
+      return record(job, await youtubeLiveSource(live.dash, { from, quality }), { liveFrom: "start", quality });
     }
-    if (live) return run(key, live.manifest, { quality });
-    if (!file.size) throw new UserError("errNoData");
-    const audioOnly = !!quality?.audioOnly;
-    const blobUrl = URL.createObjectURL(new Blob([file], { type: audioOnly ? AUDIO_BLOB_TYPE : "video/mp4" }));
-    jobs.get(key).url = blobUrl;
-    send({ type: "stream-done", key, files: [{ url: blobUrl, suffix: "", ext: audioOnly ? ".m4a" : ".mp4" }] });
-  } catch (e) {
-    console.error(e);
-    await cleanup(key);
-    send({ type: "stream-failed", key, error: errorPayload(new UserError("yt_errYouTube", e instanceof UserError ? e : String(e?.message ?? e))) });
-  } finally {
-    clearInterval(reporter);
-  }
+    return live ? saveStream(job, live.manifest, { quality }) : video;
+  });
 }
 // #endif
 
