@@ -99,9 +99,7 @@ async function choose(save, { signal }) {
       found = await lookAt(save, referrer, signal);
     }
     if (found.kind === "stream") return void Object.assign(now, { option: { ...option, kind: "stream" }, via: "offscreen" });
-    if (found.protected) throw new Failure("protected");
-    if (anotherLength(found.duration, option.duration ?? save.duration)) throw new Failure("wrong", `${found.duration} s long`);
-    if (found.sound === false && !option.silent) throw new Failure("silent");
+    compare(found, save);
     Object.assign(now, { via: guarded ? "offscreen" : "browser", size: found.size, ext: found.ext });
   } finally {
     leave();
@@ -128,6 +126,13 @@ async function lookAt(save, referrer, signal) {
   } finally {
     if (referrer) await dropRule(n);
   }
+}
+
+// Is it what was wanted?
+function compare(found, { now: { option }, duration }) {
+  if (found.protected) throw new Failure("protected");
+  if (anotherLength(found.duration, option.duration ?? duration)) throw new Failure("wrong", `${found.duration} s long`);
+  if (found.sound === false && !option.silent) throw new Failure("silent");
 }
 
 /** Players and files round differently; another video differs by more. */
@@ -199,12 +204,14 @@ async function readFile(save, { hear, signal }) {
   if (now.file) return;
   const leave = await take("offscreen", save, signal);
   try {
-    now.file = await readInPage(save, now.option.url, (progress) => {
+    const onProgress = (progress) => {
       signal.throwIfAborted(); // no more parts
       hear({ state: "downloading", progress });
-    });
+    };
+    now.file = await readInPage(save, now.option.url, onProgress, (found) => compare(found, save));
   } catch (e) {
-    throw signal.aborted ? new Cancelled() : new Failure("network", e.message);
+    if (signal.aborted) throw new Cancelled();
+    throw e instanceof Failure ? e : new Failure(e instanceof LookError ? "notVideo" : "network", e.message);
   } finally {
     leave();
   }

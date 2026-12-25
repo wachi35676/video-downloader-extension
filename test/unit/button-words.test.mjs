@@ -14,14 +14,14 @@ function speak(lang) {
   globalThis.chrome = {
     i18n: {
       getUILanguage: () => lang,
-      getMessage: (key, values = []) => texts[lang][key]?.message.replace(/\$PART\$/, values[0]) ?? (missing.push(key), ""),
+      getMessage: (key, values = []) => texts[lang][key]?.message.replace(/\$(PART|LINES|TIME)\$/, values[0]) ?? (missing.push(key), ""),
     },
   };
 }
 beforeEach(() => speak("en"));
 
 const save = (state, more) => ({ state, progress: null, ...more });
-const REASONS = ["offline", "network", "refused", "gone", "notVideo", "protected", "disk", "diskFull", "blocked", "notFound", "other", "silence", "something new"];
+const REASONS = ["offline", "network", "refused", "gone", "notVideo", "protected", "disk", "diskFull", "blocked", "notFound", "other", "silence", "stopped", "something new"];
 const ALL = [
   null,
   save("preparing"),
@@ -32,11 +32,16 @@ const ALL = [
   save("recording", { progress: 0.1 }),
   save("recording", { live: true }),
   save("recording", { live: true, stopping: true }),
+  save("recording", { stopping: true }),
+  save("recording"),
   save("downloading", { paused: true }),
-  save("recording", { waiting: true }),
-  save("failed", { reason: "notFound", record: true }),
+  save("recording", { waiting: "play" }),
+  save("recording", { waiting: "advert" }),
+  save("failed", { reason: "notFound", record: true, takes: 100 }),
+  save("failed", { reason: "notFound", record: true, takes: 4000, typed: true }),
   save("done"),
   save("done", { silent: true }),
+  save("done", { lesser: 360 }),
   ...REASONS.map((reason) => save("failed", { reason })),
 ];
 
@@ -56,7 +61,7 @@ test("what can be read is in the name for screen readers", () => {
   for (const s of ALL) {
     const f = face(s);
     assert.ok(f.name.toLowerCase().includes(f.label.toLowerCase()), `${f.name} / ${f.label}`);
-    if (f.action) assert.ok(f.name.includes(f.action), `${f.name} / ${f.action}`);
+    for (const more of [f.action, f.note]) if (more) assert.ok(f.name.includes(more), `${f.name} / ${more}`);
   }
 });
 
@@ -65,7 +70,7 @@ test("the words fit a small button", () => {
     const f = face(s);
     assert.ok(f.label.length <= (f.action ? 34 : 13), f.label);
     assert.equal(!!f.action, !!f.full); // two lines are there to be read
-    assert.ok((f.action ?? "").length <= 34, f.action);
+    for (const more of [f.action, f.note]) assert.ok((more ?? "").length <= 48, more);
   }
 });
 
@@ -83,20 +88,48 @@ test("the worker's own words, when it has some", () => {
   assert.equal(face(save("recording", { progress: 0.129 })).label, "Recording 12%");
 });
 
+test("what is not as good as it might be is said, the missing sound first", () => {
+  assert.equal(face(save("done")).action, undefined);
+  assert.equal(face(save("done", { silent: true })).action, "Without sound");
+  assert.equal(face(save("done", { lesser: 360 })).action, "Only in 360p");
+  assert.equal(face(save("done", { lesser: 360, silent: true })).action, "Without sound");
+});
+
+test("why a recording does not begin", () => {
+  assert.equal(face(save("recording", { waiting: "play" })).action, "Press play to record it");
+  assert.equal(face(save("recording", { waiting: "advert" })).action, "Recording starts after the advert");
+});
+
+test("the offer to record says that the page is loaded again, how long it takes, and what that costs", () => {
+  const offer = (takes, more) => face(save("failed", { reason: "notFound", record: true, takes, ...more }));
+  assert.equal(offer(100).action, "Reload the page and record it, about 2 min");
+  assert.equal(offer(100).note, undefined);
+  assert.equal(offer(100, { typed: true }).note, "What you typed on this page will be lost");
+  assert.match(offer(100, { typed: true }).name, /about 2 min\. What you typed on this page will be lost$/);
+  for (const [seconds, words] of [[3, "10 sec"], [37.8, "40 sec"], [55, "1 min"], [61, "2 min"], [3000, "50 min"], [5400, "1.5 hr"], [7300, "2.5 hr"]]) assert.ok(offer(seconds).action.endsWith(`about ${words}`), offer(seconds).action);
+  speak("ja");
+  assert.equal(offer(100).action, "ページを再読み込みして録画（約2 分）");
+});
+
 test("what a click does", () => {
   assert.equal(face(null).does ?? "save", "save");
   assert.equal(face(save("downloading")).does, "nothing");
   assert.equal(face(save("recording", { live: true })).does, "stop");
-  assert.equal(face(save("recording", { progress: 0.2 })).does, "nothing");
+  assert.equal(face(save("recording", { progress: 0.2 })).does, "stop");
+  assert.equal(face(save("recording", { progress: 0.2 })).action, "Keep this page open, or click to stop"); // … and says so
+  assert.equal(face(save("recording", { progress: 0.2, stopping: true })).does, "nothing");
+  assert.equal(face(save("recording", { waiting: "play" })).does, "nothing");
   assert.equal(face(save("done")).does ?? "save", "save");
   assert.equal(face(save("failed", { reason: "network" })).does, "save");
   assert.equal(face(save("failed", { reason: "protected" })).does, "nothing");
-  assert.equal(face(save("failed", { reason: "notFound", record: true })).does, "record");
-  assert.equal(face(save("failed", { reason: "protected", record: true })).does, "nothing");
-  assert.equal(face(null, false).does, "reload");
+  assert.equal(face(save("failed", { reason: "notFound", record: true, takes: 60 })).does, "record");
+  assert.equal(face(save("failed", { reason: "notFound", record: true })).does, "save"); // it could not say how long
+  assert.equal(face(save("failed", { reason: "protected", record: true, takes: 60 })).does, "nothing");
+  assert.equal(face(save("failed", { reason: "stopped" })).does, "reload");
 });
 
-test("after an update of the extension its texts are gone, and it still speaks", () => {
+test("once the extension is gone its texts are, too, and it still speaks", () => {
+  face(null); // while it was there
   globalThis.chrome = {
     i18n: {
       getMessage() {
@@ -104,9 +137,8 @@ test("after an update of the extension its texts are gone, and it still speaks",
       },
     },
   };
-  const f = face(save("downloading"), false);
-  assert.equal(f.label, "Reload to download");
-  assert.equal(f.name, "The extension was updated. Reload to download");
+  assert.equal(face(save("preparing")).label, "Preparing");
+  assert.equal(face(save("failed", { reason: "stopped" })).name, "The extension was stopped. Reload the page, then try again");
 });
 
 test("reasons out of a text without one", () => {

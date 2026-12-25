@@ -2,7 +2,7 @@
 // pieces, several at a time, ahead of whoever reads it. Only some of a long
 // file is in memory at any time.
 
-import { BlobSource, CustomSource } from "mediabunny";
+import { blobSource, guarded, limitedSource } from "./guard.js";
 
 const PIECE = 2 * 2 ** 20;
 const AHEAD = 5; // pieces fetched before they are asked for
@@ -38,23 +38,23 @@ export class RemoteFile {
           this.size = a.size;
           if (a.size != null && (a.ranges || a.size <= PIECE)) start = new Uint8Array(Math.min(PIECE, a.size));
         },
-        write: async (chunk, at) => {
+        write: guarded(async (chunk, at) => {
           this.got = at + chunk.length;
           if (start) return start.set(chunk, at);
           handle ??= await newFile();
           file ??= await handle.createWritable();
           await file.write({ type: "write", position: at, data: chunk });
-        },
+        }),
       });
       await file?.close();
     } catch (e) {
       await file?.abort().catch(() => {});
       throw e;
     }
-    if (!start) return new BlobSource(await handle.getFile());
+    if (!start) return blobSource(await handle.getFile());
     this.url = answer.url;
     this.#pieces.set(0, Promise.resolve(start));
-    return new CustomSource({ getSize: () => this.size, read: (from, to) => this.#read(from, to), prefetchProfile: "fileSystem" });
+    return limitedSource(this.size, (from, to) => this.#read(from, to));
   }
 
   close() {

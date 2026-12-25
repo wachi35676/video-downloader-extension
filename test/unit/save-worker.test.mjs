@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Browser, deadly, guarded, leadsTo, page, refused, silence, status, sticky, video } from "./browser.mjs";
+import { Browser, deadly, guarded, leadsTo, mp4, page, refused, silence, status, sticky, video } from "./browser.mjs";
 
 const A = "https://cdn.example/a.mp4";
 const B = "https://cdn.example/b.mp4";
@@ -247,6 +247,34 @@ test("a file only the page can load: read there, part by part", async () => {
   await edge.run(30_000);
   saved({ edge, button }, "Inside.mp4");
   assert.equal(parts, 3);
+});
+
+test("… is looked at there, too, and no further when it is not the one", async () => {
+  // To the worker the server says nothing; only the page gets an answer.
+  const inside = async (body, video = {}) => {
+    const edge = new Browser({ [A]: status(404) });
+    const button = edge.button();
+    const asked = [];
+    let dropped = 0;
+    Object.assign(edge.inPage, {
+      readPart: (url, from, step) => (asked.push(from), { blob: `blob:part-${from}`, size: Math.min(step, 20_000_000 - from), total: 20_000_000, type: "video/mp4" }),
+      keepPart: () => ({ start: asked.length > 1 ? "" : Buffer.from(body).toString("base64") }),
+      joinParts: () => (edge.blobs.set(HELD, { size: 20_000_000 }), HELD),
+      dropParts: () => void dropped++,
+    });
+    button.click({ video: { src: A, title: "Inside", ...video } });
+    await edge.run(30_000);
+    return { edge, button, asked: asked.length, dropped };
+  };
+  const good = await inside(mp4({ duration: 60 }), { duration: 60 });
+  saved(good, "Inside.mp4");
+  assert.deepEqual([good.asked, good.dropped], [3, 0]);
+  // (Of the two answers the person is told the one that says more: tell.js.)
+  for (const [what, body, reason] of [["protected", mp4({ encrypted: true }), "protected"], ["another film", mp4({ duration: 5 }), "gone"], ["a page", "<!doctype html>", "gone"]]) {
+    const result = await inside(body, { duration: 60 });
+    failed(result, reason);
+    assert.deepEqual([result.asked, result.dropped], [1, 1], what);
+  }
 });
 
 test("… and when the page cannot either", async () => {
@@ -653,6 +681,26 @@ test("the tab is closed: the save goes on, and a notification says how it ended"
   await edge.run(20_000);
   assert.deepEqual(edge.files, ["A clip.mp4"]);
   assert.deepEqual(edge.notifications.map((n) => n.message), ["notifySaved|A clip"]);
+});
+
+test("Edge puts the tab to sleep meanwhile: it holds nothing up, and hears the end when it wakes", async () => {
+  for (const [servers, state, notes] of [
+    [{ [A]: video(5e6, { speed: 1e6 }) }, "done", []],
+    [{ [A]: status(404) }, "failed", ["notifyFailed|A clip|errGone"]],
+  ]) {
+    const edge = new Browser(servers);
+    const button = edge.button();
+    button.click({ source: source(file(A)) });
+    await edge.run(50);
+    button.asleep = true;
+    await edge.run(30_000);
+    assert.deepEqual([button.state, edge.notifications.map((n) => n.message), edge.badge], ["preparing", notes, ""]);
+    assert.ok(Object.values(edge.storage.saves).every((save) => save.told), "put away all the same");
+    button.wake();
+    await edge.run(100);
+    assert.equal(button.state, state);
+    assert.deepEqual([edge.remains, edge.problems], [[], []]);
+  }
 });
 
 test("a failure nobody can see on the page becomes a notification, one that is seen does not", async () => {

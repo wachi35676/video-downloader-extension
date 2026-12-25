@@ -5,6 +5,7 @@
 // can be cut at every frame.
 
 const SLACK = 0.06; // s: less than two frames apart is "right after"
+const NEARLY = 0.15; // s: how far a player puts a piece from where it belongs
 const same = (a, b) => Math.abs(a - b) < 0.002;
 
 /**
@@ -14,6 +15,46 @@ const same = (a, b) => Math.abs(a - b) < 0.002;
  * @property {number} end    when its last frame is over
  * @property {{ run: Run, from: number, to: number }[]} parts  frames from..to of these runs, in decoding order
  */
+
+/**
+ * In "sequence" mode the browser puts one piece behind the other, and after a
+ * jump the player says where that goes on. It takes that from its list: 2.000 s,
+ * for a sound that begins at 1.941 s. A recording has to jump, so there would be
+ * little gaps in the sound that nobody has heard in the page. The pieces know
+ * better: those of one film have one clock. So all that were moved by nearly the
+ * same get the shift that most of the picture has. If the seams are worse then,
+ * there was a break in the clock itself, and it stays as the browser had it.
+ * @param {Run[]} runs  changed in place
+ * @param {{ offset: number }[]} pieces  film.pieces; changed, too
+ */
+export function straighten(runs, pieces) {
+  const frames = new Map(); // shift -> how many frames have it; the picture counts before the sound
+  for (const { type, piece, at } of runs) frames.set(pieces[piece].offset, (frames.get(pieces[piece].offset) ?? 0) + at.length * (type === "video" ? 1e6 : 1));
+  const shifts = [...frames.keys()].sort((a, b) => frames.get(b) - frames.get(a));
+  const right = new Map(shifts.map((shift) => [shift, shifts.find((other) => Math.abs(other - shift) < NEARLY)]));
+  const by = ({ piece: n }) => right.get(pieces[n].offset) - pieces[n].offset;
+  if (!runs.some(by) || seams(runs, by) >= seams(runs, () => 0)) return;
+  for (const run of runs) {
+    const more = by(run);
+    for (let i = 0; i < run.at.length; i++) run.at[i] += more;
+  }
+  for (const n of new Set(runs.map((run) => run.piece))) pieces[n].offset = right.get(pieces[n].offset);
+}
+
+/** Seconds of little gaps and overlaps between one piece and the next, if each were moved `by` so much. */
+function seams(runs, by) {
+  let sum = 0;
+  for (const list of Map.groupBy(runs, (run) => run.type).values()) {
+    let end = -Infinity;
+    const places = list.map((run) => [run.at.reduce((a, b) => Math.min(a, b)) + by(run), run.at.reduce((most, at, i) => Math.max(most, at + run.lasts[i]), -Infinity) + by(run)]);
+    for (const [from, to] of places.sort((a, b) => a[0] - b[0])) {
+      const off = Math.abs(from - end);
+      if (!same(from, end) && off < 2 * NEARLY) sum += off;
+      end = Math.max(end, to);
+    }
+  }
+  return sum;
+}
 
 /** Picture: cuts runs into groups. Runs in the order they arrived, all of one SourceBuffer. */
 export function groupsOf(runs) {

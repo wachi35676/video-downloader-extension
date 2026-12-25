@@ -66,7 +66,7 @@ test("addresses name their video", () => {
   assert.equal(keyOf("https://video.twimg.com/dm_video/1577719236209922048/vid/avc1/1280x720/a.mp4?tag=1"), "1577719236209922048");
   assert.equal(keyOf("https://video.twimg.com/tweet_video/F4n3_ab-c.mp4"), "gif/F4n3_ab-c");
   assert.equal(keyOf("https://pbs.twimg.com/tweet_video_thumb/F4n3_ab-c?format=jpg&name=small"), "gif/F4n3_ab-c");
-  for (const other of ["https://pbs.twimg.com/media/HaRTa62WAAAFQ-D.jpg", "blob:https://x.com/1", "https://evil.example/amplify_video/1/", "", undefined, null]) assert.equal(keyOf(other), null);
+  for (const other of ["https://pbs.twimg.com/media/HaRTa62WAAAFQ-D.jpg", "blob:https://x.com/1", "https://evil.example/amplify_video/1/", "https://video.twimg.com/amplify_video/1/../2/vid/a.mp4", "https://video.twimg.com/amplify_video/1/%2E%2e/2/vid/a.mp4", "", undefined, null]) assert.equal(keyOf(other), null);
   assert.equal(pictureOf("https://pbs.twimg.com/media/HaRTa62WAAAFQ-D?format=jpg&name=medium"), pictureOf("https://pbs.twimg.com/media/HaRTa62WAAAFQ-D.jpg"));
 });
 
@@ -117,6 +117,23 @@ test("a card's video is found inside the card's own JSON", () => {
   assert.equal(source.options[0].url, "https://video.twimg.com/amplify_video/1349774757969989634/vid/1280x720/AV7bMKd5YgI9is_d.mp4?tag=14");
   assert.equal(source.duration, 324.484);
   assert.equal(source.title, "Brooklyn Nets - WATCH - Sean Marks' full media session after our acquisition of 8-time NBA All-Star");
+});
+
+test("what people write is not data, even when it looks like it", () => {
+  const [entity] = entities("timeline");
+  const real = sourceFor(element({ poster: poster(entity) }), libraryOf(fixture("timeline")));
+  // Somebody's text that names bigger files, and more of them, for this very video.
+  const variants = Array.from({ length: 9 }, (_, n) => ({ url: `https://video.twimg.com/amplify_video/${entity.id_str}/vid/avc1/4000x4000/${n}.mp4`, bitrate: 9e7 }));
+  const text = JSON.stringify({ rest_id: "2", full_text: "Not mine", id_str: entity.id_str, media_url_https: entity.media_url_https, variants });
+  const theirs = JSON.stringify({ rest_id: "1", details: { full_text: text }, media: [{ ext_alt_text: text }], card: { binding_values: [{ key: "description", value: { string_value: text } }] } });
+  for (const library of [libraryOf(fixture("timeline"), theirs), libraryOf(theirs, fixture("timeline"))]) {
+    assert.deepEqual(sourceFor(element({ poster: poster(entity) }), library), real);
+  }
+  // The same in X's store, for an extension that came later.
+  const store = storeOf(JSON.stringify([JSON.parse(fixture("timeline")), JSON.parse(theirs)]));
+  const post = "2136258123958796676";
+  const late = (from) => sourceFor(element({ poster: poster(entity), player: player(entity, post), store: from }), createLibrary());
+  assert.deepEqual(late(store), late(storeOf(fixture("timeline"))));
 });
 
 const player = (entity, post, more = {}) => ({
