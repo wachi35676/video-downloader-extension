@@ -113,6 +113,7 @@ export class Browser {
   stopAt = null;
   diskFull = false;
   refuses = null; // names it does not take, beside the ones Edge does not
+  inPage = {}; // what functions run inside a page answer, by name (extension/in-page.js)
   badge = "";
 
   /** @param servers address -> answer, or a function of the request */
@@ -255,7 +256,7 @@ export class Browser {
         }),
       },
       webRequest: { onHeadersReceived: event("wr1"), onBeforeRequest: event("wr2") },
-      scripting: calls("scripting", { executeScript: () => [] }),
+      scripting: calls("scripting", { executeScript: async ({ func, args = [] }) => [{ result: copy(await browser.inPage[func.name]?.(...copy(args))) ?? null }] }),
       i18n: { getMessage: (key, values) => (key ? [key, ...[values ?? []].flat()].join("|") : "") },
       action: calls("action", { setBadgeText: ({ text }) => void (browser.badge = text), setBadgeBackgroundColor() {}, setTitle() {} }),
       notifications: { onClicked: event("notification"), create: (id, options) => void browser.notifications.push({ id, message: options.message }), clear() {}, getAll: async () => ({}) },

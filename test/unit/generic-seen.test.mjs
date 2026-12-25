@@ -1,0 +1,220 @@
+// What the button offers for a video (extension/seen.js), with a pretended
+// browser: a list of what the tab loaded, and servers that answer from a table.
+// The shapes come from real pages (survey of 25 December 2026), the addresses
+// are made up.
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { seen } from "../../extension/seen.js";
+
+const NOW = 1_800_000_000_000;
+const DOC = "DOCUMENT-1";
+const playlist = (seconds, name = "s", extra = "") => `#EXTM3U\n#EXT-X-TARGETDURATION:4\n${extra}${Array.from({ length: Math.ceil(seconds / 4) }, (_, i) => `#EXTINF:${Math.min(4, seconds - i * 4).toFixed(3)},\n${name}${i}.ts\n`).join("")}#EXT-X-ENDLIST\n`;
+const master = (...variants) => `#EXTM3U\n${variants.map(([w, h]) => `#EXT-X-STREAM-INF:BANDWIDTH=${w * h},RESOLUTION=${w}x${h}\n${Math.min(w, h)}.m3u8\n`).join("")}`;
+
+/**
+ * @param net      address -> text, or { text, type?, uses? } (uses: how many requests it answers)
+ * @param cached   addresses the page's cache still holds
+ * @param files    address -> [seconds, width, height], what a <video> finds out about a file
+ * @param player   what the page's own player says (askPlayers)
+ * @param blob     what is behind the player's blob: address (openBlob)
+ */
+function browser({ net = {}, cached = [], files = {}, player = null, blob = null, streams = [], workers = [], media = [], outer = null }) {
+  const asked = [];
+  const uses = {};
+  const copies = new Map(cached.map((url) => [url, net[url].text ?? net[url]]));
+  globalThis.fetch = async (url, { cache } = {}) => {
+    url = String(url);
+    if (cache === "force-cache" && copies.has(url)) return new Response(copies.get(url));
+    asked.push(url);
+    const entry = net[url];
+    const answer = typeof entry === "string" ? { text: entry } : entry;
+    uses[url] = (uses[url] ?? 0) + 1;
+    if (!answer || uses[url] > (answer.uses ?? Infinity)) return new Response("no", { status: 403 });
+    if (cache !== "no-store") copies.set(url, answer.text);
+    return new Response(answer.text, { headers: { "content-type": answer.type ?? "text/plain" } });
+  };
+  const inPage = {
+    askPlayers: () => player,
+    openBlob: () => blob,
+    measure: (urls) => urls.map((url) => files[url] && { duration: files[url][0], width: files[url][1], height: files[url][2] }),
+  };
+  const record = (r) => ({ frameId: 0, documentId: DOC, first: NOW + 100, time: NOW + 100, type: "", ...r });
+  globalThis.chrome = {
+    storage: { session: { get: async () => ({ streams: { 7: streams.map(record), workers }, media: { 7: media.map(record) } }) } },
+    scripting: {
+      executeScript: async ({ func, args, target }) => {
+        if (target.frameIds[0] === 0 && !func.name) return [{ result: outer }]; // the page around a frame
+        return [{ result: await (inPage[func.name] ?? func)(...args) }];
+      },
+    },
+  };
+  return { asked };
+}
+
+const video = (more = {}) => ({
+  src: "blob:https://site.example/1",
+  streamed: true,
+  duration: 60,
+  live: false,
+  width: 1280,
+  height: 720,
+  buffered: [],
+  since: NOW,
+  ready: NOW + 500,
+  others: [],
+  requests: [],
+  opened: NOW - 5000,
+  addresses: [],
+  title: "A title",
+  titles: { title: "A title", own: null, near: null, page: "A title" },
+  count: 1,
+  frameUrl: "https://site.example/watch/123",
+  ...more,
+});
+const ask = (v, frameId = 0) => seen(v, 7, frameId, DOC);
+const urls = ({ options }) => options.map((o) => `${o.kind} ${o.url}`);
+
+describe("a plain address", () => {
+  const at = "https://img.example/photo/ae5Ag7B_460sv";
+  test("formats the browser likes best come first, chat apps need the last (9GAG)", async () => {
+    browser({ files: { [`${at}.mp4`]: [44.65, 460, 288], [`${at}vp9.webm`]: [44.65, 460, 288] } });
+    const source = (url, type) => ({ url, type, lines: 0, by: "source" });
+    const v = video({ src: `${at}av1.mp4`, duration: 44.65, width: 460, height: 288, addresses: [source(`${at}av1.mp4`, 'video/mp4; codecs="av01.0.00M.08, opus"'), source(`${at}vp9.webm`, 'video/webm; codecs="vp9, opus"'), source(`${at}.mp4`, "video/mp4")] });
+    const found = await ask(v);
+    assert.deepEqual(urls(found).slice(0, 2), [`file ${at}.mp4`, `file ${at}av1.mp4`]);
+  });
+
+  test("a better size in the player's settings (LinkedIn)", async () => {
+    const list = (lines) => `https://dms.example/playlist/vid/v2/D56/mp4-${lines}p-30fp-crf28/0/17?e=1`;
+    browser({ files: { [list(360)]: [30, 640, 360], [list(720)]: [30, 1280, 720] } });
+    const v = video({ src: list(640), duration: 30, width: 1138, height: 640, addresses: [360, 640, 720].map((lines) => ({ url: list(lines), type: "video/mp4", lines, by: "attribute" })) });
+    assert.deepEqual(urls(await ask(v)).slice(0, 2), [`file ${list(720)}`, `file ${list(640)}`]);
+  });
+
+  test("a setting that names another film is not used", async () => {
+    browser({ files: { "https://x.example/next-1080.mp4": [95, 1920, 1080] } });
+    const v = video({ src: "https://x.example/this.mp4", addresses: [{ url: "https://x.example/next-1080.mp4", type: "", lines: 1080, by: "attribute" }] });
+    assert.deepEqual(urls(await ask(v)), ["file https://x.example/this.mp4", "page https://x.example/this.mp4"]);
+  });
+
+  test("an address only the page's service worker answers is read in the page", async () => {
+    browser({});
+    const src = "https://web.example/stream/77.mp4";
+    const v = video({ src, requests: [{ url: src, by: "video", type: "video/mp4", inside: true, first: NOW, last: NOW }] });
+    assert.deepEqual(urls(await ask(v)), [`page ${src}`]);
+  });
+
+  test("… but not when the worker only passed it on", async () => {
+    const src = "https://web.example/stream/77.mp4";
+    browser({ media: [] });
+    globalThis.chrome.storage.session.get = async () => ({ media: { workers: [{ url: src, initiator: "https://site.example", time: NOW, first: NOW }] } });
+    const v = video({ src, requests: [{ url: src, by: "video", type: "video/mp4", inside: true, first: NOW, last: NOW }] });
+    assert.equal(urls(await ask(v))[0], `file ${src}`);
+  });
+});
+
+describe("a stream", () => {
+  const base = "https://cdn.example/v/77";
+  const net = { [`${base}/master.m3u8`]: master([1280, 720], [640, 360]), [`${base}/720.m3u8`]: playlist(60), [`${base}/360.m3u8`]: playlist(60) };
+
+  test("is offered as it is, and from the page's own copy", async () => {
+    browser({ net, streams: [{ url: `${base}/master.m3u8` }] });
+    const { options } = await ask(video());
+    assert.deepEqual(options.map(({ texts, ...o }) => o), Array(2).fill({ kind: "stream", url: `${base}/master.m3u8`, duration: 60, lines: 720 }));
+    assert.deepEqual([options[0].texts, Object.keys(options[1].texts)], [undefined, [`${base}/master.m3u8`, `${base}/720.m3u8`]]);
+  });
+
+  test("good for one request: the page's copy first", async () => {
+    browser({ net: { ...net, [`${base}/master.m3u8`]: { text: net[`${base}/master.m3u8`], uses: 0 } }, cached: [`${base}/master.m3u8`], streams: [{ url: `${base}/master.m3u8` }] });
+    const { options } = await ask(video());
+    assert.ok(options[0].texts[`${base}/master.m3u8`].startsWith("#EXTM3U"));
+    assert.equal(options[1].texts, undefined);
+  });
+
+  test("the address says nothing, the content type does", async () => {
+    browser({ net: { "https://api.example/play/77": playlist(60) }, streams: [{ url: "https://api.example/play/77", type: "application/vnd.apple.mpegurl" }] });
+    assert.equal(urls(await ask(video()))[0], "stream https://api.example/play/77");
+  });
+
+  test("inside JSON: placed where the player found its first piece", async () => {
+    const api = "https://api.example/video/77";
+    browser({ net: { [api]: { text: JSON.stringify({ data: [{ hls: playlist(60, "part-") }] }), type: "application/json" } } });
+    const request = (url, type) => ({ url, by: "fetch", type, size: 2000, first: NOW + 50, last: NOW + 50 });
+    const { options } = await ask(video({ requests: [request(api, "application/json"), request("https://edge.example/x/77/part-0.ts?t=1", "video/mp2t")] }));
+    assert.equal(options.length, 1);
+    assert.match(options[0].url, /^https:\/\/edge\.example\/x\/77\/[\w-]+\.m3u8$/);
+    assert.equal(options[0].texts[options[0].url], playlist(60, "part-"));
+  });
+
+  test("of the document that was in this frame before: not ours", async () => {
+    browser({ net, streams: [{ url: `${base}/master.m3u8`, documentId: "GONE" }] });
+    assert.deepEqual(await ask(video()).then(({ options, why }) => [options, why]), [[], "seenNothing"]);
+  });
+
+  test("loaded by a worker of the site: only with the right length", async () => {
+    const workers = [{ url: `${base}/master.m3u8`, initiator: "https://site.example", first: NOW + 100, time: NOW + 100 }];
+    browser({ net, workers });
+    assert.equal(urls(await ask(video()))[0], `stream ${base}/master.m3u8`);
+    browser({ net, workers });
+    assert.equal((await ask(video({ duration: 80 }))).why, "seenNothing");
+    browser({ net, workers: [{ ...workers[0], initiator: "https://elsewhere.example" }] });
+    assert.equal((await ask(video())).why, "seenNothing");
+  });
+
+  test("the page's one MP4 of the same film is simpler (Pinterest)", async () => {
+    const mp4 = "https://v1.example/videos/77_720w.mp4";
+    const hint = { url: mp4, type: "", lines: 720, by: "page" };
+    browser({ net, streams: [{ url: `${base}/master.m3u8` }], files: { [mp4]: [60.02, 1280, 720] } });
+    assert.equal(urls(await ask(video({ addresses: [hint] })))[0], `file ${mp4}`);
+    // The page's trailer, half a second shorter, is not it.
+    browser({ net, streams: [{ url: `${base}/master.m3u8` }], files: { [mp4]: [59.5, 1280, 720] } });
+    assert.equal(urls(await ask(video({ addresses: [hint] })))[0], `stream ${base}/master.m3u8`);
+  });
+
+  test("protected: says so and offers nothing", async () => {
+    const locked = playlist(60, "s", '#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://1",KEYFORMAT="com.apple.streamingkeydelivery"\n');
+    browser({ net: { ...net, [`${base}/720.m3u8`]: locked, [`${base}/360.m3u8`]: locked }, streams: [{ url: `${base}/master.m3u8` }], media: [{ url: `${base}/x.mp4`, size: 9e6, ranged: true }] });
+    const found = await ask(video());
+    assert.deepEqual([found.options, found.why], [[], "seenProtected"]);
+  });
+
+  test("a protected player and a manifest nobody could read: no guess", async () => {
+    browser({ net: {}, streams: [{ url: `${base}/master.m3u8` }] });
+    assert.equal((await ask(video({ protected: true }))).why, "seenProtected");
+  });
+});
+
+describe("nothing loaded yet", () => {
+  const idle = (more) => video({ src: "", streamed: false, duration: null, width: 0, height: 0, since: null, ready: null, ...more });
+  const hint = (url, by) => ({ url, by, type: "", lines: 0 });
+  const clip = "https://clips.example/f2/clip_01J8RGZRKH/playlist.m3u8";
+
+  test("the page's scripts name its clip (Kick)", async () => {
+    browser({ net: { [clip]: playlist(30), "https://clips.example/f2/clip_01OTHER999/playlist.m3u8": playlist(12) } });
+    const addresses = [hint("https://clips.example/f2/clip_01OTHER999/playlist.m3u8", "script"), hint(clip, "script")];
+    const found = await ask(idle({ addresses, frameUrl: "https://site.example/clips/clip_01J8RGZRKH" }));
+    assert.equal(urls(found)[0], `stream ${clip}`);
+  });
+  test("several films and no telling which", async () => {
+    browser({ net: { "https://x.example/a.m3u8": playlist(30), "https://x.example/b.m3u8": playlist(12) } });
+    const found = await ask(idle({ addresses: [hint("https://x.example/a.m3u8", "script"), hint("https://x.example/b.m3u8", "script")] }));
+    assert.equal(found.why, "seenNotStarted");
+  });
+  test("one of several players: what the page says somewhere is not enough", async () => {
+    browser({ net: { [clip]: playlist(30) } });
+    assert.equal((await ask(idle({ addresses: [hint(clip, "script")], count: 3 }))).why, "seenNotStarted");
+    assert.equal(urls(await ask(idle({ addresses: [hint(clip, "attribute")], count: 3 })))[0], `stream ${clip}`);
+  });
+});
+
+describe("names", () => {
+  const framed = (titles) => video({ title: "Player", titles: { title: "Player", own: null, near: null, page: null, ...titles }, src: "https://x.example/a.mp4" });
+  test("a frame that says nothing is named by the page around it", async () => {
+    browser({ outer: { title: "How bread rises" } });
+    assert.equal((await ask(framed(), 3)).title, "How bread rises");
+  });
+  test("a frame with a real title keeps it", async () => {
+    browser({ outer: { title: "Lesson 4" } });
+    assert.equal((await ask({ ...framed({ page: "Kneading" }), title: "Kneading" }, 3)).title, "Kneading");
+  });
+});

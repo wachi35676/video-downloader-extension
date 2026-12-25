@@ -13,6 +13,7 @@ const B = "https://cdn.example/b.mp4";
 const C = "https://cdn.example/c.mp4";
 const M3U8 = "https://cdn.example/master.m3u8";
 const SITE = "https://www.site.example/";
+const HELD = "blob:https://www.site.example/held"; // data a page has made itself
 
 const file = (url, extra) => ({ kind: "file", url, ...extra });
 const source = (...options) => ({ id: "site:1", title: "A clip", duration: 10, options });
@@ -178,8 +179,78 @@ test("no site script: what the element itself plays", async () => {
   assert.equal(button.last.silent, false, "it plays this very file");
 });
 
-test("the site's options failed: what the tab was seen loading", async () => {
+test("the site's options failed: the address its player is playing", async () => {
   saved(await save({ [A]: status(403), [B]: video() }, { source: source(file(A)), video: { src: B } }));
+});
+
+test("… but not when the player is at something else, an advert", async () => {
+  const servers = { [A]: status(403), [B]: video(1e6, { duration: 30 }) };
+  failed(await save(servers, { source: source(file(A)), video: { src: B, duration: 30 } }), "refused");
+  const { edge, button } = await save({ [A]: status(403) }, { source: source(file(A)), video: { src: HELD, duration: 30 } });
+  failed({ edge, button }, "refused");
+});
+
+// Feeds load the neighbours' videos ahead. One of nearly the same length must
+// never be saved under this one's name (found by the agent for TikTok).
+test("the site's options failed: never what else the tab has loaded", async () => {
+  const clip = { duration: 13.37, since: Date.UTC(2026, 11, 25, 11, 59), ready: Date.UTC(2026, 11, 25, 11, 59, 1), opened: Date.UTC(2026, 11, 25, 11, 58), frameUrl: SITE };
+  const loaded = { frameId: 0, documentId: "doc-7", initiator: "https://www.site.example", type: "video/mp4", size: 1e6, ranged: true, first: clip.since, time: clip.ready };
+  const click = async (message) => {
+    const edge = new Browser({ [A]: status(403), [B]: video(1e6, { duration: 13.9 }), [M3U8]: video(1e6, { duration: 13.9 }) });
+    edge.storage = { media: { 7: [{ ...loaded, url: B }] }, streams: { 7: [{ ...loaded, url: M3U8 }] } };
+    const button = edge.button();
+    button.click(message);
+    await edge.run(60_000);
+    return { edge, button };
+  };
+  const result = await click({ source: { ...source(file(A)), duration: 13.37 }, video: clip });
+  failed(result, "refused");
+  assert.ok(!result.edge.requests.some((r) => r.url === B || r.by !== "look"), JSON.stringify(result.edge.requests));
+});
+
+test("the page itself knows more: its title, and why there is nothing", async () => {
+  const camera = await save({}, { video: { src: "blob:srcObject", camera: true } });
+  failed(camera, "notFound", "seenCamera");
+  failed(await save({}, { video: { src: "blob:https://www.site.example/1", protected: true } }), "protected");
+  failed(await save({}, { video: { src: "" } }), "notFound", "seenNotStarted");
+});
+
+test("without a title from the site's script, the page's own is used", async () => {
+  saved(await save({ [A]: video() }, { source: { options: [file(A)] }, video: { title: "What the page says" } }), "What the page says.mp4");
+  saved(await save({ [A]: video() }, { source: { options: [file(A)] }, video: { pageTitle: "Only the tab's title" } }), "Only the tab's title.mp4");
+});
+
+// --- What the page holds itself -------------------------------------------------------------------
+
+test("a film the page holds as a blob: address", async () => {
+  const edge = new Browser({});
+  edge.blobs.set(HELD, { size: 3_000_000 });
+  edge.inPage.openBlob = (url) => (url === HELD ? { type: "video/webm", size: 3_000_000 } : null);
+  const button = edge.button();
+  button.click({ video: { src: HELD, title: "Held" } });
+  await edge.run(20_000);
+  saved({ edge, button }, "Held.webm");
+  assert.deepEqual(edge.requests, [], "nothing is loaded a second time");
+});
+
+test("a file only the page can load: read there, part by part", async () => {
+  const MADE = "blob:https://www.site.example/made";
+  const edge = new Browser({ [A]: status(404) });
+  const button = edge.button();
+  let parts = 0;
+  Object.assign(edge.inPage, {
+    readPart: (url, from, step) => ({ blob: `blob:part-${from}`, size: Math.min(step, 20_000_000 - from), total: 20_000_000, type: "video/mp4" }),
+    keepPart: () => !!++parts,
+    joinParts: () => (edge.blobs.set(MADE, { size: 20_000_000 }), MADE),
+  });
+  button.click({ video: { src: A, title: "Inside" } });
+  await edge.run(30_000);
+  saved({ edge, button }, "Inside.mp4");
+  assert.equal(parts, 3);
+});
+
+test("… and when the page cannot either", async () => {
+  failed(await save({ [A]: status(404) }, { video: { src: A } }), "gone");
 });
 
 // --- Streams ------------------------------------------------------------------------------------
@@ -486,6 +557,18 @@ test("only addresses of the web, and none of the person's own network", async ()
   }
 });
 
+test("an address that is only written in the page is checked like a site's option", async () => {
+  // The player gives no address away, and the page writes one of the router next to it.
+  const inside = "http://192.168.1.1/a.mp4";
+  const edge = new Browser(new Proxy({}, { get: () => video() }));
+  edge.inPage.measure = (urls, limit) => urls.map(() => ({ width: 1280, height: 720, duration: 10 }));
+  const button = edge.button();
+  button.click({ video: { src: "", count: 1, addresses: [{ url: inside, by: "link" }], frameUrl: SITE } });
+  await edge.run(20_000);
+  assert.equal(button.state, "failed");
+  assert.ok(!edge.requests.some((r) => r.by !== "seen" && r.url === inside), JSON.stringify(edge.requests));
+});
+
 test("a page of the person's own network may name its own files", async () => {
   const url = "http://192.168.1.20:8096/a.mp4";
   const edge = new Browser({ [url]: video() });
@@ -540,6 +623,23 @@ test("the popup's downloads: listed there, a notification at the end, never twic
   assert.deepEqual([edge.storage.active, edge.storage.queue, edge.remains, edge.problems], [{}, [], [], []]);
 });
 
+test("the popup's other kinds: what the page holds, and what only it can load", async () => {
+  const MADE = "blob:https://www.site.example/made";
+  const edge = new Browser({});
+  edge.blobs.set(HELD, { size: 3_000_000 });
+  Object.assign(edge.inPage, {
+    readPart: () => ({ blob: "blob:part", size: 1000, total: 1000, type: "video/webm" }),
+    keepPart: () => true,
+    joinParts: () => (edge.blobs.set(MADE, { size: 1000 }), MADE),
+  });
+  const job = { documentUrl: SITE, pageUrl: SITE, sourceTabId: 7, frameId: 0 };
+  edge.popup({ ...job, kind: "direct", url: HELD, title: "Held", ext: ".mov" });
+  edge.popup({ ...job, kind: "page", url: A, title: "Inside" });
+  await edge.run(20_000);
+  assert.deepEqual(edge.files.toSorted(), ["Held.mov", "Inside.webm"]);
+  assert.deepEqual([edge.remains, edge.problems], [[], []]);
+});
+
 test("a live stream from the popup is recorded until it is stopped there", async () => {
   const edge = new Browser({ [M3U8]: video(1e6, { live: true }) });
   edge.popup({ kind: "stream", url: M3U8, title: "Live", documentUrl: SITE, pageUrl: SITE, sourceTabId: 7 });
@@ -559,6 +659,7 @@ const JOURNEYS = {
   "a guarded file": [{ [A]: guarded(SITE, video(3e6, { speed: 1e6 })) }, { source: source(file(A)) }],
   "a stream": [{ [M3U8]: video(3e6, { speed: 1e6 }) }, { source: source({ kind: "stream", url: M3U8 }) }],
   "the third option": [{ [A]: status(404), [B]: video(3e6, { cut: 1e6 }), [C]: video(3e6, { speed: 1e6 }) }, { source: source(file(A), file(B), file(C)) }],
+  "a stream, found without the site's help": [{ [M3U8]: video(3e6, { speed: 1e6 }) }, { video: { src: M3U8, title: "A clip" } }],
   "a file only the offscreen document gets": [{ [A]: ({ by }) => (by === "download" ? status(403) : video(3e6, { speed: 1e6 })) }, { source: source(file(A)) }],
 };
 

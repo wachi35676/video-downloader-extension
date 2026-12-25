@@ -2,7 +2,8 @@
 //
 // A save is what follows a click on a video's own button (src/button), or on
 // "Download" in the toolbar popup. It has options, best first: what the site's
-// own script answered (src/page/sites), then what the tab was seen loading.
+// own script answered (src/page/sites); without such an answer, what the tab
+// was seen loading (seen.js).
 // They are tried in turn until one gives a real video (attempt.js). Only when
 // none did, the button says "failed".
 //
@@ -17,7 +18,10 @@
 //   key         "s12", ours
 //   asked       the buttons that wait for it: { id, tabId, documentId }
 //   same        tells whether another click means the same video
-//   title, sourceId, duration, documentUrl, pageUrl, tabId, frameId, video
+//   title       from the site's own script, or the popup
+//   otherTitle  a good guess, for when there is no title
+//   sourceId, duration, documentUrl, pageUrl, tabId, frameId, video
+//   sure        the site's own script knew the video
 //   options     still to be tried
 //   mute        an option that is right but has no sound: used when nothing better comes;
 //   noSound     … and then it was
@@ -29,12 +33,12 @@
 //   ended       when it did
 
 import { isWeb, mayAsk } from "./address.js";
-import { attempt, nameFor } from "./attempt.js";
-import { isStreamUrl } from "./background.js";
+import { anotherLength, attempt, nameFor } from "./attempt.js";
 import { checkDownloads, drop, giveUp, isOurs, settled } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { checkJobs, close, keepJobs, revokeJob, stopJob } from "./jobs.js";
 import { dropRule, keepRules } from "./rules.js";
+import { seen } from "./seen.js";
 import { all, keep, loaded, number, running, store } from "./store.js";
 import { announce, announceRecording, showBadge, tell, verdict, view } from "./tell.js";
 
@@ -69,10 +73,11 @@ function readOption(option, pageUrl) {
 }
 
 function fromButton(message, sender) {
-  const { video, source } = message;
+  const { source } = message;
+  const video = { src: "", ...message.video };
   const documentUrl = [sender.url, sender.origin, sender.tab.url].find(isWeb) ?? null;
   const pageUrl = isWeb(sender.tab.url) ? sender.tab.url : documentUrl;
-  const src = text(video?.src, 16_000);
+  const src = text(video.src, 16_000);
   // By the site's own number for the video, or else by what the player plays.
   // A blob: address can go on to the next video, which has another length.
   const same = source?.id ? `${sender.origin} ${text(source.id, 200)}` : src ? [sender.tab.id, sender.documentId, src, isWeb(src) ? "" : `${sender.tab.url} ${Math.round(video.duration)}`].join(" ") : null;
@@ -83,8 +88,9 @@ function fromButton(message, sender) {
     asked: [{ id: idOf(message), tabId: sender.tab.id, documentId: sender.documentId }],
     same,
     title: text(source?.title, 2000),
-    otherTitle: text(video?.title, 2000) || text(video?.pageTitle, 2000),
+    otherTitle: text(video.title, 2000) || text(video.pageTitle, 2000),
     sourceId: text(source?.id, 200),
+    sure: source?.options?.length > 0,
     duration: seconds(source?.duration),
     documentUrl,
     pageUrl,
@@ -96,11 +102,11 @@ function fromButton(message, sender) {
 }
 
 /** The popup's entries come from the extension itself, one address each. */
-function fromPopup({ kind, url, title, documentUrl, pageUrl, sourceTabId, candidates, duration, liveFrom, quality }) {
-  const option = { kind, url, candidates, duration, liveFrom, quality, silent: true };
+function fromPopup({ kind, url, title, documentUrl, pageUrl, sourceTabId, frameId, ext, texts, candidates, duration, liveFrom, quality }) {
+  const option = { kind: kind === "direct" ? "file" : kind, url, ext, texts, candidates, duration, liveFrom, quality, silent: true };
   // Audio from a plain file: the offscreen document takes it out.
   if (kind === "file" && quality?.audioOnly) Object.assign(option, { kind: "stream", plain: true });
-  return { by: "popup", asked: [], title, documentUrl, pageUrl, tabId: sourceTabId, options: [option], searched: true };
+  return { by: "popup", asked: [], title, documentUrl, pageUrl, tabId: sourceTabId, frameId, options: [option], searched: true };
 }
 
 async function begin(save) {
@@ -159,21 +165,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         loaded.then(() => stop(running().find((save) => save.now?.job === message.key)));
     }
 });
-
-// What the tab was seen loading for this frame (background.js records it).
-async function seen(video, tabId, frameId) {
-  const { streams = {}, media = {} } = await chrome.storage.session.get(["streams", "media"]);
-  const options = [];
-  const add = (url) => isWeb(url) && options.push({ kind: isStreamUrl(url) ? "stream" : "file", url });
-  add(video.src);
-  if (video.src.startsWith("blob:")) {
-    const manifests = (streams[tabId] ?? []).filter((s) => s.frameId === frameId).sort((a, b) => a.first - b.first);
-    for (const m of manifests) options.push({ kind: "stream", url: m.url });
-    const candidates = (media[tabId] ?? []).filter((m) => m.frameId === frameId).slice(0, 8).map((m) => m.url);
-    if (candidates.length) options.push({ kind: "media", url: candidates[0], candidates, duration: video.duration });
-  }
-  return options;
-}
 
 // --- Running ----------------------------------------------------------------------------
 
@@ -243,12 +234,23 @@ async function next(save) {
   }
   if (save.searched) return null;
   save.searched = true;
-  const found = await seen(save.video, save.tabId, save.frameId, save.asked[0].documentId);
-  const { options, title, why } = Array.isArray(found) ? { options: found } : found;
-  save.title ||= title || save.otherTitle;
+  const { video, tabId, frameId, asked } = save;
+  const { options, title, why } = await seen(video, tabId, frameId, asked[0].documentId);
+  if (title) save.otherTitle = title;
   save.why = why;
-  // The element plays this very file: if it has no sound, there is none.
-  save.options.push(...options.map((option) => (option.kind === "file" ? { ...option, silent: true } : option)));
+  for (const option of options) {
+    // The player is at this very address: the browser let the page load it, and
+    // if it has no sound, there is none.
+    if (option.url === video.src) {
+      // An advert may be playing where the site's script found the film.
+      if (!save.sure || !anotherLength(option.duration, save.duration)) save.options.push({ ...option, silent: true });
+    }
+    // The rest is matched to the player by what can be observed. When the site's
+    // script has said which video it is, that is not good enough: feeds load
+    // the next videos ahead, and the wrong one would get this one's name.
+    // An address may also only be written in the page. blob: is data it holds.
+    else if (!save.sure && (option.url.startsWith("blob:") || mayAsk(option.url, save.pageUrl))) save.options.push(option);
+  }
   return next(save);
 }
 
@@ -299,9 +301,9 @@ const STILL_HERE = 4000; // the button expects to hear something now and then
 function shown(save, { asking, ...show }) {
   if (save.ended) return;
   const before = save.show;
-  // First the offscreen document fetches, then the browser copies the result.
+  // First the offscreen document (or the page) fetches, then the browser copies the result.
   const { via, file } = save.now ?? {};
-  if (show.progress != null && via === "offscreen") show.progress = file ? 0.97 + show.progress * 0.03 : show.progress * 0.97;
+  if (show.progress != null && via !== "browser") show.progress = file ? 0.97 + show.progress * 0.03 : show.progress * 0.97;
   save.show = { ...show, ...(asking && { text: chrome.i18n.getMessage("noteAsking") }) };
   if (show.live !== undefined && !!save.live !== show.live) {
     save.live = show.live;

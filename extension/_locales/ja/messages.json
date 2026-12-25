@@ -284,5 +284,23 @@
   },
   "btnStopSave": {
     "message": "停止して保存"
+  },
+  "seenProtected": {
+    "message": "この動画は保護されています"
+  },
+  "seenUnsure": {
+    "message": "どの動画か判別できません。ページを再読み込みし、この動画だけを再生してからもう一度お試しください"
+  },
+  "seenNotStarted": {
+    "message": "先に動画を再生してから、もう一度お試しください"
+  },
+  "seenPieces": {
+    "message": "このプレーヤーは動画を細かく分けて読み込むため、保存できません"
+  },
+  "seenCamera": {
+    "message": "これはカメラ映像または通話で、動画ではありません"
+  },
+  "seenNothing": {
+    "message": "動画が見つかりません。再生を始めてからもう一度お試しください"
   }
 }

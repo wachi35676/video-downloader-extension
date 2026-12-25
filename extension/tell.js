@@ -2,7 +2,7 @@
 // from, a Windows notification when there is no button to see any more, and the
 // number on the toolbar icon.
 
-import { running } from "./store.js";
+import { running, titleOf } from "./store.js";
 
 // A message from the offscreen document: { key, substitutions } (which may
 // nest) or plain text.
@@ -31,7 +31,7 @@ const TELLING = ["offline", "diskFull", "disk", "blocked", "protected", "refused
  */
 export function verdict({ failures, why }) {
   const [worst] = failures.toSorted((a, b) => TELLING.indexOf(a.reason) - TELLING.indexOf(b.reason));
-  if (!worst) return why === "seenProtected" ? { reason: "protected" } : { reason: "notFound", text: (why && chrome.i18n.getMessage(why)) || null };
+  if (!worst) return why === "seenProtected" ? { reason: "protected" } : { reason: "notFound", text: why && why !== "seenNothing" ? chrome.i18n.getMessage(why) : null };
   const special = failures.find(({ text }) => text?.key?.startsWith("yt_"));
   if (special) return { reason: special.reason, text: t(special.text) };
   return { reason: { wrong: "notFound", silent: "notFound", lost: "other" }[worst.reason] ?? (worst.reason in TEXTS ? worst.reason : "other") };
@@ -72,7 +72,7 @@ export async function announce(save) {
   const { state, reason, text } = save.show;
   const answers = await tell(save);
   if (state === "cancelled") return;
-  const title = shortTitle(save.title || "video");
+  const title = shortTitle(titleOf(save) || "video");
   if (state === "done") {
     // Edge shows the finished download as well: only when the page is gone.
     if (answers.every((answer) => answer === "gone")) notify(`saved:${save.now.downloadId}`, chrome.i18n.getMessage("notifySaved", title));

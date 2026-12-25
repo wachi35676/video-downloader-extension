@@ -27,9 +27,11 @@ offscreen document                   src/offscreen/             fetches and join
 1. `src/button` asks the page's own world about the `<video>` (event `vdl:ask`).
 2. The site's script, if there is one, answers with a **Source**.
 3. `src/button` sends `{ type: "save", id, video, source, siteError }` to the worker.
-4. The worker tries `source.options`, then what it saw that frame load, in order.
-   The first option that gives a real video wins; the button only says "failed"
-   when all of them failed.
+4. The worker tries `source.options` in order, and after them only the address
+   the clicked player itself is at. When the site's script has no options (`null`,
+   or an empty list), `extension/seen.js` looks for the file or stream that belongs
+   to the player among all that the frame loaded. The first option that gives a
+   real video wins; the button only says "failed" when all of them failed.
 5. The worker reports `{ type: "save-state", id, … }` to the frame, see below.
 
 A plain file is looked at first (64 KB, one round trip): a refusal, a sign-in

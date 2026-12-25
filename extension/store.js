@@ -15,6 +15,9 @@ export const all = () => Object.values(store.saves);
 export const running = () => all().filter((save) => !save.ended);
 export const number = () => ++store.count;
 
+/** What a save calls its video. Empty when nobody knows. */
+export const titleOf = (save) => save.title || save.otherTitle || "";
+
 let last = Promise.resolve();
 let next = null;
 
@@ -32,8 +35,9 @@ export function keep() {
 function forPopup() {
   const queue = [];
   const active = {};
-  for (const { key, title, now, waiting, live } of running()) {
-    const job = { title: title || "video", url: now?.option.url ?? key };
+  for (const save of running()) {
+    const { key, now, waiting, live } = save;
+    const job = { title: titleOf(save) || "video", url: now?.option.url ?? key };
     if (waiting) queue.push(job);
     else active[now?.job ?? key] = { job, live, downloadId: now?.downloadId ?? undefined };
   }

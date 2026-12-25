@@ -4,10 +4,11 @@
 //            downloads it itself. Refused: looked at once more with the page's
 //            Referer, which chrome.downloads cannot send; so then the offscreen
 //            document fetches the file.
+//   page     Only the page itself can load it, and hands over what it read.
 //   others   The offscreen document makes one file.
 //
-// What the offscreen document has ready goes to the browser as a blob, and is
-// an ordinary download from there on.
+// What the offscreen document or the page has ready goes to the browser as a
+// blob, and is an ordinary download from there on.
 //
 // Every step is written into save.now before it is taken, and is not taken
 // again when it is there already: that is how a save goes on after Edge has
@@ -15,9 +16,10 @@
 //
 //   option   what is tried (a "file" that turns out to be a manifest becomes a "stream")
 //   n        number of its requests' tag and header rule (rules.js)
-//   via      "browser" or "offscreen"
+//   via      "browser", "offscreen" or "page"
 //   size, ext             of a file that was looked at
-//   job, file             the offscreen document's job, and what it made
+//   job                   the offscreen document's
+//   file                  what it, or the page, made: { url, ext, size, silent }
 //   asked, name, downloadId   the browser's download
 //   wrong    … is something else than what was looked at
 
@@ -28,7 +30,8 @@ import { doJob, Lost } from "./jobs.js";
 import { look, LookError } from "./look.js";
 import { plainName, sanitize } from "./names.js";
 import { dropRule, referrerFor, setRule, tagOf } from "./rules.js";
-import { keep } from "./store.js";
+import { readInPage } from "./seen.js";
+import { keep, titleOf } from "./store.js";
 
 // How many at once. Nobody clicks faster than ten downloads; the offscreen
 // document shares its connections and one thread between its jobs.
@@ -48,8 +51,10 @@ const PATIENCE = { more: 30_000, last: 90_000 }; // without a single byte
  */
 export async function attempt(save, tools) {
   const { now } = save;
+  if (now.option.kind === "page") now.via = "page";
   if (now.option.kind === "file" && !now.via) await choose(save, tools);
   now.via ??= "offscreen";
+  if (now.via === "page") await readFile(save, tools);
   if (now.via === "offscreen") await fetchFile(save, tools);
   try {
     return await saveFile(save, tools);
@@ -119,8 +124,8 @@ async function lookAt(save, referrer, signal) {
   }
 }
 
-// Players and files round differently; another video differs by more.
-const anotherLength = (found, wanted) => found > 0 && wanted > 0 && Math.abs(found - wanted) > Math.max(2, wanted * 0.02);
+/** Players and files round differently; another video differs by more. */
+export const anotherLength = (found, wanted) => found > 0 && wanted > 0 && Math.abs(found - wanted) > Math.max(2, wanted * 0.02);
 
 // --- The offscreen document -----------------------------------------------------------
 
@@ -177,6 +182,25 @@ async function setHeaders(save) {
   if (referrer) await setRule(n, referrer, { origin: option.kind !== "file" });
 }
 
+// --- The page ----------------------------------------------------------------------------
+
+async function readFile(save, { hear, signal }) {
+  const { now } = save;
+  if (now.file) return;
+  const leave = await take("offscreen", save, signal);
+  try {
+    now.file = await readInPage(save, now.option.url, (progress) => {
+      signal.throwIfAborted(); // no more parts
+      hear({ state: "downloading", progress });
+    });
+  } catch (e) {
+    throw signal.aborted ? new Cancelled() : new Failure("network", e.message);
+  } finally {
+    leave();
+  }
+  await keep();
+}
+
 // --- The browser's download -------------------------------------------------------------
 
 async function saveFile(save, { hear, signal }) {
@@ -209,7 +233,7 @@ async function saveFile(save, { hear, signal }) {
 
 async function ask(save, url) {
   const { now } = save;
-  for (const name of [sanitize(save.title), plainName(save.sourceId, save.pageUrl)]) {
+  for (const name of [sanitize(titleOf(save)), plainName(save.sourceId, save.pageUrl)]) {
     now.name = name + (now.file?.ext ?? now.ext ?? ".mp4");
     now.asked = Date.now();
     await keep();
