@@ -83,7 +83,9 @@ const other = await serve();
 const foreign = other.url.replace("127.0.0.1", "localhost"); // another site, which gets a process of its own, and has a script
 const extension = path.join(ROOT, ".test/button/extension");
 await standIn(extension);
-const t = await start("button", { extension });
+// BUTTON_LANG=ja: with the texts of another language
+const { BUTTON_LANG } = process.env;
+const t = await start("button", { extension, args: BUTTON_LANG ? [`--lang=${BUTTON_LANG}`] : [] });
 const { page, wait } = t;
 let { worker } = t;
 const cdp = await t.ctx.newCDPSession(page);
@@ -181,7 +183,7 @@ async function heard() {
   return { name: nodes.find((n) => n.role?.value === "button")?.name.value, status: live && texts(live.nodeId).trim() };
 }
 
-/** Where a part of the button is, inside its closed shadow root: "icon", "label" … */
+/** Where a part of the button is, inside its closed shadow root ("icon", "label" …), how wide it is, and how wide its words are. */
 async function part(name) {
   const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
   const find = (node, is) => {
@@ -195,8 +197,14 @@ async function part(name) {
   };
   const host = find(root, (a) => "data-video-button" in a);
   const { nodeId } = find(host, (a) => a.class?.split(" ").includes(name));
-  const [x, y] = (await cdp.send("DOM.getBoxModel", { nodeId })).model.content;
-  return { x, y };
+  const { object } = await cdp.send("DOM.resolveNode", { nodeId });
+  const measure = function () {
+    const range = document.createRange();
+    range.selectNodeContents(this);
+    const { x, y, width } = this.getBoundingClientRect();
+    return { x, y, width, words: range.getBoundingClientRect().width };
+  };
+  return (await cdp.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: `${measure}`, returnByValue: true })).result.value;
 }
 
 // --- The checks -----------------------------------------------------------------------------------
@@ -457,15 +465,17 @@ const groups = {
     await wait(400);
     await page.evaluate(() => (events.length = 0));
     const again = async () => (await page.mouse.down(), await page.mouse.up(), page.evaluate(() => events.length));
-    const look = async () => ({ ...(await box("[data-video-button]")), icon: (await part("icon")).x });
+    const look = async () => ({ ...(await box("[data-video-button]")), icon: (await part("icon")).x, word: (await part("label")).x });
     const before = await look();
+    const word = await part("label");
+    check("it is as wide as its first word needs, and no wider", near(word.width, word.words, 0.6), word);
     await saveFrom(again);
     const says = { preparing: null, "how much is not known": {}, "7 %": { progress: 0.07 }, "42 %": { progress: 0.42 }, "99 %": { progress: 0.99 }, paused: { progress: 0.99, paused: true }, saved: { state: "done" } };
     for (const [what, news] of Object.entries(says)) {
       if (news) await tell({ state: "downloading", ...news });
       await wait(60);
       const now = await look();
-      check(`the button and its icon stay where they are: ${what}`, Object.keys(before).every((k) => near(before[k], now[k], 0.6)), before, now);
+      check(`the button, its icon and the start of its word stay where they are: ${what}`, Object.keys(before).every((k) => near(before[k], now[k], 0.6)), before, now);
       const heard = await again();
       check("… and one more click there does nothing", !heard && (await got()).length === 1, heard, (await got()).length);
     }
@@ -486,7 +496,7 @@ const groups = {
     await wait(2100);
     check("… for two seconds", (await again()) > 0);
 
-    // After "Downloaded" a click means "again": but only when somebody had the time to read it.
+    // After "Saved" a click means "again": but only when somebody had the time to read it.
     b = await t.button();
     await page.mouse.move(...middle(b), { steps: 4 });
     await tell({ state: "done" });
@@ -597,14 +607,14 @@ const groups = {
       return h;
     };
     check("preparing", (await heard()).name === "Preparing" && (await heard()).status === "Preparing", await heard());
-    await says("downloading, how much is not known", { state: "downloading" }, "Downloading");
-    let h = await says("downloading, 42 %", { state: "downloading", progress: 0.426 }, "Downloading, 42%");
-    check("… but only the change of state is announced", h.status === "Downloading", h);
-    await says("never 100 % before it is there", { state: "downloading", progress: 1 }, "Downloading, 99%");
+    await says("downloading, how much is not known", { state: "downloading" }, "Saving");
+    let h = await says("downloading, 42 %", { state: "downloading", progress: 0.426 }, "Saving, 42%");
+    check("… but only the change of state is announced", h.status === "Saving", h);
+    await says("never 100 % before it is there", { state: "downloading", progress: 1 }, "Saving, 99%");
     await says("paused", { state: "downloading", progress: 0.5, paused: true }, "Paused, 50%");
     await says("paused, as the browser asks", { state: "downloading", progress: 0.99, paused: true, text: "The browser asks if you want to keep it" }, "Paused. The browser asks if you want to keep it");
-    h = await says("saved", { state: "done" }, "Downloaded. Download again");
-    check("… announced", h.status === "Downloaded. Download again", h);
+    h = await says("saved", { state: "done" }, "Saved. Download again");
+    check("… announced", h.status === "Saved. Download again", h);
     await page.mouse.move(3, 3);
     await wait(2000);
     check("… and stays a moment, wherever the pointer is", (await t.button())?.state === "done");
@@ -613,8 +623,8 @@ const groups = {
     check("the video is still marked as saved", (await button())?.state === "done");
     await press(await t.button());
     check("a click saves it again", await until(async () => (await got()).length === 2, 2000));
-    await says("saved without its sound", { state: "done", silent: true }, "Downloaded. Without sound. Download again");
-    await says("saved, but not as good as the site has it", { state: "done", lesser: 360 }, "Downloaded. Only in 360p. Download again");
+    await says("saved without its sound", { state: "done", silent: true }, "Saved. Without sound. Download again");
+    await says("saved, but not as good as the site has it", { state: "done", lesser: 360 }, "Saved. Only in 360p. Download again");
 
     await wait(1100);
     await press(await t.button());
@@ -741,7 +751,7 @@ const groups = {
     await worker.evaluate(() => void (answer = (m) => (m.type === "save-check" ? { state: "downloading", progress: 0.7 } : { ok: true })));
     check("asks when it hears nothing", await until(async () => (await got("save-check")).length, 14_000));
     await wait(200);
-    check("… and shows the answer", (await heard()).name === "Downloading, 70%", await heard());
+    check("… and shows the answer", (await heard()).name === "Saving, 70%", await heard());
     await worker.evaluate(() => void (answer = () => ({ state: "cancelled" })));
     check("a save nobody knows any more is given up", await state("idle", 14_000));
 
@@ -861,7 +871,7 @@ const groups = {
       const [dx, dy] = bars[id] ?? [0, 0];
       const picture = { x: b.x + dx, y: b.y + dy, width: b.width - 2 * dx, height: b.height - 2 * dy };
       b = await button();
-      const isSmall = picture.width < 250 || picture.height < 110;
+      const isSmall = picture.width < 230 || picture.height < 110;
       const margin = isSmall ? 8 : picture.width > 900 ? 16 : 12;
       const right = b && picture.x + picture.width - b.x - b.width;
       const top = b && b.y - picture.y;
@@ -1042,7 +1052,7 @@ const groups = {
     const loads = (src) => page.evaluate((src) => new Promise((done) => ((empty.onloadedmetadata = done), (empty.src = src))).then(() => empty.play()), src);
     await loads("/media/a.mp4?first");
     await tell({ state: "downloading", progress: 0.3 });
-    check("… also once it plays", await until(async () => (await heard()).name === "Downloading, 30%", 1500), await heard());
+    check("… also once it plays", await until(async () => (await heard()).name === "Saving, 30%", 1500), await heard());
     await page.evaluate(() => (empty.poster = "/media/b.mp4.jpg"));
     await loads("/media/a.mp4?next");
     check("… and not on what it plays next", await state("idle", 1500));
@@ -1103,6 +1113,24 @@ const groups = {
     check("then back to the save that is running", await until(async () => (await t.button())?.state === "preparing", 4000));
     const leaks = await Promise.all(page.frames().map((f) => f.evaluate(() => window.heard ?? [])));
     check("no page hears of it", leaks.flat().length === 0, leaks);
+
+    // A frame that a script makes is an empty page first, and the next one may get its window.
+    await tell({ state: "cancelled" });
+    for (const [how, ms] of [["at once", -1], ["a moment later", 0], ["when it has been there for a while", 400]]) {
+      await away();
+      await page.evaluate((ms) => {
+        document.querySelector("#made")?.remove();
+        const frame = Object.assign(document.createElement("iframe"), { id: "made", allow: "autoplay", style: "position:fixed;left:460px;top:300px;z-index:2" });
+        const go = () => (frame.src = "/pages/button-frame.html?made");
+        if (ms < 0) go();
+        document.body.append(frame);
+        if (ms >= 0) setTimeout(go, ms);
+      }, ms);
+      await wait(1500);
+      const at = await over("#made");
+      const b = await buttonOn(at);
+      check(`a frame made by a script, with its address set ${how}`, b && (await isOne()), b, at);
+    }
   },
 
   async roots() {

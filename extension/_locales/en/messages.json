@@ -292,12 +292,12 @@
     "message": "Preparing",
     "description": "On-video button, right after the click"
   },
-  "buttonDownloading": {
-    "message": "Downloading",
+  "buttonSaving": {
+    "message": "Saving",
     "description": "On-video button, while the video is being saved and no percentage is known"
   },
-  "buttonDownloaded": {
-    "message": "Downloaded",
+  "buttonSaved": {
+    "message": "Saved",
     "description": "On-video button, the video is saved"
   },
   "buttonDownloadAgain": {

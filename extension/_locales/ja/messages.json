@@ -268,11 +268,11 @@
   "buttonPreparing": {
     "message": "準備中"
   },
-  "buttonDownloading": {
-    "message": "ダウンロード中"
+  "buttonSaving": {
+    "message": "保存中"
   },
-  "buttonDownloaded": {
-    "message": "ダウンロード完了"
+  "buttonSaved": {
+    "message": "保存しました"
   },
   "buttonDownloadAgain": {
     "message": "もう一度ダウンロード"

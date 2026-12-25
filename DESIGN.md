@@ -17,7 +17,7 @@ thing: this video, saved.
 - **It never costs a click that was meant for the page.** It moves aside for
   anything clickable, its own clicks never reach the page, and a click in the moment in
   which it comes up under the pointer is still the page's.
-- **It says what is true.** Never "Downloaded" before the file is there, never a
+- **It says what is true.** Never "Saved" before the file is there, never a
   percentage that is not known, never silence after a click.
 
 ## Colour
@@ -48,15 +48,16 @@ step is one click away.
 
 ## Shape, size, type
 
-|                   | Normal               | Small player (under 250 px wide or 110 px high) | With a message |
+|                   | Normal               | Small player (under 230 px wide or 110 px high) | With a message |
 | ----------------- | -------------------- | ------------------------ | ------------------------ |
 | Shows             | icon and word        | icon only                | icon and two lines, always in full |
-| Size              | 34 px high; one width for all the words of a download, 125 px in English | 32 × 32 px | up to 270 px wide |
+| Size              | 34 px high; one width for all the words of a download, 107 px in English | 32 × 32 px | up to 270 px wide |
 | Radius            | 11 px                | 10 px                    | 11 px                    |
 | From the corner   | 12 px (16 px on videos over 900 px wide) | 8 px | the same as the button had |
 
-- **Nothing jumps.** From "Download" to "Downloaded" the button keeps its size, and the icon its place: there is
-  room for the longest of the words from the start. Only a message needs more; it begins in the same corner.
+- **Nothing jumps.** From "Download" to "Saved" the button keeps its size, and the icon its place: no other word of
+  a download is longer than the first one, in any language, and the button is never narrower than that. Only a
+  message needs more room; it begins in the same corner.
 - 11 px on 34 px is neither a pill, which would look like a chip of the player's, nor
   the square of an advert. On rounded and round players the button moves inwards until
   the curve no longer cuts into it.
@@ -76,25 +77,27 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
 | --- | --- | --- | --- | --- |
 | ready | arrow into a tray | Download | saves | no |
 | preparing | turning ring | Preparing | nothing | yes |
-| downloading | ring that fills, or turns | 42%, or Downloading | nothing | yes |
+| downloading | ring that fills, or turns | 42%, or Saving | nothing | yes |
 | paused, or the browser asks | pause | Paused, and the question | nothing | yes |
 | recording a live stream | red dot | Stop and save | ends it and saves | yes |
-| saved | check | Downloaded (Without sound, or Only in 360p, when that is so) | saves it again | 4 s |
+| saved | check | Saved (and Without sound, or Only in 360p, when that is so) | saves it again | 4 s |
 | failed | exclamation mark | the reason, and Try again | tries again | 12 s |
 | failed, but it could be recorded | exclamation mark | the reason, and Reload the page and record it, about 3 min; if so, on a third line in amber: What you typed on this page will be lost | does that | 12 s |
 | waiting for the page to play it | red dot | Waiting for the video, and Press play to record it, or Recording starts after the advert | nothing | yes |
 | being recorded | ring that fills | Recording 42%, Keep this page open, or click to stop | gives it up | yes |
 | clicked when the extension had just gone | round arrow | The extension was stopped, Reload the page, then try again | reloads the page | 12 s |
 
-- 100 % is only ever said by "Downloaded".
+- 100 % is only ever said by "Saved".
+- "Saving" and "Saved", as in the toolbar popup. "Downloading" and "Downloaded" would say the same, and make the button wider
+  than its first word.
 - A state belongs to the video that was clicked, not to the `<video>` element: feeds put
   other posts into the same one. When in doubt the button is an ordinary one again.
-- The posts of a feed are often of one length, so a length alone proves nothing. "Downloaded" on a post that
+- The posts of a feed are often of one length, so a length alone proves nothing. "Saved" on a post that
   nobody saved is the worst thing the button could say: people believe it and scroll on.
 - A click that ends something says so first ("or click to stop"), and one that loads the page again says that,
   how long it takes, and what is lost by it. These words are never cut down to an icon.
 - When the button begins to say something else, a click in the next 400 ms does nothing: it was on its way
-  before anybody could have read that. After "Downloaded" that lasts a second: one more click by habit does
+  before anybody could have read that. After "Saved" that lasts a second: one more click by habit does
   not save the video twice.
 - The place where the button was clicked stays its own for 2 s, also when a message has become a short word
   again and the button no longer reaches there. The second click by habit never pauses the video or follows a link.

@@ -21,7 +21,7 @@ function count(value, options) {
   } catch {}
   return new Intl.NumberFormat(language, options).format(value);
 }
-const percent = (part) => count(Math.min(99, Math.floor(part * 100)) / 100, { style: "percent" }); // 100 % is only said by "Downloaded"
+const percent = (part) => count(Math.min(99, Math.floor(part * 100)) / 100, { style: "percent" }); // 100 % is only said by "Saved"
 
 /** "40 sec", "3 min", "1.5 hr": rounded up. */
 function lasting(seconds) {
@@ -74,7 +74,7 @@ export function reasonFor(text) {
 }
 
 /** The words that take turns on the button while a video is downloaded. */
-export const usual = () => [...["buttonDownload", "buttonPreparing", "buttonDownloading", "buttonDownloaded"].map((key) => say(key)), percent(1)];
+export const usual = () => [...["buttonDownload", "buttonPreparing", "buttonSaving", "buttonSaved"].map((key) => say(key)), percent(1)];
 
 /**
  * The button's face: { state, icon, label, action?, note?, name, progress?, does?, full? }
@@ -101,7 +101,7 @@ export function face(save) {
       const label = save.progress == null ? say("statusRecording") : say("buttonRecording", percent(save.progress));
       return { ...busy, does: "stop", progress: save.progress, ...lines(label, say("buttonKeepOpen")) };
     }
-    const doing = say(state === "preparing" ? "buttonPreparing" : "buttonDownloading");
+    const doing = say(state === "preparing" ? "buttonPreparing" : "buttonSaving");
     if (state === "preparing" || save.progress == null) {
       if (save.paused) return { ...busy, icon: "pause", ...(save.text ? lines(say("buttonPaused"), save.text) : line(say("buttonPaused"))) };
       return { ...busy, ...line(doing) };
@@ -111,7 +111,7 @@ export function face(save) {
     return { ...busy, progress: save.progress, ...line(part, `${doing}, ${part}`) };
   }
   if (state === "done") {
-    const label = say("buttonDownloaded");
+    const label = say("buttonSaved");
     const again = say("buttonDownloadAgain");
     const but = save.silent ? say("buttonNoSound") : save.lesser ? say("buttonLesser", String(save.lesser)) : "";
     if (!but) return { state, icon: "check", ...line(label, `${label}. ${again}`) };

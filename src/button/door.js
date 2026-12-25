@@ -17,7 +17,8 @@ const HELD = "pointerdown mousedown pointerup mouseup click dblclick auxclick co
 const SIGNS = "loadstart pointermove focusin";
 const types = `${HELD} ${SIGNS}`.split(" ");
 
-const videos = document.getElementsByTagName("video"); // the browser keeps this up to date
+/** Is there a video in this document? The browser keeps that list up to date. */
+const hasVideo = () => document.getElementsByTagName("video").length > 0;
 
 let listeners = null; // those of main.js, by type, once it is here
 let tab = null; // the Tab key was the last one pressed
@@ -41,15 +42,15 @@ function lookOut(e) {
   if (type === "keydown") tab = e.key === "Tab" || (tab && e.key === "Shift") ? e : null;
   if (type === "focusin" && tab) {
     const box = target.getBoundingClientRect();
-    if (videos.length || isVideoAt((box.left + box.right) / 2, (box.top + box.bottom) / 2)) open(tab, e);
+    if (hasVideo() || isVideoAt((box.left + box.right) / 2, (box.top + box.bottom) / 2)) open(tab, e);
   }
   if (type !== "pointermove" && type !== "pointerdown") return;
   if (type === "pointermove" || e.pointerType === "touch" || !moved) moved = e;
-  if (videos.length) return open(e);
+  if (hasVideo()) return open(e);
   search ||= setTimeout(() => {
     search = 0;
     if (!alive()) return close();
-    if (!listeners && (videos.length || isVideoAt(moved.clientX, moved.clientY))) open(moved);
+    if (!listeners && (hasVideo() || isVideoAt(moved.clientX, moved.clientY))) open(moved);
   }, 300);
 }
 

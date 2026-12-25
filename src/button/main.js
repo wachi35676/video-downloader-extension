@@ -33,9 +33,9 @@ const PACE = 80; // … and at the very least
 const SETTLE = 120; // since the last scrolling: nothing new shows while the page flies past
 const NOTICE = 250; // a click this soon after the button came up under the pointer was not meant for it
 const READ = 400; // … nor one this soon after it began to say something else, for that
-const DONE = 1000; // … and this soon after "Downloaded" it was one more of the same, not "again, please"
+const DONE = 1000; // … and this soon after "Saved" it was one more of the same, not "again, please"
 const GROUND = 2000; // where it was clicked is its own this long, also when it has become smaller, or gone
-const SAVED = 4000; // "Downloaded" stays this long wherever the pointer is
+const SAVED = 4000; // "Saved" stays this long wherever the pointer is
 const FAILED = 12_000; // … and a failure, which has to be read
 const STALE = 60_000; // a failure this old is no news: offer the download again
 
@@ -231,7 +231,7 @@ function arrange(video, visible) {
   const size = `${Math.round(wide(area))} ${Math.round(high(area))}`;
   const whole = { x: image.right - area.right < 1, y: area.top - image.top < 1 };
   const isNew = moved || size !== spotFor;
-  if (isNew) small = wide(area) < 250 || high(area) < 110; // twice the width of the button, three times its height
+  if (isNew) small = wide(area) < 230 || high(area) < 110; // twice the width of the button, three times its height
   view.draw(looks, small, !moved);
   const isOn = !moved && !!pointer && view.hit(pointer.x, pointer.y);
   // When the pointer gets there something may have opened in that place: a menu,
