@@ -37,5 +37,12 @@ const best = (tracks, everywhere) =>
     (a, b) => everywhere.test(b.codec) - everywhere.test(a.codec) || a.dub - b.dub || linesOf(b) - linesOf(a) || b.bitrate - a.bitrate
   )[0] ?? null;
 
-/** The best picture and sound. H.264 and AAC win: some chat apps play nothing else. */
-export const bestPair = (manifest) => ({ video: best(manifest.video, /^avc/i), audio: best(manifest.audio, /^mp4a/i) });
+// Some chat apps play nothing else.
+const H264 = /^avc/i;
+const AAC = /^mp4a/i;
+
+/** The best picture and sound. H.264 and AAC win; `everywhere` says whether it is that. */
+export function bestPair(manifest) {
+  const [video, audio] = [best(manifest.video, H264), best(manifest.audio, AAC)];
+  return { video, audio, everywhere: H264.test(video?.codec) && (!audio || AAC.test(audio.codec)) };
+}

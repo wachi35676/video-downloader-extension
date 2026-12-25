@@ -21,6 +21,8 @@ export const overlap = (a, b) => ({
   bottom: Math.min(a.bottom, b.bottom),
 });
 
+export const shifted = (b, x, y) => ({ left: b.left + x, top: b.top + y, right: b.right + x, bottom: b.bottom + y });
+
 export const around = (a, b) =>
   a && b
     ? { left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }

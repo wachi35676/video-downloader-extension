@@ -30,8 +30,8 @@ YouTube-only code is wrapped in `// #if youtube` … `// #endif` (`<!-- #if yout
 ## Setup
 
 ```sh
-npm install
-npm run build     # builds extension/dist (full edition)
+npm ci --ignore-scripts   # exactly what package-lock.json names; no package runs anything of its own
+npm run build             # builds extension/dist (full edition)
 ```
 
 Open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and pick `extension/`.

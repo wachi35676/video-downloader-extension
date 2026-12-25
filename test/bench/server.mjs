@@ -77,7 +77,7 @@ export async function serve(port = 0, { streams = false } = {}) {
   const hits = [];
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url, "http://x");
-    hits.push({ path: pathname, referer: req.headers.referer ?? null, range: req.headers.range ?? null, time: Date.now() });
+    hits.push({ path: pathname, referer: req.headers.referer ?? null, range: req.headers.range ?? null, cookie: req.headers.cookie ?? null, host: req.headers.host, time: Date.now() });
     const [, area, ...rest] = decodeURIComponent(pathname).split("/");
     const name = rest.join("/");
     if (name.includes("..")) return res.writeHead(400).end();

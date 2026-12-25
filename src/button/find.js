@@ -25,7 +25,7 @@ function insides(el) {
 const parentOf = (el) => el.assignedSlot ?? el.parentElement ?? el.getRootNode().host ?? null;
 
 /** Is `el` around the video (or the video itself), also from outside its shadow root? */
-function isAround(el, video) {
+export function isAround(el, video) {
   for (let node = video; node; node = node.getRootNode().host) if (el.contains(node)) return true;
   return false;
 }
@@ -147,15 +147,16 @@ function isCovered(video, box, stack, painter) {
   for (const el of stack) {
     if (el === video || el === painter) return false;
     if (isAround(el, video)) continue; // its background is behind the video
+    if (el.matches(":modal")) return true;
     // A video that takes no part in clicks is not in the list: take what comes
     // earlier in the page to be behind it.
     if (!listed && comesBefore(el, video)) continue;
-    if (el.matches(":modal")) return true;
+    if (el.localName === "iframe") return true; // an advert over the player, which has a button of its own
     const its = el.getBoundingClientRect();
     if (within(its, box, grown)) continue;
     const hides = density(el);
     if (hides > 0.6) return true;
-    if (hides > 0.2 && overlaps(its, screen, 0.9)) return true; // the page is dimmed for a dialog
+    if (hides >= 0.1 && overlaps(its, screen, 0.9)) return true; // the page is dimmed for a dialog
   }
   return false;
 }
@@ -218,6 +219,20 @@ export function videoAt(x, y) {
   return best && !isWallpaper(best.video, best.box) ? best.video : null;
 }
 
+/**
+ * Has a component opened something over this point? A popover inside a shadow
+ * root comes into the top layer, above the button, and no event tells of it.
+ */
+export function isUnderPopover(x, y, video) {
+  for (const el of stackAt(x, y)) {
+    if (isAround(el, video)) return false;
+    for (let up = el; up; up = parentOf(up)) {
+      if (up.getRootNode() !== document && up.matches(":popover-open, :modal") && !isAround(up, video)) return true;
+    }
+  }
+  return false;
+}
+
 /** Is there nothing in front of this video, a dialog for example? Two places have to do. */
 export function isInSight(video) {
   const box = overlap(video.getBoundingClientRect(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
@@ -228,7 +243,11 @@ export function isInSight(video) {
 /** The video that a focused control belongs to: it is one, lies on one, or has one in it, as the posts of a feed do. */
 export function videoIn(control) {
   if (control.localName === "video") return control;
-  const at = (box) => videoAt((Math.max(box.left, 0) + Math.min(box.right, innerWidth)) / 2, (Math.max(box.top, 0) + Math.min(box.bottom, innerHeight)) / 2);
+  const at = (box) => {
+    const x = (Math.max(box.left, 0) + Math.min(box.right, innerWidth)) / 2;
+    const y = (Math.max(box.top, 0) + Math.min(box.bottom, innerHeight)) / 2;
+    return videoAt(x, y) ?? (searchRoots(x, y) ? videoAt(x, y) : null); // the pointer may never have been there
+  };
   return at(control.getBoundingClientRect()) ?? [...control.querySelectorAll("video")].find((video) => at(video.getBoundingClientRect()) === video) ?? null;
 }
 
