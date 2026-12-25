@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { probe, start } from "../kit.mjs";
 import { nameOf } from "../../src/page/youtube-player.js";
-import { ADVERT, DUBBED, LONG, LONG_SHORT, MINUTE, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
+import { ADVERT, DUBBED, LIVE, LONG, LONG_SHORT, MINUTE, serve, SHORTS, TINY, WATCH } from "../fixtures/youtube/site.mjs";
 
 const site = await serve();
 const t = await start("youtube-e2e", { args: site.browser, fresh: true });
@@ -69,18 +69,23 @@ async function fails(key, options) {
   return { took: r.took, text };
 }
 
-/**
- * Presses "Download" in the popup, opened for this tab, and waits for the file.
- * It opens as a tab here, which hides the video: let that play first, as far as
- * its token.
- */
-async function popup(quality = "best") {
-  const before = new Set(t.files());
+/** Calls `use` with the popup for this tab. It opens as a tab here, which hides the video. */
+async function inPopup(use) {
   const { id, tab } = await t.worker.evaluate(async () => ({ id: chrome.runtime.id, tab: (await chrome.tabs.query({ active: true }))[0].id }));
   const page = await t.ctx.newPage();
   try {
     await page.goto(`chrome-extension://${id}/popup.html?tabId=${tab}`);
     await page.waitForSelector(".item");
+    return await use(page);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Presses "Download" in the popup and waits for the file. Let the video play first, as far as its token. */
+const popup = (quality = "best") =>
+  inPopup(async (page) => {
+    const before = new Set(t.files());
     const titles = await page.$$eval(".item .title", (all) => all.map((e) => e.value));
     await page.selectOption(".item .quality", quality);
     await page.click(".item .actions button");
@@ -90,10 +95,7 @@ async function popup(quality = "best") {
       await t.wait(200);
     }
     throw new Error(`no file; the popup says: ${await page.textContent(".item .note")}`);
-  } finally {
-    await page.close();
-  }
-}
+  });
 
 const seconds = (list) => `median ${[...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]} s, worst ${Math.max(...list)} s`;
 
@@ -232,6 +234,16 @@ try {
     assert.deepEqual(own(from).filter((e) => e.from > 0 || e.to > 0), [], "at most the size was asked for");
     assert.ok(took < 5, `${took} s`);
     return `${took} s`;
+  });
+
+  await check("a live stream: said so, and nothing is asked for", async () => {
+    await t.open(url(`watch?v=${LIVE.id}`), 2500);
+    const from = site.log.length;
+    const { took, text } = await fails("yt_errLive");
+    const inList = await inPopup(async (page) => ({ note: await page.textContent(".item .note"), free: await page.$$eval(".item .actions button:enabled", (all) => all.length) }));
+    assert.deepEqual(inList, { note: text, free: 0 });
+    assert.deepEqual([...own(from), ...firstWay(from)], []);
+    return `${took} s: ${text}`;
   });
 
   await check("more than a minute in the ordinary player: straight to the small file, and the button says so", async () => {

@@ -35,7 +35,8 @@ export const LONG_SHORT = video("long--short", 77, { title: "A Short of more tha
 export const TINY = video("tiny--video", 5, { title: "#tags #only", mbps: 0.8 });
 export const ADVERT = video("advert-vide", 6.4, { ...LANDSCAPE, title: "Buy this" });
 export const DUBBED = video("dubbed-vide", 12, { ...LANDSCAPE, title: "A dubbed video", dubs: true });
-const VIDEOS = new Map([...SHORTS, WATCH, LONG, MINUTE, LONG_SHORT, TINY, ADVERT, DUBBED].map((v) => [v.id, v]));
+export const LIVE = video("live--video", 30, { ...LANDSCAPE, title: "A live stream", mbps: 0.8, live: true });
+const VIDEOS = new Map([...SHORTS, WATCH, LONG, MINUTE, LONG_SHORT, TINY, ADVERT, DUBBED, LIVE].map((v) => [v.id, v]));
 
 // --- Media -------------------------------------------------------------------
 
@@ -105,7 +106,7 @@ function formats(v, base, forVersion, every) {
   });
 }
 
-const details = (v) => ({ videoId: v.id, title: v.title, author: v.author, lengthSeconds: String(Math.round(v.seconds)), isLiveContent: false });
+const details = (v) => ({ videoId: v.id, title: v.title, author: v.author, lengthSeconds: v.live ? "0" : String(Math.round(v.seconds)), ...(v.live && { isLive: true }), isLiveContent: !!v.live });
 
 /** What a page's own player knows about a video, and the requests it will send for it. */
 const known = (v) => ({ ...v, response: { videoDetails: details(v), playabilityStatus: { status: "OK" }, streamingData: { adaptiveFormats: formats(v) } }, requests: Object.fromEntries([false, true].map((real) => [real ? "real" : "cold", playerRequest({ stamp: v.stamp, token: tokenOf(v, real), video: v.tall ? 136 : 137, buffered: real })])) });
