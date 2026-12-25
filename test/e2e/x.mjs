@@ -23,8 +23,8 @@ import { ROOT, start } from "../kit.mjs";
 import { compare, frameNow } from "../match.mjs";
 
 export const PLACES = {
-  // Profiles, scrolling down. The first one goes on to a post and back, inside the app.
-  nba: { url: "https://x.com/NBA", then: postAndBack },
+  // Profiles, scrolling down
+  nba: { url: "https://x.com/NBA" },
   science: { url: "https://x.com/Rainmaker1973" },
   sports: { url: "https://x.com/SportsCenter" }, // a still picture of its own
   quotes: { url: "https://x.com/elonmusk" }, // the videos are in quoted posts
@@ -37,8 +37,11 @@ export const PLACES = {
   // Embedded: by itself, and in a frame on another site
   embed: { url: "https://platform.twitter.com/embed/Tweet.html?id=1958993831380050018" }, // of August 2025: X's files of that time froze in some players
   frame: { url: "/pages/x-embed.html" },
-  // 4K files, and broadcasts: those are streams of hours, so only the start is looked at. Last, because they go on.
+  // 4K files, and broadcasts: those are streams of hours, so only the start is looked at. Late, because they go on.
   space: { url: "https://x.com/SpaceX" },
+  // From a profile to a post and back, inside the app. Last, because X asks a
+  // visitor to log in here (25 December 2026), and that ends the run.
+  opened: { url: "https://x.com/NBA", most: 1, then: postAndBack },
 };
 
 const pictureOf = (url) => /pbs\.twimg\.com\/([^.?]+)/.exec(url ?? "")?.[1];
@@ -176,9 +179,13 @@ const yardstick = (t, base) =>
 
 class LoginAsked extends Error {}
 
+const loginIsAsked = (t) =>
+  t.page
+    .evaluate(() => /^\/(i\/flow|login|account)\b/.test(location.pathname) || [...document.querySelectorAll('[role="dialog"]')].some((d) => /log in|sign up/i.test(d.innerText)))
+    .catch(() => false);
+
 async function stopAtLogin(t) {
-  const asked = await t.page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].some((d) => /log in|sign up/i.test(d.innerText)));
-  if (!asked) return;
+  if (!(await loginIsAsked(t))) return;
   await t.shot("login");
   throw new LoginAsked("X asks to log in");
 }
@@ -225,12 +232,16 @@ async function postAndBack(t, truths, report) {
   const link = t.page.locator(`article a[href$="/status/${post.post}"]`).first();
   await link.scrollIntoViewIfNeeded();
   await link.click();
-  await t.page.waitForURL(/\/status\//, { timeout: 10_000 });
+  for (let i = 0; i < 40 && !/\/status\//.test(t.page.url()); i++) {
+    await stopAtLogin(t);
+    await t.wait(250);
+  }
+  if (!/\/status\//.test(t.page.url())) throw new Error("the post did not open");
   await t.wait(3500);
-  await saveAll(t, truths, (row) => report({ ...row, place: "nba, opened post" }), { most: 1 });
+  await saveAll(t, truths, (row) => report({ ...row, place: "opened, the post" }), { most: 1 });
   await t.page.goBack();
   await t.wait(3500);
-  await saveAll(t, truths, (row) => report({ ...row, place: "nba, back" }), { most: 2 });
+  await saveAll(t, truths, (row) => report({ ...row, place: "opened, back" }), { most: 2 });
 }
 
 /** @param {string[]} names of PLACES, or addresses */
@@ -257,11 +268,12 @@ export async function run(t, names, base) {
     for (let i = 0; i < 80 && !(await t.videos().catch(() => [])).length; i++) await t.wait(250);
     await t.wait(place.settle ?? 4000);
     try {
-      await saveAll(t, truths, report);
+      await saveAll(t, truths, report, { most: place.most });
       await place.then?.(t, truths, report);
+      await stopAtLogin(t);
     } catch (e) {
-      if (e instanceof LoginAsked) {
-        console.log(`${e.message} (at ${name}): stopped. Not visited: ${names.slice(names.indexOf(name) + 1).join(", ") || "none"}`);
+      if (e instanceof LoginAsked || (await loginIsAsked(t))) {
+        console.log(`X asks to log in (at ${name}): stopped. Not visited: ${names.slice(names.indexOf(name) + 1).join(", ") || "none"}`);
         break;
       }
       await report({ ok: false, wrong: e.message.split("\n")[0] });
