@@ -180,6 +180,128 @@
   "btnDownload": {
     "message": "Download"
   },
+  "buttonDownload": {
+    "message": "Download",
+    "description": "On-video button, at rest. Short: it sits on the video"
+  },
+  "buttonDownloadThis": {
+    "message": "Download this video",
+    "description": "On-video button, at rest, for screen readers"
+  },
+  "buttonPreparing": {
+    "message": "Preparing",
+    "description": "On-video button, right after the click"
+  },
+  "buttonDownloading": {
+    "message": "Downloading",
+    "description": "On-video button, while the video is being saved and no percentage is known"
+  },
+  "buttonDownloaded": {
+    "message": "Downloaded",
+    "description": "On-video button, the video is saved"
+  },
+  "buttonDownloadAgain": {
+    "message": "Download again",
+    "description": "On-video button, for screen readers: what a click does once the video is saved"
+  },
+  "buttonTryAgain": {
+    "message": "Try again",
+    "description": "On-video button, second line under the reason of a failure: what a click does"
+  },
+  "buttonFailed": {
+    "message": "Couldn't download this video",
+    "description": "On-video button, a failure without a better reason"
+  },
+  "buttonNotFound": {
+    "message": "Couldn't find the video file",
+    "description": "On-video button, a failure"
+  },
+  "buttonPlayFirst": {
+    "message": "Play the video, then try again",
+    "description": "On-video button, second line under buttonNotFound"
+  },
+  "buttonProtected": {
+    "message": "This video is protected",
+    "description": "On-video button, the video has DRM"
+  },
+  "buttonCannot": {
+    "message": "It can't be downloaded",
+    "description": "On-video button, second line under buttonProtected"
+  },
+  "buttonOffline": {
+    "message": "No internet connection",
+    "description": "On-video button, a failure"
+  },
+  "buttonRefused": {
+    "message": "The site refused the download",
+    "description": "On-video button, a failure (HTTP 403 and the like)"
+  },
+  "buttonSilent": {
+    "message": "The site isn't responding",
+    "description": "On-video button, a failure (timeouts, HTTP 5xx)"
+  },
+  "buttonNoSpace": {
+    "message": "Not enough disk space",
+    "description": "On-video button, a failure"
+  },
+  "buttonNotWritten": {
+    "message": "Couldn't write the file to disk",
+    "description": "On-video button, a failure"
+  },
+  "buttonNoSound": {
+    "message": "Without sound",
+    "description": "On-video button, second line under buttonDownloaded: the file has no sound although the video has"
+  },
+  "buttonPaused": {
+    "message": "Paused",
+    "description": "On-video button: the person paused the download in the browser's own list"
+  },
+  "buttonRecording": {
+    "message": "Recording $PART$",
+    "description": "On-video button: the page plays the video through and it is recorded meanwhile; the number is how much of it",
+    "placeholders": {
+      "part": {
+        "content": "$1",
+        "example": "42%"
+      }
+    }
+  },
+  "buttonLetPlay": {
+    "message": "Let the video play",
+    "description": "On-video button, second line under buttonRecording: what the person has to do"
+  },
+  "buttonWaiting": {
+    "message": "Waiting for the video",
+    "description": "On-video button: a recording begins as soon as the video plays"
+  },
+  "buttonPressPlay": {
+    "message": "Press play to record it",
+    "description": "On-video button, second line under buttonWaiting"
+  },
+  "buttonRecord": {
+    "message": "Reload the page and record it",
+    "description": "On-video button, second line under the reason of a failure: what a click does. There is no file to download, but the video can be recorded while it plays; for that the page is loaded again"
+  },
+  "buttonGone": {
+    "message": "The site no longer has this video",
+    "description": "On-video button, a failure (HTTP 404 or 410)"
+  },
+  "buttonBlocked": {
+    "message": "The browser blocked the file",
+    "description": "On-video button, a failure (security check, virus scan)"
+  },
+  "buttonSilence": {
+    "message": "The extension didn't answer",
+    "description": "On-video button, a failure: its own background process does not react"
+  },
+  "buttonUpdated": {
+    "message": "The extension was updated",
+    "description": "On-video button, for screen readers, before buttonReload"
+  },
+  "buttonReload": {
+    "message": "Reload to download",
+    "description": "On-video button on a page that was open during an update of the extension: a click reloads the page"
+  },
   "qualityTip": {
     "message": "Quality",
     "description": "Tooltip of the quality menu"
