@@ -58,7 +58,7 @@ function make() {
     ff("-f", "lavfi", "-i", `sine=frequency=${200 + hue}:duration=${seconds}:sample_rate=44100`, "-c:a", "aac", "-b:a", "128k", ...pieces, "part-a.mp4");
     const again = v === LONG ? ["-stream_loop", String(v.seconds / seconds - 1)] : [];
     ff(...again, "-i", "part-v.mp4", "-c", "copy", ...pieces, file("video", v));
-    ff(...again, "-i", "part-a.mp4", "-c", "copy", ...pieces, file("audio", v));
+    ff(...again, "-i", "part-a.mp4", "-c", "copy", "-t", String(v.seconds), ...pieces, file("audio", v));
     ff("-i", file("video", v), "-i", file("audio", v), "-vf", "scale=iw/2:ih/2", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "150k", "-c:a", "copy", "-g", "60", "-movflags", "frag_keyframe+empty_moov+default_base_moof", file("shown", v));
   }
   if (!fs.existsSync(path.join(MEDIA, "key.pem"))) execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "30", "-subj", "/CN=stand-in"], { cwd: MEDIA, stdio: "ignore", env: { ...process.env, MSYS_NO_PATHCONV: "1" } });

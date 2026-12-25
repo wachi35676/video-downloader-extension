@@ -93,6 +93,8 @@ async function check(name, run) {
   const from = Date.now();
   site.answer = null;
   Object.assign(site, { mbps: 300, delay: 30 });
+  // The tab still knows the tokens of the videos it has shown before.
+  await t.worker.evaluate(() => chrome.storage.session.remove("ytTokens"));
   try {
     const note = await run();
     results.push(true);
