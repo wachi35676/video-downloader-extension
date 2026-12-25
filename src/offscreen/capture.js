@@ -200,6 +200,8 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
         return void sources.add(m.source);
       case "progress":
         return onProgress({ progress: m.covered * 0.97 });
+      case "left":
+        throw new UserError("rec_left");
       case "stuck":
         throw new UserError("rec_stuck", clock(m.at));
       case "covered":

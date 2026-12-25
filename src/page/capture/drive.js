@@ -26,6 +26,8 @@ const STUCK = 6000; // ms without anything new
 const INPUT = 1000; // ms: what happens to the video so soon after a click or a key comes from the person
 const THEIRS = 10_000; // ms: … and then it is left alone
 const TAIL = 3000; // ms to wait for a last piece that is shorter than what gaps() lets pass
+const ADVERTS = 240_000; // ms: as long as adverts in between may last
+const LEFT = 10_000; // ms without the player: they have gone on to something else
 
 const later = window.setTimeout.bind(window);
 const wait = (ms) => new Promise((resolve) => later(resolve, ms));
@@ -55,6 +57,7 @@ function players(root = document, found = []) {
  *   progress  { covered }  0…1
  *   covered   everything has been handed over
  *   stuck     { at }  the player does not go on
+ *   left      the page shows something else now
  * @param {AbortSignal} options.signal
  * @returns {{ again(ranges: [number, number][]): void, over: Promise<void> }}
  *   again: has these stretches fetched once more; over: the video has been given back
@@ -83,38 +86,40 @@ export function drive({ look, quick, recorder, tell, signal }) {
 
   const refused = new WeakSet(); // other videos
   const over = (async () => {
-    while (!signal.aborted) {
-      const video = await find();
+    for (let next = "find"; !signal.aborted && next !== "end"; ) {
+      const video = await find(next === "lost");
       if (!video) return;
       const giveBack = take(video);
       try {
-        if (await record(video)) return;
+        next = await record(video);
       } finally {
         giveBack();
       }
-      refused.add(video);
     }
   })();
   return { again, over };
 
-  /** False when it is another video. */
+  /** @returns {Promise<"end"|"other"|"lost">} lost: the page has taken this player away; perhaps there is a new one */
   async function record(video) {
     const same = await compare(video);
     if (same !== null && same < ALIKE) {
+      refused.add(video);
       tell({ type: "other", likeness: same });
-      return false;
+      return "other";
     }
     if (same === null) {
       await wait(2000); // for others that come a little later
       // Saving a neighbour's video would be worse than saving none.
       if (fitting(players()).length > 1) {
         tell({ type: "unsure" });
-        return true;
+        return "end";
       }
     }
     current = recorder.sourceOf(video);
     if (!signal.aborted) tell({ type: "found", source: current, duration: video.duration, likeness: same, path: pathTo(video) });
-    while (!signal.aborted && (await playThrough(video))) {
+    while (!signal.aborted) {
+      const how = await playThrough(video);
+      if (how !== "covered") return how;
       // At its end the site would go on to the next video.
       if (quick) pause(video);
       tell({ type: "covered" });
@@ -125,13 +130,17 @@ export function drive({ look, quick, recorder, tell, signal }) {
       const source = recorder.sourceOf(video);
       for (const [from, to] of wanted.splice(0)) await recorder.forget(source, from, to);
     }
-    return true;
+    return "end";
   }
 
   // --- Which player? -----------------------------------------------------------
 
   function fitting(videos) {
-    return videos.filter((video) => !refused.has(video) && recorder.sourceOf(video) !== null && Math.abs(video.duration - look.duration) <= SAME_LENGTH);
+    return videos.filter((video) => !refused.has(video) && recorder.sourceOf(video) !== null && isAsLong(video));
+  }
+
+  function isAsLong(video) {
+    return Math.abs(video.duration - look.duration) <= SAME_LENGTH;
   }
 
   /** Pixels between a video and where the clicked one was. */
@@ -140,7 +149,8 @@ export function drive({ look, quick, recorder, tell, signal }) {
     return Math.hypot(x + width / 2 + scrollX - look.box.x - look.box.width / 2 - look.scroll.x, y + height / 2 + scrollY - look.box.y - look.box.height / 2 - look.scroll.y);
   }
 
-  async function find() {
+  /** `lost`: it was there before. */
+  async function find(lost) {
     const began = Date.now();
     let said = null;
     let touched = 0;
@@ -151,6 +161,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
       // Several of the same length: first the one where it was. The picture has the last word.
       const [video] = fitting(all).sort((a, b) => distance(a) - distance(b));
       if (video) return video;
+      if (lost && Date.now() - began > LEFT) return void tell({ type: "left" });
       const why = all.some((other) => !other.paused && !other.ended && other.readyState > 2 && distance(other) < look.box.width / 4) ? "advert" : "play";
       if (why !== said && Date.now() - began > 5000) tell({ type: "waiting", why: (said = why) });
       // They pressed play, and the site has nothing for a browser with H.264 alone.
@@ -200,7 +211,8 @@ export function drive({ look, quick, recorder, tell, signal }) {
     return () => {
       for (const type of events) removeEventListener(type, heard, true);
       video.loop = loop;
-      if (Date.now() - theirs < THEIRS) return loud();
+      // Theirs now, or already the next film in the same player.
+      if (Date.now() - theirs < THEIRS || !isAsLong(video)) return loud();
       // The browser stops a video that turns loud without a click of theirs, so it is stopped here.
       if (quick) pause(video);
       if (quick) seek(video, look.time);
@@ -226,8 +238,10 @@ export function drive({ look, quick, recorder, tell, signal }) {
 
   // --- Playing it through ---------------------------------------------------------
 
-  /** True when everything has been handed over. */
+  /** @returns {Promise<"covered"|"lost"|"end">} covered: everything has been handed over */
   async function playThrough(video) {
+    const address = location.href;
+    let away = 0; // since when the player has shown something else
     let most = 0; // s: how far ahead this player loads
     let total = -1;
     let news = Date.now(); // when something new last arrived
@@ -238,7 +252,15 @@ export function drive({ look, quick, recorder, tell, signal }) {
     for (; !signal.aborted; await wait(TICK)) {
       const source = recorder.sourceOf(video);
       const { duration } = video;
-      if (source === null || Math.abs(duration - look.duration) > SAME_LENGTH) continue; // an advert in between has the player
+      if (!video.isConnected) return "lost";
+      if (source === null || !isAsLong(video)) {
+        // An advert in between has the player. Or the page has gone on to another video.
+        away ||= Date.now();
+        if (Date.now() - away < (location.href === address ? ADVERTS : LEFT)) continue;
+        tell({ type: "left" });
+        return "end";
+      }
+      away = 0;
       const have = recorder.have(source);
       if (!have.length) continue;
       if (source !== current) {
@@ -256,7 +278,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
       if (!missing.length) {
         const end = Math.min(...have.map((ranges) => ranges.at(-1)?.[1] ?? 0));
         whole ||= Date.now();
-        if (duration - end < 0.05 || recorder.ended(source) || Date.now() - whole > TAIL) return true;
+        if (duration - end < 0.05 || recorder.ended(source) || Date.now() - whole > TAIL) return "covered";
       }
       if (resting !== paused) {
         paused = resting;
@@ -277,7 +299,10 @@ export function drive({ look, quick, recorder, tell, signal }) {
       // A player that has enough in hand waits, too, until the playhead comes nearer.
       if (Date.now() - news > STUCK && (quick || ahead < 1)) {
         news = Date.now();
-        if (++nudges > 6) return void tell({ type: "stuck", at: next });
+        if (++nudges > 6) {
+          tell({ type: "stuck", at: next });
+          return "end";
+        }
         tell({ type: "nudge", n: nudges, at: next });
         // What gets players going again: a little further, a little back, away and back.
         seek(video, [next + 0.1, next - 4, next + 30, next - 1, next + 0.5, next - 8][nudges - 1]);
@@ -293,6 +318,6 @@ export function drive({ look, quick, recorder, tell, signal }) {
         seek(video, next - 0.1);
       }
     }
-    return false;
+    return "end";
   }
 }

@@ -28,6 +28,7 @@ const PAGES = {
   worker: { film: "film" },
   two: { film: "other", nth: 1 },
   swap: { film: "other", nth: 1, then: 0 }, // it is the first one after the page was loaded again
+  renew: { film: "film" },
   frame: { film: "film", inFrame: true },
   embed: { film: "film", inFrame: true },
   click: { film: "film", play: true, loud: true },

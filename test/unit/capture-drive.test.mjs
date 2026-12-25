@@ -90,6 +90,9 @@ class Video extends HTMLMediaElement {
     }, 20);
   }
   getRootNode = () => document;
+  get isConnected() {
+    return videos.includes(this);
+  }
   getBoundingClientRect = () => ({ x: 0, y: this.y, width: 640, height: 360 });
   get buffered() {
     const { held } = this;
@@ -279,6 +282,49 @@ test("what came in a poor quality is asked for again", async () => {
   assert.equal(messages.filter((m) => m.type === "covered").length, 2);
   assert.deepEqual(video.given, [[0, 40]]);
   await end();
+});
+
+test("the page takes the player away and puts in a new one", async () => {
+  const [old, young] = [new Video({ duration: 80, speed: 0.5 }), new Video({ duration: 80, speed: 0.5 })];
+  const { messages, end } = await run([old], seen(1, { duration: 80 }), {
+    ms: 90_000,
+    async during() {
+      await life(4000);
+      videos = [young];
+    },
+  });
+  clearInterval(young.timer);
+  assert.equal(old.isMuted, false, "given back");
+  assert.equal(messages.filter((m) => m.type === "found").length, 2);
+  assert.deepEqual(young.given, [[0, 80]]);
+  await end();
+});
+
+test("the page goes on to something else: nobody waits for ever", async () => {
+  await run([new Video({ duration: 80, speed: 0.5 })], seen(1, { duration: 80 }), {
+    until: "left",
+    ms: 40_000,
+    async during() {
+      await life(4000);
+      videos = [];
+    },
+  });
+  // The same player, with the next film in it: that one is not touched.
+  const video = new Video({ duration: 80, speed: 0.5 });
+  let seeks;
+  await run([video], seen(1, { duration: 80 }), {
+    until: "left",
+    ms: 40_000,
+    async during() {
+      await life(4000);
+      globalThis.location = new URL("https://example.com/next");
+      Object.assign(video, { film: 2, duration: 33, given: [], held: [] });
+      seeks = video.seeks.length;
+    },
+  });
+  globalThis.location = new URL("https://example.com/watch");
+  await life(1000);
+  assert.deepEqual([video.seeks.length, video.paused, video.isMuted], [seeks, false, false]);
 });
 
 test("a player that does not go on is given up", async () => {
