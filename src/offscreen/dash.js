@@ -7,10 +7,11 @@
 // refreshed.
 
 import { CustomPathedSource, BufferSource, UrlSource } from "mediabunny";
-import { parse, addSidxSegmentsToPlaylist, inheritAttributes, stringToMpdXml, toPlaylists } from "mpd-parser";
+import { addSidxSegmentsToPlaylist, inheritAttributes, stringToMpdXml, toM3u8, toPlaylists } from "mpd-parser";
 import parseSidx from "mux.js/lib/tools/parse-sidx.js";
 import { codecsOf, sortSounds, sortVersions } from "./choose.js";
 import { UserError } from "./errors.js";
+import { dateLine, startOf } from "./live-clock.js";
 import { boxes } from "./mp4.js";
 
 const VIRTUAL = "https://bvdl.invalid/";
@@ -27,6 +28,20 @@ export const isMpd = (text) => /<MPD[\s>]/.test(text.slice(0, 4096));
 
 const children = (node, name) => Array.from(node.childNodes).filter((n) => n.tagName === name);
 
+const MOST_VERSIONS = 20_000; // of all periods together
+
+// The manifest's root element. Every BaseURL stands for one server more, and
+// mpd-parser combines those of all levels: a thousand on each would be more
+// than any memory holds.
+function read(text) {
+  const mpd = stringToMpdXml(text);
+  if (mpd.getElementsByTagName("Representation").length > MOST_VERSIONS) throw new UserError("errMpdNoTracks");
+  for (const node of [mpd, ...["Period", "AdaptationSet", "Representation"].flatMap((name) => Array.from(mpd.getElementsByTagName(name)))]) {
+    for (const address of children(node, "BaseURL").slice(3)) node.removeChild(address);
+  }
+  return mpd;
+}
+
 // mpd-parser hands on every attribute it finds, but not all of the elements
 // that matter here. So those are written into attributes first.
 function annotate(mpd) {
@@ -37,17 +52,19 @@ function annotate(mpd) {
         n.getAttribute("value") ?? "",
       ]);
       const roles = children(set, "Role").map((n) => n.getAttribute("value"));
+      const locks = children(set, "ContentProtection").length;
+      const described = roles.some((r) => /description|commentary/.test(r)) || children(set, "Accessibility").some((n) => /^(1|description)$/.test(n.getAttribute("value") ?? ""));
       const has = (scheme, values) => properties.some(([s, v]) => scheme.test(s) && (!values || values.includes(v)));
       for (const version of children(set, "Representation")) {
         const mark = (name, value) => value && version.setAttribute(name, String(value));
         version.setAttribute("vdl-period", String(index));
         version.setAttribute("vdl-order", String(order));
-        mark("vdl-locked", children(set, "ContentProtection").length + children(version, "ContentProtection").length);
+        mark("vdl-locked", locks + children(version, "ContentProtection").length);
         mark("vdl-trick", has(/trickmode/i) ? 1 : 0); // pictures for seeking
         mark("vdl-hdr", has(/TransferCharacteristics/, ["16", "18"]) ? 1 : 0);
         mark("vdl-main", roles.includes("main") ? 1 : 0);
         // Commentary, or a voice that describes the picture.
-        mark("vdl-described", roles.some((r) => /description|commentary/.test(r)) || children(set, "Accessibility").some((n) => /^(1|description)$/.test(n.getAttribute("value") ?? "")) ? 1 : 0);
+        mark("vdl-described", described ? 1 : 0);
       }
     });
   });
@@ -85,24 +102,25 @@ function take(sorted) {
 
 /** See plan.js. */
 export async function planDash(net, url, text, quality) {
-  const mpd = stringToMpdXml(text);
+  net.manifest(url);
+  const mpd = read(text);
   if (mpd.getAttribute("type") === "dynamic") return { live: { mpd: { url, text } } };
   annotate(mpd);
   const all = inheritAttributes(mpd, { manifestUri: url }).representationInfo.map(versionOf);
-  const periods = [...new Set(all.map((v) => v.period))];
+  const periods = [...Map.groupBy(all, (v) => v.period).values()];
 
   // Each period (an advert, then the film) has its own versions. After the
   // first, whatever is most like what was taken there.
   let like = null;
-  const chosen = periods.map((period) => {
-    const versions = all.filter((v) => v.period === period && !v.trick);
+  const chosen = periods.map((all) => {
+    const versions = all.filter((v) => !v.trick);
     const pictures = sortVersions(versions.filter((v) => v.kind === "video"), quality);
     const close = like && pictures.filter((v) => v.width === like.width && v.height === like.height && codecsOf(v.codecs).video === codecsOf(like.codecs).video);
     const picture = quality.audioOnly ? null : take(close?.length ? close : pictures);
     const sounds = versions.filter((v) => v.kind === "audio");
     const sound = sounds.length ? take(sortSounds(sounds, like?.spoken)) : null;
     like ??= picture && { ...picture, spoken: sound?.language };
-    return { period, picture: picture ?? (sound ? null : take(pictures)), sound };
+    return { picture: picture ?? (sound ? null : take(pictures)), sound };
   }).filter((c) => c.picture || c.sound);
   if (!chosen.length) throw new UserError("errMpdNoTracks");
 
@@ -140,45 +158,88 @@ export async function planDash(net, url, text, quality) {
 const isWholeFile = ({ attributes, segmentInfo: { template, list, base } }) => !template && !list && (!base?.indexRange || /webm/.test(attributes.mimeType));
 
 // The pieces of a file that its index (a sidx box in bytes [from, to]) lists.
-async function indexed(net, url, from, to) {
+async function indexed(net, url, from, to, depth = 0) {
   const { bytes } = await net.bytes(url, { from, to });
   const box = [...boxes(bytes)].find((b) => b.type === "sidx");
-  if (!box) throw new UserError("errMpdNoTracks");
+  if (!box || depth > 2) throw new UserError("errMpdNoTracks");
   const { timescale, firstOffset, references } = parseSidx(bytes.subarray(box.body, box.end));
   let offset = from + box.end + firstOffset;
   const pieces = [];
   for (const { referenceType, referencedSize, subsegmentDuration } of references) {
     // Long files have an index of indexes.
-    if (referenceType === 1) pieces.push(...(await indexed(net, url, offset, offset + referencedSize - 1)));
+    if (referenceType === 1) pieces.push(...(await indexed(net, url, offset, offset + referencedSize - 1, depth + 1)));
     else pieces.push({ resolvedUri: url, byterange: { offset, length: referencedSize }, duration: subsegmentDuration / timescale });
     offset += referencedSize;
   }
   return pieces;
 }
 
+// A few characters can stand for any number of segments, as in <S d="1" r="999999999"/>.
+// More than a day in pieces of one second is not taken seriously.
+const MOST_SEGMENTS = 100_000;
+
+// Gives the number of segments.
+function refuseEndless(timeline, seconds, { duration, timescale = 1, endNumber }) {
+  const counted = timeline ? timeline.reduce((sum, { r }) => sum + r + 1, 0) : duration > 0 ? (seconds * timescale) / duration : 1;
+  if (!(Math.max(counted, Number(endNumber) || 0) <= MOST_SEGMENTS)) throw new UserError("errMpdNoTracks");
+  return counted;
+}
+
+// The timeline with every run's length written out. mpd-parser takes a run up to
+// the end (r="-1") as if the media's clock started at zero. Of a `live` stream,
+// only what is there in full by `end` counts.
+function runsOf(timeline, end, live = false) {
+  let time = null;
+  const runs = timeline.map(({ t, d, r = 0 }, i) => {
+    time = t ?? time ?? 0;
+    const next = timeline[i + 1]?.t;
+    if (r < 0) {
+      const room = ((next ?? end) - time) / d;
+      r = live && next == null ? Math.floor(room) - 1 : Math.max(0, Math.ceil(room - 0.01) - 1);
+    }
+    const run = { t: time, d, r };
+    time += d * (r + 1);
+    return run;
+  });
+  return runs.filter(({ r }) => r >= 0);
+}
+
+// What to fetch for a segment of mpd-parser's.
+const pieceOf = (s) => ({ url: s.resolvedUri, offset: Number(s.byterange?.offset ?? 0), length: s.byterange ? Number(s.byterange.length) : null });
+
+const clockOf = ({ attributes, segmentInfo: { template, list, base } }) => ({ ...attributes, ...template, ...list, ...base });
+
 async function segmentsOf(net, version) {
   if (!version) return [];
-  const { info, period } = version;
+  const { period } = version;
+  let { info } = version;
+  // The media's own clock need not start with the period.
+  const clock = clockOf(info);
+  const { presentationTimeOffset = 0, timescale = 1 } = clock;
+  const seconds = info.attributes.periodDuration ?? info.attributes.sourceDuration ?? 0;
+  let { segmentTimeline } = info.segmentInfo;
+  if (segmentTimeline) {
+    segmentTimeline = runsOf(segmentTimeline, presentationTimeOffset + seconds * timescale);
+    info = { ...info, segmentInfo: { ...info.segmentInfo, segmentTimeline } };
+  }
+  refuseEndless(segmentTimeline, seconds, clock);
+
   const [playlist] = toPlaylists([info]);
   if (playlist.sidx && !isWholeFile(info)) {
     const { resolvedUri, byterange, map } = playlist.sidx;
     const pieces = await indexed(net, resolvedUri, byterange.offset, byterange.offset + byterange.length - 1);
     playlist.segments = pieces.map((piece) => ({ ...piece, map }));
   }
-  // The media's own clock need not start with the period.
-  const { presentationTimeOffset = 0, timescale = 1 } = { ...info.attributes, ...info.segmentInfo.template, ...info.segmentInfo.list, ...info.segmentInfo.base };
-  const seconds = info.attributes.periodDuration ?? info.attributes.sourceDuration ?? 0;
-  const place = (s) => ({ url: s.resolvedUri, offset: Number(s.byterange?.offset ?? 0), length: s.byterange ? Number(s.byterange.length) : null });
   const segments = playlist.segments ?? [{ resolvedUri: info.attributes.baseUrl, duration: seconds }];
   // Counted from the length: the last one may turn out not to be there.
-  const counted = !!info.segmentInfo.template && !info.segmentInfo.segmentTimeline;
+  const counted = !!info.segmentInfo.template && !segmentTimeline;
   return segments.map((s, i) => ({
-    ...place(s),
+    ...pieceOf(s),
     duration: s.duration || 0,
     start: 0,
     part: period,
     sequence: i,
-    map: s.map && s.map.resolvedUri !== s.resolvedUri ? { ...place(s.map), key: null } : s.map?.byterange ? { ...place(s.map), key: null } : null,
+    map: s.map && (s.map.resolvedUri !== s.resolvedUri || s.map.byterange) ? { ...pieceOf(s.map), key: null } : null,
     key: null,
     shift: -presentationTimeOffset / timescale,
     optional: counted && i === segments.length - 1,
@@ -236,7 +297,8 @@ function masterPlaylist({ video, audio }) {
 // mpd-parser numbers live segments from 0 within the current window, so the
 // window slides without its numbers changing and an HLS reader would never see
 // new segments. Each segment URL instead keeps the number it got when first seen.
-function mediaPlaylist(playlist, sequences) {
+// `dates` (segment -> seconds): see live-clock.js.
+function mediaPlaylist(playlist, sequences, dates) {
   const segments = playlist.segments ?? [];
   for (const s of segments) {
     if (!sequences.has(s.resolvedUri)) sequences.set(s.resolvedUri, sequences.size);
@@ -256,6 +318,7 @@ function mediaPlaylist(playlist, sequences) {
       map = mapKey;
       lines.push(`#EXT-X-MAP:URI=${attr(s.map.resolvedUri)}${s.map.byterange ? `,BYTERANGE=${attr(range(s.map.byterange))}` : ""}`);
     }
+    if (dates?.has(s)) lines.push(dateLine(dates.get(s)));
     lines.push(`#EXTINF:${s.duration.toFixed(6)},`);
     if (s.byterange) lines.push(`#EXT-X-BYTERANGE:${range(s.byterange)}`);
     lines.push(s.resolvedUri);
@@ -264,12 +327,16 @@ function mediaPlaylist(playlist, sequences) {
   return lines.join("\n") + "\n";
 }
 
+const LONGEST_WINDOW = 4 * 3600; // how far back a live stream is listed
+const FILES_READ = 4; // for their times, of those that a window starts with
+
 /** `net` fetches the manifest, `sourceOptions` are for Mediabunny's own requests. */
-export function dashSource(net, mpdUrl, firstText, sourceOptions, quality) {
+export function dashSource(net, { url: mpdUrl, text: firstText }, { sourceOptions, quality }) {
   let text = firstText;
   let fetchedAt = Date.now();
   let serverOffset = 0;
   const sequences = { video: new Map(), audio: new Map() };
+  const ends = { video: null, audio: null }; // of the last segment listed, by the manifest
 
   async function load() {
     if (Date.now() - fetchedAt > 1000) {
@@ -278,25 +345,61 @@ export function dashSource(net, mpdUrl, firstText, sourceOptions, quality) {
       fetchedAt = Date.now();
       if (answer.date) serverOffset = answer.date - fetchedAt;
     }
-    const manifest = parse(text, { manifestUri: mpdUrl, NOW: Date.now(), clientOffset: serverOffset });
-    const variants = pickVariants(manifest, quality);
+    const { representationInfo: infos } = inheritAttributes(read(text), { manifestUri: mpdUrl, NOW: Date.now(), clientOffset: serverOffset });
+    let segments = 0; // of all versions, which mpd-parser writes out together
+    for (const info of infos) {
+      const { attributes: a, segmentInfo } = info;
+      const clock = clockOf(info);
+      const sinceStart = (Date.now() + serverOffset) / 1000 - (a.availabilityStartTime ?? 0) - (a.periodStart ?? 0);
+      a.timeShiftBufferDepth = Math.min(a.timeShiftBufferDepth ?? Infinity, LONGEST_WINDOW);
+      if (segmentInfo.segmentTimeline) {
+        segmentInfo.segmentTimeline = runsOf(segmentInfo.segmentTimeline, (clock.presentationTimeOffset ?? 0) + sinceStart * (clock.timescale ?? 1), true);
+      }
+      segments += refuseEndless(segmentInfo.segmentTimeline, Math.min(sinceStart, a.timeShiftBufferDepth), clock);
+    }
+    if (segments > 10 * MOST_SEGMENTS) throw new UserError("errMpdNoTracks");
+    const variants = pickVariants(toM3u8({ dashPlaylists: toPlaylists(infos) }), quality);
     if (!variants.video && !variants.audio) throw new UserError("errMpdNoTracks");
     await Promise.all([resolveSidx(net, variants.video), resolveSidx(net, variants.audio)]);
-    return variants;
+    return { ...variants, infos };
+  }
+
+  // A date for each segment that does not simply follow the one before it. What
+  // its file says is exact; the manifest may be off by a few frames.
+  async function datesOf(kind, playlist, infos) {
+    const jumps = [];
+    for (const s of playlist.segments ?? []) {
+      if (sequences[kind].has(s.resolvedUri)) continue;
+      const end = ends[kind];
+      if (end == null || s.discontinuity || s.presentationTime - end > s.duration / 2) jumps.push(s);
+      ends[kind] = s.presentationTime + s.duration;
+    }
+    const read = [jumps[0], ...jumps.slice(1).slice(-FILES_READ)];
+    const times = jumps.map(async (s) => {
+      if (!read.includes(s)) return s.presentationTime;
+      const info = infos.find(({ attributes: a }) => a.id === playlist.attributes.NAME && a.periodStart === s.timeline);
+      const { presentationTimeOffset = 0, timescale = 1 } = info ? clockOf(info) : {};
+      const start = await startOf(net, { ...pieceOf(s), map: s.map ? { ...pieceOf(s.map), key: null } : null, shift: s.timeline - presentationTimeOffset / timescale }).catch(() => null);
+      return start && Math.abs(start.time - s.presentationTime) < 10 ? start.time : s.presentationTime;
+    });
+    return new Map((await Promise.all(times)).map((time, i) => [jumps[i], time]));
   }
 
   const playlistBytes = (s) => new BufferSource(new TextEncoder().encode(s));
+  const media = async (kind, playlist, { video, audio, infos }) =>
+    playlistBytes(mediaPlaylist(playlist, sequences[kind], video && audio ? await datesOf(kind, playlist, infos) : null));
 
   return new CustomPathedSource(`${VIRTUAL}master.m3u8`, async ({ path }) => {
     if (!path.startsWith(VIRTUAL)) return new UrlSource(path, sourceOptions);
     const variants = await load();
+    const { video, audio } = variants;
     switch (path.slice(VIRTUAL.length)) {
       case "master.m3u8":
         return playlistBytes(masterPlaylist(variants));
       case "video.m3u8":
-        return playlistBytes(mediaPlaylist(variants.video ?? variants.audio, sequences.video));
+        return media("video", video ?? audio, variants);
       case "audio.m3u8":
-        return playlistBytes(mediaPlaylist(variants.audio, sequences.audio));
+        return media("audio", audio, variants);
       default:
         throw new Error(`unknown virtual path ${path}`);
     }

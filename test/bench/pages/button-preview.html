@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Previews that play while the pointer is on them</title>
+<style>body{margin:40px;font:16px system-ui;display:flex;gap:24px}.card{width:360px}.thumb{position:relative;width:360px;height:202px;background:#345;border-radius:12px;overflow:hidden;display:block}.thumb video{position:absolute;inset:0;width:100%;height:100%}</style>
+<div class="card" data-clip="a"><a class="thumb" href="#one"></a><p>First card</p></div><div class="card" data-clip="b"><a class="thumb" href="#two"></a><p>Second card</p></div>
+<script>
+  window.left = 0;
+  for (const card of document.querySelectorAll(".card")) {
+    const thumb = card.firstElementChild;
+    card.onmouseenter = () => { card.timer = setTimeout(() => thumb.append(Object.assign(document.createElement("video"), { src: `/media/${card.dataset.clip}.mp4`, autoplay: true, muted: true, loop: true })), 300); };
+    card.onmouseleave = () => { left++; clearTimeout(card.timer); thumb.replaceChildren(); };
+  }
+</script>

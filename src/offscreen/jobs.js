@@ -61,25 +61,30 @@ function tellProgress(key, job) {
     const now = Date.now();
     const done = Math.max(told.done ?? 0, Math.min(1, job.progress() || 0));
     const bytes = job.bytes();
-    if (done === told.done && bytes === told.bytes && now - told.at < 950) return;
-    told = { done, bytes, at: now };
-    send(progress(key, { live: job.live, progress: done, seconds: (now - startedAt) / 1000, bytes, total: job.total() }));
+    const state = JSON.stringify(job.state);
+    if (done === told.done && bytes === told.bytes && state === told.state && now - told.at < 950) return;
+    told = { done, bytes, state, at: now };
+    send(progress(key, { live: job.live, progress: done, seconds: (now - startedAt) / 1000, bytes, total: job.total(), ...job.state }));
   };
   tell();
   return setInterval(tell, 250);
 }
 
 /**
- * Does a job from start to end. `work(job)` returns { blob, ext, silent } and
- * uses job.net for its requests and job.newFile() for its files. It may call
- * job.goLive(), and set job.stop() (what the worker's "stop" does; otherwise it
- * cancels), job.cancel(), and the functions progress(), bytes() and total().
+ * Does a job from start to end. `work(job)` returns { blob, ext, silent,
+ * lesser }; `lesser` is how many lines the picture has, if there is a better
+ * one that could not be had. It uses job.net for its requests and job.newFile()
+ * for its files, and may call job.goLive(). It may set job.stop() (what the
+ * worker's "stop" does; otherwise it cancels), job.cancel(), the functions
+ * progress(), bytes() and total(), and job.state, more fields for the progress
+ * messages.
  */
-export async function perform(key, { tag, init, texts }, work) {
-  const net = new Net({ tag, init, texts });
+export async function perform(key, { tag, init, texts, page }, work) {
+  const net = new Net({ tag, init, texts, page });
   const cancel = () => net.abort(new UserError("errAborted"));
   const job = {
     net,
+    startedAt: Date.now(),
     fileNames: [],
     live: false,
     goLive() {
@@ -91,6 +96,7 @@ export async function perform(key, { tag, init, texts }, work) {
     progress: () => 0,
     bytes: () => net.received,
     total: () => null,
+    state: {},
     async newFile() {
       const name = `${crypto.randomUUID()}.part`;
       job.fileNames.push(name);
@@ -100,11 +106,11 @@ export async function perform(key, { tag, init, texts }, work) {
   jobs.set(key, job);
   const reporter = tellProgress(key, job);
   try {
-    const { blob, ext, silent } = await work(job);
+    const { blob, ext, silent, lesser } = await work(job);
     net.signal.throwIfAborted();
     if (!blob.size) throw new UserError("errNoData");
     job.url = URL.createObjectURL(blob);
-    send({ type: "stream-done", key, files: [{ url: job.url, suffix: "", ext, size: blob.size }], ...(silent && { silent }) });
+    send({ type: "stream-done", key, files: [{ url: job.url, suffix: "", ext, size: blob.size }], ...(silent && { silent }), ...(lesser && { lesser }) });
   } catch (e) {
     // Once everything was stopped, errors are only its echo.
     const cause = net.signal.aborted ? net.signal.reason : e;
@@ -117,5 +123,6 @@ export async function perform(key, { tag, init, texts }, work) {
     send({ type: "stream-failed", key, ...failure(cause) });
   } finally {
     clearInterval(reporter);
+    cancel(); // whatever still waits for something
   }
 }

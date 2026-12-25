@@ -1,47 +1,78 @@
-// The MP4 that comes out. It is written to disk while it grows, so its length
-// does not matter; in the end its index is put in front, where players and
-// chat apps can start before they have the whole file.
+// The file that comes out. It is written to disk while it grows, so its length
+// does not matter; an MP4 gets its index moved to the front in the end, where
+// players and chat apps can start before they have the whole file.
 
-import { EncodedAudioPacketSource, EncodedVideoPacketSource, Mp4OutputFormat, Output, StreamTarget } from "mediabunny";
+import { EncodedAudioPacketSource, EncodedVideoPacketSource, Mp4OutputFormat, OggOutputFormat, Output, StreamTarget, WebMOutputFormat } from "mediabunny";
+import { UserError } from "./errors.js";
 import { indexForFront } from "./mp4.js";
 
 /**
- * Mediabunny can put the index in front only by keeping the video in memory,
- * so it writes it at the end. finish() returns it rewritten for the front and
- * where the media data lies: [head, file.slice(from, to)] is the whole video.
+ * The container for { video, audio } codecs (null: none). MP4, unless the
+ * codecs are those of WebM: few apps play VP9 or Opus in an MP4, but those that
+ * do not know them take a .webm for what it is, and many convert it.
  */
-export class Mp4Writer {
+export function containerFor({ video, audio }) {
+  const open = audio === "opus" || audio === "vorbis";
+  if (!video) return open ? "ogg" : "mp4";
+  if (video === "av1" ? open : (video === "vp8" || video === "vp9") && (open || !audio)) return "webm";
+  return "mp4";
+}
+
+/** Writes packets into a file, in the container that suits them. */
+export class Writer {
+  #writable;
+  #tracks = [];
   #sources = {};
   #ftyp;
   #moov;
-  output; // Mediabunny's
+  container = null;
+  output = null; // Mediabunny's
   bytes = 0;
   seconds = 0;
 
-  constructor(target) {
+  constructor(writable) {
+    this.#writable = writable;
+  }
+
+  /** Sets the container by its codecs; start() does it for tracks that were added. */
+  open(codecs) {
+    this.container = containerFor(codecs);
+    const formats = {
+      webm: () => new WebMOutputFormat(),
+      ogg: () => new OggOutputFormat(),
+      // Mediabunny can put the index in front only by keeping the video in
+      // memory. So it goes to the end, and finish() moves it.
+      mp4: () =>
+        new Mp4OutputFormat({
+          fastStart: false,
+          onFtyp: (bytes, at) => (this.#ftyp = { bytes: bytes.slice(), end: at + bytes.length }),
+          onMoov: (bytes, at) => (this.#moov = { bytes: bytes.slice(), start: at }),
+        }),
+    };
+    const target = new StreamTarget(this.#writable, { chunked: true });
     target.on("write", ({ end }) => (this.bytes = Math.max(this.bytes, end)));
-    this.output = new Output({
-      format: new Mp4OutputFormat({
-        fastStart: false,
-        onFtyp: (bytes, at) => (this.#ftyp = { bytes: bytes.slice(), end: at + bytes.length }),
-        onMoov: (bytes, at) => (this.#moov = { bytes: bytes.slice(), start: at }),
-      }),
-      target,
-    });
+    this.output = new Output({ format: formats[this.container](), target });
+    return this.output;
   }
 
   /** `track`: { kind, codec, config, first, matrix, language } */
-  add({ kind, codec, config, first, matrix, language }) {
-    const Source = kind === "video" ? EncodedVideoPacketSource : EncodedAudioPacketSource;
-    const source = new Source(codec);
-    this.#sources[kind] = source;
-    const metadata = { decoderConfig: config, primingPacket: first, ...(/^[a-z]{3}$/.test(language ?? "") && { languageCode: language }) };
-    if (kind === "video") this.output.addVideoTrack(source, { ...metadata, ...(matrix && { transformationMatrix: matrix }) });
-    else this.output.addAudioTrack(source, metadata);
+  add(track) {
+    this.#tracks.push(track);
   }
 
-  start() {
-    return this.output.start();
+  async start() {
+    const codec = (kind) => this.#tracks.find((t) => t.kind === kind)?.codec ?? null;
+    if (!this.output) this.open({ video: codec("video"), audio: codec("audio") });
+    for (const { kind, codec, config, first, matrix, language } of this.#tracks) {
+      const Source = kind === "video" ? EncodedVideoPacketSource : EncodedAudioPacketSource;
+      const source = new Source(codec);
+      this.#sources[kind] = source;
+      const metadata = { decoderConfig: config, primingPacket: first, ...(/^[a-z]{3}$/.test(language ?? "") && { languageCode: language }) };
+      const turned = matrix && this.output.format.supportsVideoTransformationMetadata;
+      if (kind === "video") this.output.addVideoTrack(source, { ...metadata, ...(turned && { transformationMatrix: matrix }) });
+      else this.output.addAudioTrack(source, metadata);
+    }
+    await this.output.start();
   }
 
   async write(kind, packet, config) {
@@ -49,9 +80,16 @@ export class Mp4Writer {
     this.seconds = Math.max(this.seconds, packet.timestamp + packet.duration);
   }
 
+  /**
+   * Resolves to { head, from, to }: the whole video is `head`, then the bytes
+   * `from` to `to` of what was written.
+   */
   async finish() {
     for (const source of Object.values(this.#sources)) source.close();
     await this.output.finalize();
+    if (this.container !== "mp4") return { head: new Uint8Array(0), from: 0, to: undefined };
+    // Stopped before the first picture: a few bytes that start the media, none in it.
+    if (this.#moov.start - this.#ftyp.end <= 16) throw new UserError("errNoData");
     const moov = indexForFront(this.#moov.bytes);
     const head = new Uint8Array(this.#ftyp.bytes.length + moov.length);
     head.set(this.#ftyp.bytes);
@@ -59,8 +97,9 @@ export class Mp4Writer {
     return { head, from: this.#ftyp.end, to: this.#moov.start };
   }
 
-  cancel() {
-    return this.output.cancel().catch(() => {});
+  async cancel() {
+    await this.output?.cancel().catch(() => {});
+    await this.#writable.abort().catch(() => {}); // an open file cannot be removed
   }
 }
 
@@ -71,15 +110,17 @@ export const AUDIO_BLOB_TYPE = "application/octet-stream";
 /** A video in a file of the job's: { writer, finish({ picture, sound }) }. */
 export async function newVideo(job) {
   const handle = await job.newFile();
-  const writer = new Mp4Writer(new StreamTarget(await handle.createWritable(), { chunked: true }));
+  const writer = new Writer(await handle.createWritable());
   return {
     writer,
     // What perform() (jobs.js) wants to hear.
     async finish({ picture, sound }) {
       const { head, from, to } = await writer.finish();
       const file = await handle.getFile();
-      const blob = new Blob([head, file.slice(from, to)], { type: picture ? "video/mp4" : AUDIO_BLOB_TYPE });
-      return { blob, ext: picture ? ".mp4" : ".m4a", silent: !sound };
+      const { container } = writer;
+      const ext = container === "mp4" ? (picture ? ".mp4" : ".m4a") : `.${container}`;
+      const blob = new Blob([head, file.slice(from, to)], { type: picture ? `video/${container}` : AUDIO_BLOB_TYPE });
+      return { blob, ext, silent: !sound };
     },
   };
 }

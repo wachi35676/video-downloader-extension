@@ -26,7 +26,8 @@ function listVideos() {
   const list = page?.list();
   // #if youtube
   // YouTube's main player; its other <video>s are hover previews.
-  for (const v of list?.videos ?? []) v.youtubeMain = !!page.elements()[v.place]?.closest("#movie_player");
+  const main = location.pathname.startsWith("/shorts/") ? "#shorts-player" : "#movie_player";
+  for (const v of list?.videos ?? []) v.youtubeMain = !!page.elements()[v.place]?.closest(main);
   // #endif
   return list;
 }
@@ -68,18 +69,24 @@ function highlightVideo(place, on) {
 
 // #if youtube
 // YouTube serves no manifest (SABR); the offscreen document downloads it the
-// way yt-dlp does, given just the page URL.
-const isYouTube = (pageUrl) => /^https:\/\/(www|m)\.youtube\.com\//.test(pageUrl);
-function youtubeVideoId(pageUrl) {
-  try {
-    const u = new URL(pageUrl);
-    if (!/(^|\.)youtube\.com$|^youtu\.be$/.test(u.hostname)) return null;
-    if (u.hostname === "youtu.be") return u.pathname.slice(1).split("/")[0] || null;
-    if (u.pathname === "/watch") return u.searchParams.get("v");
-    return u.pathname.match(/^\/(shorts|live|embed)\/([\w-]{11})/)?.[2] ?? null;
-  } catch {
-    return null;
-  }
+// way yt-dlp does, given just the video's address.
+function youtubeVideoId(frameUrl) {
+  const u = new URL(frameUrl);
+  if (u.pathname === "/watch") return u.searchParams.get("v");
+  return u.pathname.match(/^\/(shorts|live|embed)\/([\w-]{11})(?:\/|$)/)?.[2] ?? null;
+}
+
+// Runs in the frame. Its player knows which video it plays and whether it is
+// live; the address (e.g. /@channel/live) and the <video> may not say.
+function readYouTubePlayer() {
+  const player = document.getElementById(location.pathname.startsWith("/shorts/") ? "shorts-player" : "movie_player");
+  const loaded = player?.getPlayerResponse?.()?.videoDetails;
+  const playing = player?.getVideoData?.();
+  // An advert in front is a video of its own.
+  const id = player?.classList.contains("ad-showing") ? loaded?.videoId : (playing?.video_id ?? loaded?.videoId);
+  // "1080p60" -> 1080
+  const levels = (player?.getAvailableQualityData?.() ?? []).map((q) => parseInt(q.qualityLabel, 10)).filter((n) => n > 0);
+  return id ? { id, live: playing?.isLive === true, dvr: loaded?.isLiveDvrEnabled === true, levels } : null;
 }
 // #endif
 
@@ -151,10 +158,10 @@ async function collectEntries() {
       // One after the other: they share what was read, and the page's time.
       for (const v of frame.videos) {
         // #if youtube
-        if (v.streamed && frameId === 0 && isYouTube(tab.url)) {
+        if (v.streamed && onYouTube(v.frameUrl)) {
           // Hover previews (of other videos) linger in the page; only the main
-          // player is this page's video.
-          if (v.youtubeMain && !own.some((e) => e.kind === "youtube")) own.push({ kind: "youtube", video: v, url: tab.url });
+          // player is this page's (or embed's) video.
+          if (v.youtubeMain && !own.some((e) => e.kind === "youtube")) own.push({ kind: "youtube", video: v });
           continue;
         }
         // #endif
@@ -177,33 +184,12 @@ async function collectEntries() {
   entries = entries.filter((e, i) => !e.url || !entries.slice(0, i).some((other) => other.kind === e.kind && (e.kind === "stream" ? sameStream(other.url, e.url) : other.url === e.url)));
 
   // #if youtube
-  // YouTube's player knows which video it plays and whether it is live; the
-  // page URL (e.g. /@channel/live) and its <video> may not say.
-  const youtube = entries.find((e) => e.kind === "youtube");
-  if (youtube) {
-    const data = await withTimeout(
-      chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        world: "MAIN",
-        func: () => {
-          const player = document.getElementById("movie_player");
-          const d = player?.getVideoData?.();
-          const dvr = player?.getPlayerResponse?.()?.videoDetails?.isLiveDvrEnabled === true;
-          // "1080p60" -> 1080
-          const levels = (player?.getAvailableQualityData?.() ?? []).map((q) => parseInt(q.qualityLabel, 10)).filter((n) => n > 0);
-          return d && { id: d.video_id, live: d.isLive === true, dvr, levels };
-        },
-      })
-    ).then(([r]) => r?.result, () => null);
-    const id = data?.id || youtubeVideoId(tab.url);
-    if (id) {
-      youtube.url = `https://www.youtube.com/watch?v=${id}`;
-      youtube.live = data?.live;
-      youtube.dvr = data?.dvr;
-      youtube.levels = levelsOf(data?.levels ?? []);
-    } else {
-      Object.assign(youtube, { kind: "missing", url: undefined });
-    }
+  for (const e of entries.filter((e) => e.kind === "youtube")) {
+    const target = { tabId: tab.id, frameIds: [e.video.frameId] };
+    const data = await withTimeout(chrome.scripting.executeScript({ target, world: "MAIN", func: readYouTubePlayer })).then(([r]) => r?.result, () => null);
+    const id = data?.id || youtubeVideoId(e.video.frameUrl);
+    if (id) Object.assign(e, { url: `https://www.youtube.com/watch?v=${id}`, live: data?.live, dvr: data?.dvr, levels: levelsOf(data?.levels ?? []) });
+    else e.kind = "missing";
   }
   // #endif
 
@@ -425,6 +411,11 @@ function renderEntry(entry) {
           quality: qualityFor(quality.value),
           candidates: entry.candidates,
           duration: entry.video?.duration,
+          // #if youtube
+          // "Best" is the resolution the menu shows, whatever codec it takes. The
+          // button on the video saves H.264, which has no more than 1080p.
+          ...(entry.kind === "youtube" && quality.value === "best" && entry.levels[0] && { quality: { maxLines: entry.levels[0] } }),
+          // #endif
         },
       });
       note.textContent = msg(added ? "noteAdded" : "noteAlreadyAdded");
@@ -451,9 +442,6 @@ async function renderVideos() {
     return;
   }
   const entries = await collectEntries();
-  // #if dev
-  globalThis.devEntries = entries;
-  // #endif
   $("videos-heading").textContent = msg("videosHeadingCount", entries.length);
   list.replaceChildren(...(entries.length ? entries.map(renderEntry) : [el("div", { className: "empty", textContent: msg("noVideos") })]));
 }
@@ -514,45 +502,7 @@ chrome.storage.session.onChanged.addListener((changes) => {
 setInterval(renderJobs, 1000); // file download progress comes from chrome.downloads
 
 renderJobs();
-const videosReady = renderVideos().catch((e) => {
+renderVideos().catch((e) => {
   console.error(e);
   $("videos").replaceChildren(el("div", { className: "empty", textContent: msg("unavailable") }));
 });
-
-// #if dev
-// Development bridge (see background.js): report the list and optionally
-// press a button, as the user would.
-const devParams = new URLSearchParams(location.search);
-if (devParams.get("dev")) {
-  videosReady.then(async () => {
-    const items = [...document.querySelectorAll("#videos .item")];
-    const result = {
-      items: items.map((it) => ({
-        title: it.querySelector(".title").value,
-        tags: [...it.querySelectorAll(".tag")].map((t) => t.textContent),
-        buttons: [...it.querySelectorAll("button")].map((b) => b.textContent + (b.disabled ? " (disabled)" : "")),
-        qualities: [...it.querySelectorAll("select.quality option")].map((o) => `${o.value}=${o.textContent}${o.selected ? "*" : ""}`),
-        note: it.querySelector(".note").textContent,
-      })),
-      empty: document.querySelector("#videos .empty")?.textContent,
-      // What each entry was built from (URLs as host + path).
-      entries: (globalThis.devEntries ?? []).map((e) => {
-        const at = (u) => (u ? new URL(u).host + new URL(u).pathname.slice(0, 50) : null);
-        const m = e.manifest;
-        return { kind: e.kind, url: at(e.url), manifest: m && { type: m.type, master: m.master, live: m.live, levels: m.levels, children: m.children?.length } };
-      }),
-    };
-    const click = JSON.parse(devParams.get("click"));
-    if (click) {
-      const item = items[click.index ?? 0];
-      const select = item?.querySelector("select.quality");
-      if (select && click.quality) select.value = click.quality;
-      item?.querySelectorAll("button")[click.button ?? 0]?.click();
-      const note = item?.querySelector(".note");
-      for (let i = 0; i < 50 && note && !note.textContent; i++) await new Promise((r) => setTimeout(r, 100));
-      result.clicked = note?.textContent ?? "no such item";
-    }
-    chrome.runtime.sendMessage({ type: "dev-popup", id: devParams.get("dev"), result });
-  });
-}
-// #endif

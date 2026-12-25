@@ -1,0 +1,141 @@
+// What the button says: src/button/words.js and its texts in _locales
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, test } from "node:test";
+import { face, reasonFor } from "../../src/button/words.js";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const texts = Object.fromEntries(["en", "ja"].map((lang) => [lang, JSON.parse(fs.readFileSync(path.join(root, `extension/_locales/${lang}/messages.json`), "utf8"))]));
+
+let missing;
+function speak(lang) {
+  missing = [];
+  globalThis.chrome = {
+    i18n: {
+      getUILanguage: () => lang,
+      getMessage: (key, values = []) => texts[lang][key]?.message.replace(/\$PART\$/, values[0]) ?? (missing.push(key), ""),
+    },
+  };
+}
+beforeEach(() => speak("en"));
+
+const save = (state, more) => ({ state, progress: null, ...more });
+const REASONS = ["offline", "network", "refused", "gone", "notVideo", "protected", "disk", "diskFull", "blocked", "notFound", "other", "silence", "something new"];
+const ALL = [
+  null,
+  save("preparing"),
+  save("downloading"),
+  save("downloading", { progress: 0.426 }),
+  save("downloading", { progress: 0.4, paused: true }),
+  save("downloading", { progress: 0.4, paused: true, text: "Edge is asking" }),
+  save("recording", { progress: 0.1 }),
+  save("recording", { live: true }),
+  save("recording", { live: true, stopping: true }),
+  save("downloading", { paused: true }),
+  save("recording", { waiting: true }),
+  save("failed", { reason: "notFound", record: true }),
+  save("done"),
+  save("done", { silent: true }),
+  ...REASONS.map((reason) => save("failed", { reason })),
+];
+
+test("every state has words, in every language", () => {
+  for (const lang of ["en", "ja"]) {
+    speak(lang);
+    for (const s of ALL) {
+      const f = face(s);
+      assert.ok(f.label && f.name && f.icon && f.state, JSON.stringify([lang, s, f]));
+      assert.ok(!("action" in f) || f.action, JSON.stringify([lang, s, f]));
+    }
+    assert.deepEqual(missing, []);
+  }
+});
+
+test("what can be read is in the name for screen readers", () => {
+  for (const s of ALL) {
+    const f = face(s);
+    assert.ok(f.name.toLowerCase().includes(f.label.toLowerCase()), `${f.name} / ${f.label}`);
+    if (f.action) assert.ok(f.name.includes(f.action), `${f.name} / ${f.action}`);
+  }
+});
+
+test("the words fit a small button", () => {
+  for (const s of ALL) {
+    const f = face(s);
+    assert.ok(f.label.length <= (f.action ? 34 : 13), f.label);
+    assert.equal(!!f.action, !!f.full); // two lines are there to be read
+    assert.ok((f.action ?? "").length <= 34, f.action);
+  }
+});
+
+test("percentages: never 100 before it is saved, none that is not known", () => {
+  assert.equal(face(save("downloading", { progress: 0.426 })).label, "42%");
+  assert.equal(face(save("downloading", { progress: 0.999 })).label, "99%");
+  assert.equal(face(save("downloading", { progress: 1 })).label, "99%");
+  assert.equal(face(save("downloading", { progress: 0 })).label, "0%");
+  assert.equal(face(save("downloading")).label, "Downloading");
+  assert.equal(face(save("downloading")).progress, null);
+});
+
+test("the worker's own words, when it has some", () => {
+  assert.equal(face(save("failed", { reason: "refused", text: "This video is private" })).label, "This video is private");
+  assert.equal(face(save("recording", { progress: 0.129 })).label, "Recording 12%");
+});
+
+test("what a click does", () => {
+  assert.equal(face(null).does ?? "save", "save");
+  assert.equal(face(save("downloading")).does, "nothing");
+  assert.equal(face(save("recording", { live: true })).does, "stop");
+  assert.equal(face(save("recording", { progress: 0.2 })).does, "nothing");
+  assert.equal(face(save("done")).does ?? "save", "save");
+  assert.equal(face(save("failed", { reason: "network" })).does, "save");
+  assert.equal(face(save("failed", { reason: "protected" })).does, "nothing");
+  assert.equal(face(save("failed", { reason: "notFound", record: true })).does, "record");
+  assert.equal(face(save("failed", { reason: "protected", record: true })).does, "nothing");
+  assert.equal(face(null, false).does, "reload");
+});
+
+test("after an update of the extension its texts are gone, and it still speaks", () => {
+  globalThis.chrome = {
+    i18n: {
+      getMessage() {
+        throw new Error("Extension context invalidated.");
+      },
+    },
+  };
+  const f = face(save("downloading"), false);
+  assert.equal(f.label, "Reload to download");
+  assert.equal(f.name, "The extension was updated. Reload to download");
+});
+
+test("reasons out of a text without one", () => {
+  const cases = {
+    USER_CANCELED: "cancelled",
+    NETWORK_FAILED: "offline",
+    NETWORK_TIMEOUT: "network",
+    SERVER_FORBIDDEN: "refused",
+    SERVER_UNREACHABLE: "network",
+    FILE_NO_SPACE: "diskFull",
+    FILE_ACCESS_DENIED: "disk",
+    FILE_VIRUS_INFECTED: "blocked",
+    "nothing to download": "notFound",
+    "DRM-protected streams are not supported": "protected",
+    "Can't get it because of encryption/DRM: x": "protected",
+    "Can't fetch the manifest (HTTP 403)": "refused",
+    "Can't fetch the manifest (HTTP 404)": "gone",
+    "Can't fetch the manifest (HTTP 503)": "network",
+    Cancelled: "cancelled",
+    "No data was received": "notFound",
+    "TypeError: x is not a function": "other",
+    "": "other",
+  };
+  for (const [text, reason] of Object.entries(cases)) assert.equal(reasonFor(text), reason, text);
+  assert.equal(reasonFor(undefined), "other");
+});
+
+test("both languages have the same texts", () => {
+  const keys = (lang) => Object.keys(texts[lang]).filter((key) => key.startsWith("button")).sort();
+  assert.deepEqual(keys("ja"), keys("en"));
+  for (const lang of ["en", "ja"]) for (const key of keys(lang)) assert.doesNotMatch(texts[lang][key].message, /[!！]|successful|oops/i);
+});

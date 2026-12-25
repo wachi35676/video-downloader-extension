@@ -49,13 +49,14 @@ const directory = {
 };
 Object.defineProperty(globalThis, "navigator", { value: { onLine: true, storage: { getDirectory: async () => directory } }, configurable: true });
 
-const listeners = new Set();
+/** Functions that hear every message to the worker. */
+export const listeners = new Set();
 globalThis.chrome = { runtime: { sendMessage: async (message) => listeners.forEach((hear) => hear(message)) } };
 
 const { perform, answers, revoke } = await import("../../src/offscreen/jobs.js");
 const { saveStream, saveMedia } = await import("../../src/offscreen/finished.js");
 const { fetchFile } = await import("../../src/offscreen/file.js");
-export { answers, revoke };
+export { answers, perform, revoke };
 
 let count = 0;
 
@@ -66,6 +67,7 @@ let count = 0;
  * them as they come.
  */
 export async function ask(message, { during } = {}) {
+  message = { page: "http://localhost/", ...message };
   const key = `job-${++count}`;
   const messages = [];
   const startedAt = performance.now();
@@ -91,7 +93,7 @@ export async function ask(message, { during } = {}) {
   if (done) {
     const [{ url, ext }] = done.files;
     file = path.join(folder, `${key}${ext}`);
-    fs.writeFileSync(file, Buffer.from(await resolveObjectURL(url).arrayBuffer()));
+    await fs.promises.writeFile(file, resolveObjectURL(url).stream());
   }
   const kept = answers().find((m) => m.key === key);
   await revoke(key);

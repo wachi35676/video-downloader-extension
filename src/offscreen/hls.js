@@ -4,11 +4,18 @@
 // other and starts every playlist at zero on its own, which puts separate
 // sound out of step with the picture. So finished streams are read here:
 // segments.js fetches ahead, join.js puts everything on one clock. Live
-// streams still go through Mediabunny (see main.js).
+// streams still go through Mediabunny (live.js).
+
+// A playlist may be a trap: a few bytes that stand for a lot of work or memory.
+// More than a day in pieces of one second is not taken seriously.
+const MOST_SEGMENTS = 100_000;
+const MOST_VERSIONS = 10_000;
+const MOST_ADDRESSES = 2 ** 26; // characters, of all together
 
 export const isHls = (text) => /^\uFEFF?\s*#EXTM3U/.test(text);
 
-const ATTRIBUTE = /([A-Z0-9-]+)\s*=\s*("[^"]*"|[^",]*)/g;
+// Without the first part, a long line that has no "=" takes the square of its length.
+const ATTRIBUTE = /(?<![A-Z0-9-])([A-Z0-9-]+)\s*=\s*("[^"]*"|[^",]*)/g;
 
 function attributes(text, substitute) {
   const out = {};
@@ -43,7 +50,8 @@ const readable = (key) => key.method === "AES-128" && (key.format ?? "identity")
 
 /**
  * A master playlist: { variants, sounds: Map(group -> renditions) }
- * A media playlist: { segments, live, skipped: Set(parts that are adverts) }
+ * A media playlist: { segments, live, skipped: Set(parts that are adverts),
+ * all: segments with the adverts and gaps, each { …, spliced: a cut before it } }
  *
  * segment: { url, offset, length, duration, start, part, sequence, map, key }
  *   part   counts discontinuities: timestamps only compare within one part
@@ -53,10 +61,19 @@ const readable = (key) => key.method === "AES-128" && (key.format ?? "identity")
 export function parseHls(text, url, inherited = new Map()) {
   const variables = new Map();
   const substitute = (s) => s.replace(/\{\$([\w-]+)\}/g, (whole, name) => variables.get(name) ?? whole);
-  const resolve = (uri) => new URL(substitute(uri), url).href;
+  let written = 0;
+  const resolve = (uri) => {
+    const address = new URL(substitute(uri), url).href;
+    if ((written += address.length) > MOST_ADDRESSES) throw new Error("the playlist is too long");
+    return address;
+  };
 
   const variants = [];
   const sounds = new Map();
+  let versions = 0;
+  const countVersion = () => {
+    if (++versions > MOST_VERSIONS) throw new Error("too many versions");
+  };
   const segments = [];
   let pending = null; // attributes of the EXT-X-STREAM-INF above an address
   let duration = null;
@@ -80,10 +97,12 @@ export function parseHls(text, url, inherited = new Map()) {
 
     if (!line.startsWith("#")) {
       if (pending) {
+        countVersion();
         variants.push({ ...pending, url: resolve(line) });
         pending = null;
         continue;
       }
+      if (segments.length >= MOST_SEGMENTS) throw new Error("too many segments");
       const address = resolve(line);
       const bytes = range && byteRange(range, rangeEnd.url === address ? rangeEnd.at : 0);
       if (bytes) rangeEnd = { url: address, at: bytes.offset + bytes.length };
@@ -153,7 +172,7 @@ export function parseHls(text, url, inherited = new Map()) {
         keysUsed = false;
         const a = attributes(value, substitute);
         if (a.METHOD === "NONE") keys = [];
-        else keys.push({ method: a.METHOD, url: a.URI ? resolve(a.URI) : null, iv: a.IV ? bytesOfHex(a.IV) : null, format: a.KEYFORMAT });
+        else if (keys.length < 20) keys.push({ method: a.METHOD, url: a.URI ? resolve(a.URI) : null, iv: a.IV ? bytesOfHex(a.IV) : null, format: a.KEYFORMAT });
         break;
       }
       case "#EXT-X-DEFINE": {
@@ -180,6 +199,7 @@ export function parseHls(text, url, inherited = new Map()) {
       case "#EXT-X-MEDIA": {
         const a = attributes(value, substitute);
         if (a.TYPE !== "AUDIO") break; // subtitles and captions are not saved
+        countVersion();
         if (!sounds.has(a["GROUP-ID"])) sounds.set(a["GROUP-ID"], []);
         sounds.get(a["GROUP-ID"]).push({
           name: a.NAME ?? "",
@@ -230,6 +250,7 @@ export function parseHls(text, url, inherited = new Map()) {
   return {
     live: !ended,
     skipped,
+    all: segments,
     segments: kept.map(({ url, offset, length, duration, part, sequence, map, key }) => {
       const segment = { url, offset, length, duration, start, part, sequence, map, key };
       start += duration;

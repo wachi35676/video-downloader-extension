@@ -1,10 +1,15 @@
-// TikTok
+// TikTok: feeds, single videos, the full-window viewer, Explore, profiles,
+// search, and players embedded in other sites. Everything is read on the
+// click; until then the script does nothing on the page.
 
 import { site } from "../site.js";
+import { findPost } from "../tiktok/find.js";
+import { toSource } from "../tiktok/source.js";
 
 site({
   name: "tiktok",
-  resolve() {
-    return null; // not written yet: the worker falls back to what the tab loaded
+  async resolve(video) {
+    const post = await findPost(video);
+    return post && toSource(post, video.duration);
   },
 });

@@ -46,8 +46,14 @@ function reasonOf({ failures, why }) {
   return { reason: { wrong: "notFound", silent: "notFound", lost: "other" }[worst.reason] ?? (worst.reason in TEXTS ? worst.reason : "other") };
 }
 
-/** What a button may know of a save. `path` and `waiting` are of a recording: which player, and that the person has to start it. */
-export const view = ({ show: { state, progress = null, paused = false, live = false, silent = false, reason = null, text = null, record, path, waiting } }) => ({ state, progress, paused, live, silent, reason, text, record, path, waiting });
+/**
+ * What a button may know of a save. `lesser`: the lines of what was saved, when
+ * the site has better. `path` and `waiting` are of a recording: which player,
+ * and that the person has to start it.
+ */
+export const view = ({ show: { state, progress = null, paused = false, live = false, silent = false, lesser, reason = null, text = null, record, path, waiting } }) => ({ state, progress, paused, live, silent, lesser, reason, text, record, path, waiting });
+
+const SOON = 3000;
 
 /** To every button that waits for this save: "shown", "hidden" or "gone" for each. */
 export function tell(save) {
@@ -56,7 +62,11 @@ export function tell(save) {
     save.asked.map(({ id, tabId, documentId }) =>
       // The button answers false when the person cannot see it now. For a
       // recording the page is loaded again: its frame is another document then.
-      chrome.tabs.sendMessage(tabId, { ...message, id }, save.record ? { frameId: save.frameId } : { documentId }).then((shown) => (shown === false ? "hidden" : "shown"), () => "gone")
+      Promise.race([
+        chrome.tabs.sendMessage(tabId, { ...message, id }, save.record ? { frameId: save.frameId } : { documentId }).then((shown) => (shown === false ? "hidden" : "shown"), () => "gone"),
+        // Edge has put the tab to sleep: it hears the message when it wakes up.
+        new Promise((resolve) => setTimeout(resolve, SOON, "hidden")),
+      ])
     )
   );
 }

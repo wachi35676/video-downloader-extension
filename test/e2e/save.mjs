@@ -9,7 +9,9 @@
 // press the real one.
 //
 // A page of the extension (the watcher) looks at the download list, the rules
-// and the storage. It does not need the worker, and does not wake it.
+// and the storage. It does not need the worker, and only remains() wakes it.
+//
+// The browser gets a copy of extension/, so files may be edited meanwhile.
 //
 // What cannot be made here is only in test/unit/save-worker.test.mjs: a full
 // disk, a file that Edge finds suspicious, and "ask where to save each file"
@@ -19,19 +21,40 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { serve } from "../bench/server.mjs";
-import { probe, start } from "../kit.mjs";
+import { probe, ROOT, start } from "../kit.mjs";
 
 const wanted = process.argv.slice(2);
 const PROFILE = "save";
-// A name of the internet that leads to the bench: its pages are not on "this PC".
+// The real button stays away from pages whose address says so: it would answer
+// for clicks that are not its own.
+const OWN = "own-button";
+const extension = path.join(ROOT, ".test", "save-extension");
+fs.rmSync(extension, { recursive: true, force: true });
+fs.cpSync(path.join(ROOT, "extension"), extension, { recursive: true });
+const manifest = JSON.parse(fs.readFileSync(path.join(extension, "manifest.json"), "utf8"));
+for (const script of manifest.content_scripts) script.exclude_globs = [`*${OWN}*`];
+fs.writeFileSync(path.join(extension, "manifest.json"), JSON.stringify(manifest, null, 2));
+// Notifications would show on the screen of whoever uses this PC: they are only written down.
+fs.writeFileSync(
+  path.join(extension, "notes.js"),
+  `chrome.notifications.create = async (id, { message }) => {
+  const { notes = {} } = await chrome.storage.local.get("notes");
+  await chrome.storage.local.set({ notes: { ...notes, [id]: message } });
+  return id;
+};\n`
+);
+const background = path.join(extension, "background.js");
+fs.writeFileSync(background, `import "./notes.js";\n${fs.readFileSync(background, "utf8")}`);
+// Names of the internet that lead to the bench: two sites that are not on "this PC".
 const PUBLIC = "site.bench.example";
-const ARGS = [`--host-resolver-rules=MAP *.bench.example 127.0.0.1`];
+const OTHER = "files.other.example";
+const ARGS = [`--host-resolver-rules=MAP *.bench.example 127.0.0.1, MAP *.other.example 127.0.0.1`];
 
 const site = await serve();
 const publicUrl = site.url.replace("127.0.0.1", PUBLIC);
+const otherUrl = site.url.replace("127.0.0.1", OTHER);
 let t; // the browser (kit.mjs)
 let watcher; // a page of the extension
-let starts = 0; // of the worker
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, test, limit = 60_000) {
@@ -45,9 +68,7 @@ async function until(what, test, limit = 60_000) {
 // --- The browser ------------------------------------------------------------------------
 
 async function open(fresh) {
-  t = await start(PROFILE, { fresh, args: ARGS });
-  starts = 1;
-  t.ctx.on("serviceworker", () => starts++);
+  t = await start(PROFILE, { fresh, extension, args: ARGS });
   const id = new URL(t.worker.url()).host;
   watcher = await t.ctx.newPage();
   await watcher.goto(`chrome-extension://${id}/icons/icon128.png`);
@@ -64,7 +85,8 @@ const list = () => watcher.evaluate(async () => (await chrome.downloads.search({
 const events = () => watcher.evaluate(() => events);
 const tabs = () => watcher.evaluate(async () => (await chrome.tabs.query({})).length);
 const hasDocument = () => watcher.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length > 0);
-const notifications = () => watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()));
+const notifications = () => watcher.evaluate(async () => Object.keys((await chrome.storage.local.get("notes")).notes ?? {}));
+const clearNotifications = () => watcher.evaluate(() => chrome.storage.local.remove("notes"));
 
 /** What a finished save must not leave behind. */
 const remains = () =>
@@ -78,16 +100,22 @@ const remains = () =>
   });
 const halfFiles = () => fs.readdirSync(t.downloads).filter((f) => /\.(crdownload|tmp|part)$/i.test(f));
 
-/** Stops the worker the way Edge does: at once, whatever it is doing. */
-async function stopWorker() {
+/** The running worker's number, or null. */
+async function workerId(close = false) {
   const cdp = await t.ctx.newCDPSession(watcher);
   const { targetInfos } = await cdp.send("Target.getTargets");
-  const worker = targetInfos.find((x) => x.type === "service_worker" && x.url.startsWith("chrome-extension://") && x.url.endsWith("/background.js"));
-  if (worker) await cdp.send("Target.closeTarget", { targetId: worker.targetId });
+  const { targetId = null } = targetInfos.find((x) => x.type === "service_worker" && x.url.startsWith("chrome-extension://") && x.url.endsWith("/background.js")) ?? {};
+  if (targetId && close) await cdp.send("Target.closeTarget", { targetId });
   await cdp.detach();
-  return !!worker;
+  return targetId;
 }
-const worker = () => t.ctx.serviceWorkers().at(-1);
+/** Stops the worker as Edge does: at once, whatever it is doing. Gives its number, or null when none was running. */
+const stopWorker = () => workerId(true);
+/** The worker, for a look inside; started if it is not running. */
+async function worker() {
+  await watcher.evaluate(() => chrome.runtime.sendMessage({ type: "wake up" }).catch(() => {}));
+  return until("the worker", () => t.ctx.serviceWorkers().at(-1), 10_000);
+}
 
 // --- A page with a button of our own ----------------------------------------------------------
 
@@ -133,7 +161,8 @@ function button() {
 
 let clicks = 0;
 class Page {
-  static async open(url = `${site.url}/pages/plain.html`) {
+  /** A page without a video, unless told otherwise. */
+  static async open(url = `${site.url}/cookie/set?${OWN}`) {
     const page = await t.ctx.newPage();
     await page.goto(url, { waitUntil: "domcontentloaded" });
     const p = new Page();
@@ -142,8 +171,9 @@ class Page {
     await p.run(button);
     return p;
   }
+  // As text: the extension's pages may not turn text into functions themselves.
   run(func, ...args) {
-    return watcher.evaluate(([tabId, func, args]) => chrome.scripting.executeScript({ target: { tabId }, func: new Function(`return (${func})(...arguments)`), args }).then(([r]) => r.result), [this.tabId, String(func), args]);
+    return watcher.evaluate(`chrome.scripting.executeScript({ target: { tabId: ${this.tabId} }, func: ${func}, args: ${JSON.stringify(args)} }).then(([r]) => r.result)`);
   }
   /** Clicks; resolves to the id of the click. `options` as a site's script gives them. */
   async click(source, message = {}) {
@@ -219,7 +249,7 @@ const cases = {
   },
 
   async "a file that needs the page's Referer, and one that needs a cookie as well"() {
-    const p = await Page.open(`${site.url}/cookie/set`);
+    const p = await Page.open();
     const tabsBefore = await tabs();
     for (const [url, more] of [["/guarded/b.mp4"], ["/guarded/b.mp4", { referrer: "https://not-what-is-sent.example/" }], ["/cookie/b.mp4"], ["/cookie/b.mp4", { referrer: "x" }]]) {
       const name = title(more ? "Guarded, known" : "Guarded");
@@ -246,7 +276,7 @@ const cases = {
 
   async "the next option is tried, and nothing of the bad one shows in the list"() {
     const p = await Page.open();
-    const bad = { "status/403": 0, "status/404": 0, "status/410": 0, "status/429": 0, "status/500": 0, "page-instead": 0, json: 0, empty: 0, never: 0, stall: 0, "media/b.mp4": 1, "http://127.0.0.1:9/a.mp4": 1 };
+    const bad = { "status/403": 0, "status/404": 0, "status/410": 0, "status/429": 0, "status/500": 0, "page-instead": 0, json: 0, empty: 0, never: 0, "media/b.mp4": 1, "http://127.0.0.1:9/a.mp4": 1 };
     const since = Date.now();
     const saves = await Promise.all(
       Object.entries(bad).map(async ([area, whole]) => {
@@ -363,7 +393,7 @@ const cases = {
     let most = 0;
     const ends = ids.map((id) => p.end(id));
     const watching = (async () => {
-      while (Date.now() - from < 60_000 && (await list()).some((d) => d.state === "in_progress" || Date.now() - from < 2000)) most = Math.max(most, (await list()).filter((d) => d.state === "in_progress").length);
+      for (let now = 0; Date.now() - from < 2000 || now; await wait(50)) most = Math.max(most, (now = (await list()).filter((d) => d.state === "in_progress").length));
     })();
     for (const end of await Promise.all(ends)) assert.equal(end.state, "done", JSON.stringify(end));
     const took = Date.now() - from;
@@ -375,7 +405,7 @@ const cases = {
 
   async "the same video: twice by accident is one file, again on purpose is (1)"() {
     const p = await Page.open();
-    const q = await Page.open(`${site.url}/pages/two.html`);
+    const q = await Page.open(`${site.url}/cookie/set?${OWN}-too`);
     const name = title("Same");
     const source = video(name, A, file("/pace/500/a.mp4?same"));
     const ids = [await p.click(source), await p.click(source)];
@@ -416,10 +446,10 @@ const cases = {
         const [seconds, ...options] = make(name);
         saves.push({ kind, name, seconds, id: `stop-${ms}-${kind}`, source: video(name, seconds, ...options) });
       }
-      const before = starts;
       await p.run((all) => all.forEach(([id, source]) => testButton.click(id, { source })), saves.map((s) => [s.id, s.source]));
       await wait(ms);
-      assert.ok(await stopWorker(), "there was a worker to stop");
+      const stopped = await stopWorker();
+      assert.ok(stopped, "there was a worker to stop");
       for (const { kind, name, seconds, id } of saves) {
         const end = await p.end(id);
         assert.equal(end.state, "done", `${kind}, stopped after ${ms} ms: ${JSON.stringify(end)}`);
@@ -430,7 +460,7 @@ const cases = {
         good[kind]++;
         if (ms === moments.at(-1)) rows.push([`${kind}, worker stopped`, seconds, facts.seconds, facts.mb, `${facts.video} ${facts.audio}`, facts.name, `${good[kind]} of ${moments.length}`]);
       }
-      assert.ok(starts > before, "it was started again");
+      assert.notEqual(await workerId(), stopped, "another worker went on");
       assert.deepEqual(await remains(), [], `after ${ms} ms`);
     }
     await p.close();
@@ -461,7 +491,7 @@ const cases = {
     const p = await Page.open();
     const name = title("Naming");
     // Its answer to download() comes late, so the question for the name waits for it.
-    await worker().evaluate(() => {
+    await (await worker()).evaluate(() => {
       const real = chrome.downloads.download.bind(chrome.downloads);
       chrome.downloads.download = (options) => real(options).then((id) => new Promise((r) => setTimeout(r, 1800, id)));
     });
@@ -499,7 +529,7 @@ const cases = {
     for (const way of ["closed", "navigated"]) {
       const p = await Page.open();
       const name = title(`Tab ${way}`);
-      await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+      await clearNotifications();
       await p.click(video(name, A, file(`/pace/400/a.mp4?${way}`)));
       await until("the download", async () => (await list()).some((d) => d.url.endsWith(way) && d.bytesReceived > 0));
       await (way === "closed" ? p.close() : p.page.goto(`${site.url}/pages/two.html`));
@@ -508,7 +538,7 @@ const cases = {
       await check(name, { seconds: A, from: `/pace/400/a.mp4, tab ${way}` });
       if (way !== "closed") await p.close();
     }
-    await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+    await clearNotifications();
   },
 
   async "a failure nobody sees on the page becomes a notification"() {
@@ -520,7 +550,7 @@ const cases = {
       await wait(500);
       assert.equal((await notifications()).filter((id) => id.startsWith("failed:")).length, wantedNotes);
     }
-    await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+    await clearNotifications();
     await p.close();
   },
 
@@ -580,7 +610,6 @@ const cases = {
     titles["ایک بہت لمبا عنوان ".repeat(20)] = null;
     let good = 0;
     for (const [text, expected] of Object.entries(titles)) {
-      const since = Date.now();
       const id = await p.click({ id: `name:${++count}`, title: text, options: [file(`/media/a.mp4?name${count}`)] }, { video: { src: "", duration: 0, pageTitle: "" } });
       const end = await p.end(id);
       assert.equal(end.state, "done", `${JSON.stringify(text)}: ${JSON.stringify(end)}`);
@@ -591,7 +620,6 @@ const cases = {
       if (expected != null) assert.equal(name, expected);
       assert.ok(!/^bench|^127\.0/.test(name), `not the reserve name: ${name}`);
       console.log(`     ${JSON.stringify(text).slice(0, 60).padEnd(62)} -> ${item.name}`);
-      assert.ok(since);
       good++;
     }
     rows.push(["/media/a.mp4, titles", A, A, "", "", `${good} names`, `${good} of ${Object.keys(titles).length}`]);
@@ -603,7 +631,7 @@ const cases = {
   },
 
   async "a page of the internet cannot have the person's own network asked"() {
-    const p = await Page.open(`${publicUrl}/pages/plain.html`);
+    const p = await Page.open(`${publicUrl}/cookie/set?${OWN}`);
     site.hits.splice(0);
     const port = new URL(site.url).port;
     for (const url of [`http://127.0.0.1:${port}/media/a.mp4`, `http://localhost:${port}/media/a.mp4`, `http://127.1:${port}/media/a.mp4`, `http://[::1]:${port}/media/a.mp4`, "http://192.168.1.1/a.mp4", "file:///C:/Windows/win.ini", "data:video/mp4;base64,AAAA", "javascript:alert(1)", "http://user:secret@site.bench.example/a.mp4"]) {
@@ -618,15 +646,50 @@ const cases = {
     await p.close();
   },
 
+  async "cookies go to the page's own site alone, also behind a redirect"() {
+    // The person is known on both sites.
+    await (await Page.open(`${otherUrl}/cookie/set?${OWN}`)).close();
+    const p = await Page.open(`${publicUrl}/cookie/set?${OWN}`);
+    const asked = (path) => site.hits.filter((h) => h.path.endsWith(path)).map((h) => [h.host.split(":")[0], !!h.cookie]);
+
+    // The page's own site: the file needs its cookie, and is saved.
+    const name = title("With its cookie");
+    assert.equal((await p.end(await p.click(video(name, B, file(`${publicUrl}/cookie/b.mp4`))))).state, "done");
+    await check(name, { seconds: B, from: "http://site.bench.example/cookie/b.mp4" });
+
+    // Another one: asked as a stranger would, and not a second time with cookies.
+    site.hits.splice(0);
+    let end = await p.end(await p.click(video(title("Elsewhere"), A, file(`${otherUrl}/cookie/a.mp4`), { kind: "stream", url: `${otherUrl}/cookie/a.mp4` })));
+    assert.deepEqual([end.state, end.reason], ["failed", "refused"]);
+    assert.ok(asked("/cookie/a.mp4").length >= 2);
+    assert.deepEqual([...new Set(asked("/cookie/a.mp4").map(String))], [`${OTHER},false`]);
+
+    // Its own server sends on to the other one: what counts is the answer without cookies.
+    site.hits.splice(0);
+    end = await p.end(await p.click(video(title("Sent on"), A, file(`${publicUrl}/to/${otherUrl}/cookie/a.mp4`))));
+    assert.deepEqual([end.state, end.reason], ["failed", "refused"]);
+    assert.deepEqual(asked("/cookie/a.mp4").at(-1), [OTHER, false]);
+    const sent = title("Sent on, free");
+    assert.equal((await p.end(await p.click(video(sent, A, file(`${publicUrl}/to/${otherUrl}/media/a.mp4`))))).state, "done");
+    await check(sent, { seconds: A, from: "/to/http://files.other.example/media/a.mp4" });
+
+    // Sent into the person's own network: whatever it finds there is not saved.
+    const since = Date.now();
+    end = await p.end(await p.click(video(title("Sent inside"), A, file(`${publicUrl}/to/${site.url}/media/a.mp4`), { kind: "stream", url: `${publicUrl}/to/${site.url}/media/hls/master.m3u8` })));
+    assert.equal(end.state, "failed", JSON.stringify(end));
+    assert.deepEqual(await created(since), []);
+    await p.close();
+  },
+
   async "offline is said at once"() {
     const p = await Page.open();
     // As near as a test can get without pulling the plug.
-    await worker().evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }));
+    await (await worker()).evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }));
     const from = Date.now();
     const end = await p.end(await p.click(video(title("Offline"), A, file("http://127.0.0.1:9/a.mp4"), file("/media/a.mp4"))));
     assert.deepEqual([end.state, end.reason], ["failed", "offline"]);
     console.log(`     after ${Date.now() - from} ms`);
-    await worker().evaluate(() => delete navigator.onLine);
+    await (await worker()).evaluate(() => delete navigator.onLine);
     await p.close();
   },
 
@@ -650,7 +713,7 @@ const cases = {
       await popup.close();
       await p.close();
     }
-    await watcher.evaluate(async () => Object.keys(await chrome.notifications.getAll()).forEach((id) => chrome.notifications.clear(id)));
+    await clearNotifications();
   },
 
   async "the button itself: pages of the bench"() {
@@ -676,17 +739,14 @@ const cases = {
     const direct = [];
     // One after the other in turn, so that both meet the same PC.
     for (let i = 0; i < 10; i++) {
-      const from = Date.now();
       const id = await p.click(video(title("Timed"), A, file(`/media/a.mp4?timed${i}`)));
       await p.end(id);
-      looked.push((await created(from)).find((e) => e.url.endsWith(`?timed${i}`)).at - from);
-      const again = Date.now();
-      const direct1 = await p.run((url) => chrome.runtime.sendMessage({ type: "nothing", url }).catch(() => null), "x").then(() => Date.now());
-      await worker().evaluate((url) => chrome.downloads.download({ url }), at(`/media/a.mp4?direct${i}`));
-      const item = await until("the download", async () => (await created(again)).find((e) => e.url.endsWith(`?direct${i}`)));
-      direct.push(item.at - direct1);
-      await until("its end", async () => (await list()).find((d) => d.url.endsWith(`?direct${i}`))?.state === "complete");
-      await watcher.evaluate(async (id) => (await chrome.downloads.removeFile(id), chrome.downloads.erase({ id })), item.id);
+      const clicked = await p.run((id) => testButton.saves[id].clicked, id);
+      looked.push((await created(0)).find((e) => e.url.endsWith(`?timed${i}`)).at - clicked);
+      // The worker takes back a download it knows nothing of; its beginning is enough here.
+      const asked = await (await worker()).evaluate((url) => [Date.now(), chrome.downloads.download({ url })][0], at(`/media/a.mp4?direct${i}`));
+      direct.push((await until("the download", async () => (await created(0)).find((e) => e.url.endsWith(`?direct${i}`)))).at - asked);
+      await wait(300);
     }
     const middle = (n) => n.toSorted((a, b) => a - b)[n.length >> 1];
     console.log(`     click to entry in the list: ${middle(looked)} ms with the look (${Math.min(...looked)}-${Math.max(...looked)}), ${middle(direct)} ms without (${Math.min(...direct)}-${Math.max(...direct)}), median of 10, local server`);

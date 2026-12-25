@@ -185,6 +185,33 @@
       }
     }
   },
+  "yt_errBotCheck": {
+    "message": "YouTubeが、ロボットでないことの確認を求めています。このページを再読み込みして確認を済ませてから、もう一度お試しください"
+  },
+  "yt_errPrivate": {
+    "message": "この動画は非公開です"
+  },
+  "yt_errAge": {
+    "message": "この動画は年齢制限があり、ログインした成人のみ視聴できます"
+  },
+  "yt_errMembers": {
+    "message": "この動画はチャンネルメンバー限定です"
+  },
+  "yt_errPaid": {
+    "message": "この動画は有料です(Premium、レンタルまたは購入)"
+  },
+  "yt_errSignIn": {
+    "message": "この動画の視聴にはYouTubeへのログインが必要です"
+  },
+  "yt_errCountry": {
+    "message": "この動画はお住まいの国では視聴できません"
+  },
+  "yt_errNotStarted": {
+    "message": "このライブ配信またはプレミア公開はまだ始まっていません"
+  },
+  "yt_errNoToken": {
+    "message": "YouTubeの準備がまだできていません。動画を数秒間再生してから、もう一度お試しください"
+  },
   "yt_errNoLiveManifest": {
     "message": "ライブ配信のマニフェストがありません"
   },
@@ -228,6 +255,99 @@
   },
   "btnDownload": {
     "message": "ダウンロード"
+  },
+  "buttonDownload": {
+    "message": "ダウンロード"
+  },
+  "buttonDownloadThis": {
+    "message": "この動画をダウンロード"
+  },
+  "buttonPreparing": {
+    "message": "準備中"
+  },
+  "buttonDownloading": {
+    "message": "ダウンロード中"
+  },
+  "buttonDownloaded": {
+    "message": "ダウンロード完了"
+  },
+  "buttonDownloadAgain": {
+    "message": "もう一度ダウンロード"
+  },
+  "buttonTryAgain": {
+    "message": "もう一度試す"
+  },
+  "buttonFailed": {
+    "message": "この動画をダウンロードできませんでした"
+  },
+  "buttonNotFound": {
+    "message": "動画ファイルが見つかりませんでした"
+  },
+  "buttonPlayFirst": {
+    "message": "動画を再生してからもう一度試す"
+  },
+  "buttonProtected": {
+    "message": "この動画は保護されています"
+  },
+  "buttonCannot": {
+    "message": "ダウンロードできません"
+  },
+  "buttonOffline": {
+    "message": "インターネットに接続されていません"
+  },
+  "buttonRefused": {
+    "message": "サイトにダウンロードを拒否されました"
+  },
+  "buttonSilent": {
+    "message": "サイトが応答しません"
+  },
+  "buttonNoSpace": {
+    "message": "ディスクの空き容量が足りません"
+  },
+  "buttonNotWritten": {
+    "message": "ファイルをディスクに書き込めませんでした"
+  },
+  "buttonNoSound": {
+    "message": "音声なし"
+  },
+  "buttonPaused": {
+    "message": "一時停止中"
+  },
+  "buttonRecording": {
+    "message": "録画中 $PART$",
+    "placeholders": {
+      "part": {
+        "content": "$1",
+        "example": "42%"
+      }
+    }
+  },
+  "buttonLetPlay": {
+    "message": "動画を再生したままにしてください"
+  },
+  "buttonWaiting": {
+    "message": "動画を待っています"
+  },
+  "buttonPressPlay": {
+    "message": "再生すると録画が始まります"
+  },
+  "buttonRecord": {
+    "message": "ページを再読み込みして録画"
+  },
+  "buttonGone": {
+    "message": "この動画はサイトから削除されています"
+  },
+  "buttonBlocked": {
+    "message": "ブラウザーがファイルをブロックしました"
+  },
+  "buttonSilence": {
+    "message": "拡張機能が応答しませんでした"
+  },
+  "buttonUpdated": {
+    "message": "拡張機能が更新されました"
+  },
+  "buttonReload": {
+    "message": "再読み込みしてダウンロード"
   },
   "qualityTip": {
     "message": "画質"
@@ -305,5 +425,29 @@
   },
   "seenNothing": {
     "message": "動画が見つかりません。再生を始めてからもう一度お試しください"
+  },
+  "rec_notBack": {
+    "message": "ページを再読み込みできませんでした"
+  },
+  "rec_notStarted": {
+    "message": "動画が再生されませんでした"
+  },
+  "rec_otherVideo": {
+    "message": "再読み込み後のページにこの動画がありませんでした。動画のページを開いて、もう一度お試しください。"
+  },
+  "rec_left": {
+    "message": "録画中にページが閉じられたか、移動しました"
+  },
+  "rec_stuck": {
+    "message": "$time$ で動画の読み込みが止まりました",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "1:23"
+      }
+    }
+  },
+  "rec_holes": {
+    "message": "動画の一部を読み込めませんでした"
   }
 }

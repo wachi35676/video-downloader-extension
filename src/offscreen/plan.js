@@ -10,15 +10,16 @@
 //                    there is none; null: it does not say
 //
 // or, when picture and sound are one whole file each, { files: { picture,
-// sound }, promised } with addresses. Live streams give { live: { picture,
-// sound } } with the addresses of the playlists, or { live: { mpd } }, for
-// Mediabunny to follow. `next`, if there, is the `skip` that gives the next
-// best version.
+// sound }, promised } with addresses. Live streams give { live }, for live.js
+// to follow: { picture, sound, variables } with playlists as { url, text,
+// segments }, or { mpd } with a DASH manifest as { url, text }. `next`, if
+// there, is the `skip` that gives the next best version, and `lesser` how many
+// lines this one has, if the best could not be had.
 
 import { codecsOf, isSoundOnly, linesOf, sortSounds, sortVersions } from "./choose.js";
 import { isMpd, planDash } from "./dash.js";
 import { isHls, lockedWith, parseHls } from "./hls.js";
-import { HttpError } from "./net.js";
+import { HttpError, MOST_TEXT } from "./net.js";
 import { UserError } from "./errors.js";
 
 const VERSIONS_TRIED = 3;
@@ -45,7 +46,7 @@ export async function readManifest(net, address) {
       write(chunk, at) {
         if (at === 0) text = "";
         text += decoder.decode(chunk, { stream: true });
-        if (text.length >= 4096 && !isOne()) throw none;
+        if (text.length > MOST_TEXT || (text.length >= 4096 && !isOne())) throw none;
       },
     });
   } catch (e) {
@@ -58,28 +59,27 @@ export async function readManifest(net, address) {
  * `quality` is what the person asked for: { maxLines, audioOnly }. `skip`: how
  * many of the best versions to leave out.
  */
-export function makePlan(net, { url, text }, quality = {}, skip = 0) {
-  return (isMpd(text) ? planDash : planHls)(net, url, text, quality, skip);
+export async function makePlan(net, { url, text }, quality = {}, skip = 0) {
+  const plan = await (isMpd(text) ? planDash : planHls)(net, url, text, quality, skip);
+  // Sound that is wanted alone, but lies in the picture's segments.
+  if (quality.audioOnly && plan.together) return { ...plan, picture: null, sound: plan.picture, together: false };
+  return plan;
 }
 
 async function planHls(net, url, text, quality, skip) {
+  net.manifest(url);
   const top = parseHls(text, url);
-  if (top.segments) return finished({ list: top, url }, null, null);
+  const planOf = (picture, sound, promised) => finished(net, picture, sound, { promised, variables: top.variables });
+  if (top.segments) return planOf(await read(net, url, { url, text }), null, null);
 
   const pictures = top.variants.filter((v) => !isSoundOnly(v));
   const soundOf = (version) => sortSounds(top.sounds.get(version?.sound) ?? [])[0] ?? null;
-  const follow = async (address) => {
-    const { url: from, text: playlist } = await net.text(address);
-    if (!isHls(playlist)) throw new UserError("errNotVideo");
-    const list = parseHls(playlist, from, top.variables);
-    if (!list.segments) throw new UserError("errNoTracks");
-    return { list, url: from };
-  };
+  const follow = (address) => read(net, address, null, top.variables);
 
   if (quality.audioOnly) {
     const version = forSound(top.variants, soundOf);
     const sound = soundOf(version);
-    return finished(await follow(sound?.url ?? version.url), null, true);
+    return planOf(await follow(sound?.url ?? version.url), null, true);
   }
 
   // The same picture often stands there twice, on two servers.
@@ -93,7 +93,8 @@ async function planHls(net, url, text, quality, skip) {
     try {
       const [picture, own] = await Promise.all([follow(version.url), apart ? follow(sound.url) : null]);
       const { video, audio } = codecsOf(version.codecs);
-      return { ...finished(picture, own, sound || audio ? true : video ? false : null), next };
+      const lesser = linesOf(version) < linesOf(versions[0]) ? linesOf(version) : null;
+      return { ...(await planOf(picture, own, sound || audio ? true : video ? false : null)), next, lesser };
     } catch (e) {
       if (!(e instanceof HttpError) || next == null) throw e;
     }
@@ -110,11 +111,43 @@ function forSound(variants, soundOf) {
   return version;
 }
 
-function finished(picture, sound, promised) {
+// A media playlist: { list, url, text, age }. `given`: its text, if it is there already.
+async function read(net, address, given, variables) {
+  const { url, text, date, modified } = given ?? (await net.text(address));
+  if (!isHls(text)) throw new UserError("errNotVideo");
+  net.manifest(url);
+  const list = parseHls(text, url, variables);
+  if (!list.segments) throw new UserError("errNoTracks");
+  return { list, url, text, age: date && modified ? (date - modified) / 1000 : null };
+}
+
+// Some servers forget to say that a playlist is complete. A live one that still
+// has its first segment would grow with every segment that is through.
+async function isComplete(net, { list: { all }, url, age }, variables) {
+  if (!all.length || all[0].sequence > 1) return false;
+  const longest = Math.min(15, Math.max(...all.map((s) => s.duration)));
+  if (age != null) return age > Math.max(60, 4 * longest);
+  for (const until = Date.now() + 1500 * longest; Date.now() < until; ) {
+    await net.sleep(Math.min(2000, 500 * longest));
+    const now = parseHls((await net.text(url, { fresh: true })).text, url, variables);
+    if (!now.live) return true;
+    if (now.all.length !== all.length || now.all[0]?.sequence !== all[0].sequence) return false;
+  }
+  return true;
+}
+
+async function finished(net, picture, sound, { promised, variables }) {
   const lists = [picture, sound].filter(Boolean);
   for (const { list } of lists) refuseLocked(list.segments);
-  if (picture.list.live) return { live: { picture: picture.url, sound: sound?.url ?? null } };
+  if (picture.list.live && !(await isComplete(net, picture, variables))) {
+    const playlist = (p) => p && { url: p.url, text: p.text, segments: p.list.all };
+    return { live: { picture: playlist(picture), sound: playlist(sound), variables } };
+  }
   if (!picture.list.segments.length) throw new UserError("errNoData");
+  // A playlist around one whole file. It may be long, so it is read like one.
+  if (lists.every(({ list }) => isWholeFile(list.segments))) {
+    return { files: { picture: picture.list.segments[0].url, sound: sound?.list.segments[0].url ?? null }, promised };
+  }
   return {
     picture: picture.list.segments,
     sound: sound?.list.segments ?? null,
@@ -123,6 +156,8 @@ function finished(picture, sound, promised) {
     promised,
   };
 }
+
+const isWholeFile = ([segment, ...more]) => !more.length && segment.duration > 60 && segment.length == null && !segment.map && !segment.key;
 
 function refuseLocked(segments) {
   const key = lockedWith(segments);
