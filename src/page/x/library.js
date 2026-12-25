@@ -45,6 +45,24 @@ function videoIn(o) {
   };
 }
 
+function parsed(json) {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A card (an ad, a link with a video) is JSON inside a string. No other string
+ * is read: the rest is what people wrote, and that can look like JSON, too.
+ */
+function cardIn(o) {
+  // [{ key: "unified_card", value: { string_value } }, …] or { unified_card: { string_value }, … }
+  const json = text((o.key === "unified_card" ? o.value : o.unified_card)?.string_value);
+  return json?.includes("video.twimg.com") ? parsed(json) : null;
+}
+
 export function createLibrary() {
   const videos = new Map(); // key -> video, with the numbers of the posts it was seen in
   const posts = new Map(); // number -> post
@@ -67,19 +85,11 @@ export function createLibrary() {
   }
 
   return {
-    /** Takes in everything inside `json`, however deep. */
+    /** Takes in everything inside `json` (a reply's text, or what was in one), however deep. */
     add(json) {
-      const stack = [[json, null]];
+      const stack = [[typeof json === "string" ? parsed(json) : json, null]];
       while (stack.length) {
         let [value, post] = stack.pop();
-        if (typeof value === "string") {
-          // A card (an ad, a link with a video) is JSON inside a string.
-          try {
-            value = JSON.parse(value);
-          } catch {
-            continue;
-          }
-        }
         if (!value || typeof value !== "object") continue;
         if (!Array.isArray(value)) {
           const itsPost = postIn(value);
@@ -87,10 +97,9 @@ export function createLibrary() {
           post = itsPost?.id ?? post;
           const video = videoIn(value);
           if (video) addVideo(video, post);
+          stack.push([cardIn(value), post]);
         }
-        for (const child of Object.values(value)) {
-          if (typeof child === "string" ? child[0] === "{" && child.includes("video.twimg.com") : child && typeof child === "object") stack.push([child, post]);
-        }
+        for (const child of Object.values(value)) if (child && typeof child === "object") stack.push([child, post]);
       }
     },
     video: (key) => videos.get(key) ?? null,
