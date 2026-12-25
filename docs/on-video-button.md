@@ -245,13 +245,16 @@ a clock of its own and a worker that can be stopped at any call it makes.
 
 Of an extension that was added with "Load unpacked", Edge goes on running the
 service worker it saw first, also after a restart, next to new scripts in the
-pages. So every build writes a new number into `extension/dist/build.js`, and
+pages. (When it starts it registers a worker again only for another version
+number, and even then the old script stays, since its address is the same.) So
+every build writes a new number into `extension/dist/build.js`, and
 `extension/fresh.js` compares the one it was started with to the one in the
 folder: when Edge starts, and every few minutes. If they differ, the extension is
 loaded again, once for each number, while no save runs, the popup is closed and no
 button is up. **After a change in `extension/` run `npm run build`, too**, or Edge
 will not notice. (`test/kit.mjs` loads the extension again at every start, so tests
-always run what is in the folder.)
+always run what is in the folder. `node test/e2e/fresh.mjs` checks all this with an
+extension that was added the way a person does it, `test/edge.mjs`.)
 
 Pages that are open while the extension is added, switched on or loaded again have
 no button, or one that reaches nobody any more. The dead one takes itself off, and
