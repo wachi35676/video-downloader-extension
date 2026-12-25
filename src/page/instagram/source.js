@@ -3,10 +3,11 @@
 import { bestPair, linesOf } from "./manifest.js";
 import { titleOf } from "./post.js";
 
-// The whole file goes first even when the manifest has a somewhat sharper
-// picture: the browser downloads it by itself, at once. Only a picture with at
-// least this many times the lines is worth fetching two files and joining them.
-const MUCH_SHARPER = 2;
+// The browser downloads a whole file by itself, at once; a picture and a sound
+// have to be fetched and joined, which takes about a second. A picture with at
+// least this many times the lines is worth that: 1080 instead of 720, but not
+// 720 instead of 640.
+const MUCH_SHARPER = 1.3;
 
 /** Lines of a whole file. Where the data does not say, its address does: efg holds "….C3.720.dash_baseline_1_v1". */
 function linesOfFile(file) {
@@ -26,7 +27,7 @@ export function toSource({ site, id, files, manifest, live, post, video }) {
   const options = [...new Map(files.map((file) => [file.url, file])).values()]
     .toSorted((a, b) => linesOfFile(b) - linesOfFile(a))
     .map(({ url, width, height }) => ({ kind: "file", url, width, height }));
-  const { video: picture, audio: sound } = manifest ? bestPair(manifest) : {};
+  const { video: picture, audio: sound, everywhere } = manifest ? bestPair(manifest) : {};
   if (picture && (sound || silent)) {
     const joined = {
       kind: "media",
@@ -39,7 +40,7 @@ export function toSource({ site, id, files, manifest, live, post, video }) {
       codec: [picture.codec, sound?.codec].filter(Boolean).join(", "),
     };
     const known = options.length ? linesOfFile(options[0]) : 0;
-    options.splice(known && linesOf(picture) >= known * MUCH_SHARPER ? 0 : options.length, 0, joined);
+    options.splice(known && everywhere && linesOf(picture) >= known * MUCH_SHARPER ? 0 : options.length, 0, joined);
   }
   if (live) options.push({ kind: "stream", url: live });
   if (!options.length) return null;
