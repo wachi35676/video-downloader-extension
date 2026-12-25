@@ -264,7 +264,7 @@ test("WebM: the last frame of every piece is there, too", async () => {
 
 test("MPEG-TS, whole segments and parts of them", async () => {
   const segments = transport();
-  for (const parts of [1, 3]) {
+  for (const parts of [1, 7]) {
     const f = film();
     f.buffer(V, 'video/mp2t; codecs="avc1.64001e,mp4a.40.2"', 1);
     for (const bytes of segments) {

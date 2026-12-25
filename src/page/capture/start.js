@@ -9,7 +9,8 @@ const NOBODY = 30_000; // ms without an answer
 /** @param {boolean} onlyH264  the page is told that the browser plays nothing else */
 export function start(onlyH264) {
   const { port1: port, port2 } = new MessageChannel();
-  const tell = (message, transfer = []) => port.postMessage(message, transfer);
+  const post = port.postMessage.bind(port); // the browser's own, whatever the page puts in its place later
+  const tell = (message, transfer = []) => post(message, transfer);
   const over = new AbortController();
   const undo = [stayInThePage(), onlyH264 ? offerOnlyH264(tell) : () => {}];
   const recorder = record(tell);
@@ -28,7 +29,7 @@ export function start(onlyH264) {
       case "go":
         clearTimeout(nobody);
         driver = drive({ look: data.look, quick: data.quick, recorder, tell, signal: over.signal });
-        driver.over.catch((e) => tell({ type: "error", text: String(e?.stack ?? e) }));
+        driver.over.catch((e) => tell({ type: "failed", text: String(e?.stack ?? e) }));
         return;
       case "again":
         return driver?.again(data.ranges);

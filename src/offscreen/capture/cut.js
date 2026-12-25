@@ -185,10 +185,10 @@ class TransportCutter {
   #segment = null;
 
   push(bytes) {
-    const begins = this.#begins(bytes);
-    if (!begins && !this.#segment) throw new Error("the beginning of a segment is missing");
-    this.#segment = begins ? bytes : concat([this.#segment, bytes]);
-    return [{ kind: "piece", bytes: this.#segment }];
+    const more = !this.#begins(bytes);
+    if (more && !this.#segment) throw new Error("the beginning of a segment is missing");
+    this.#segment = more ? concat([this.#segment, bytes]) : bytes;
+    return [{ kind: "piece", bytes: this.#segment, instead: more }]; // instead of the last one
   }
 
   // The table is number 0. Only other tables (below 32) and stuffing (8191) may come before it.

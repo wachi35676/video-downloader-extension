@@ -11,7 +11,7 @@ const CHAT = ["avc", "aac"]; // what every chat app plays
 export function plan(film, sources) {
   const tracks = [];
   for (const type of ["video", "audio"]) {
-    const runs = film.runs.filter((r) => r.type === type && sources.has(film.pieces[r.piece].source));
+    const runs = film.runs.filter((r) => r.type === type && !r.dropped && sources.has(film.pieces[r.piece].source));
     if (!runs.length) continue;
     const groups = [...Map.groupBy(runs, (r) => film.pieces[r.piece].buffer).values()].flatMap(type === "video" ? groupsOf : stretchesOf);
     if (!groups.length) continue;

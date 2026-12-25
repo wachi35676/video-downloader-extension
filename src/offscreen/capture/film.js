@@ -24,13 +24,14 @@ export class ProtectedError extends Error {}
  * @property {Float64Array} at   when each frame is shown, in decoding order
  * @property {Float64Array} lasts
  * @property {Uint8Array} key    1 where decoding can begin
+ * @property {boolean} [dropped] there is a longer version of its piece
  */
 
 export class Film {
   /** @param {{ write(bytes: Uint8Array): number, read(at: number, size: number): Promise<Uint8Array> }} store */
   constructor(store) {
     this.store = store;
-    this.buffers = new Map(); // SourceBuffer id -> { cutter, init, known }
+    this.buffers = new Map(); // SourceBuffer id -> { source, cutter, init, known, last }
     this.inits = [];
     this.pieces = []; // { init, at, size, offset, from, to }
     this.qualities = []; // { type, codec, width, height, config, bytes }
@@ -52,9 +53,15 @@ export class Film {
     if (!buffer) return;
     buffer.latest = this.runs.length;
     try {
-      for (const { kind, bytes: whole } of buffer.cutter.push(bytes)) {
-        if (kind === "init") buffer.init = this.#init(whole);
-        else await this.#piece(id, buffer, whole, { offset, from, to });
+      for (const { kind, bytes: whole, instead } of buffer.cutter.push(bytes)) {
+        if (kind === "init") {
+          buffer.init = this.#init(whole);
+          continue;
+        }
+        // The end of the shorter version may be half a frame.
+        if (instead) for (const run of this.runs) run.dropped ||= run.piece === buffer.last;
+        buffer.last = this.pieces.length;
+        await this.#piece(id, buffer, whole, { offset, from, to });
       }
     } catch (error) {
       if (error instanceof ProtectedError) throw error;

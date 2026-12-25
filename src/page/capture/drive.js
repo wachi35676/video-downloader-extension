@@ -213,10 +213,14 @@ export function drive({ look, quick, recorder, tell, signal }) {
       video.loop = loop;
       // Theirs now, or already the next film in the same player.
       if (Date.now() - theirs < THEIRS || !isAsLong(video)) return loud();
-      // The browser stops a video that turns loud without a click of theirs, so it is stopped here.
-      if (quick) pause(video);
-      if (quick) seek(video, look.time);
-      loud();
+      if (!quick) return loud();
+      try {
+        // The browser stops a video that turns loud without a click of theirs, so it is stopped here.
+        pause(video);
+        seek(video, look.time);
+      } finally {
+        loud();
+      }
     };
   }
 
@@ -227,7 +231,8 @@ export function drive({ look, quick, recorder, tell, signal }) {
 
   function play(video) {
     ours.play = true;
-    video.play().catch(() => (ours.play = false));
+    // Some pages have a play() of their own, which gives nothing back.
+    video.play()?.catch?.(() => (ours.play = false));
   }
 
   function pause(video) {
@@ -252,8 +257,9 @@ export function drive({ look, quick, recorder, tell, signal }) {
     for (; !signal.aborted; await wait(TICK)) {
       const source = recorder.sourceOf(video);
       const { duration } = video;
+      const have = recorder.have(source);
       if (!video.isConnected) return "lost";
-      if (source === null || !isAsLong(video)) {
+      if (!have.length || !isAsLong(video)) {
         // An advert in between has the player. Or the page has gone on to another video.
         away ||= Date.now();
         if (Date.now() - away < (location.href === address ? ADVERTS : LEFT)) continue;
@@ -261,8 +267,6 @@ export function drive({ look, quick, recorder, tell, signal }) {
         return "end";
       }
       away = 0;
-      const have = recorder.have(source);
-      if (!have.length) continue;
       if (source !== current) {
         tell({ type: "anew", source: (current = source) });
         total = -1;

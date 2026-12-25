@@ -301,6 +301,16 @@ test("the page takes the player away and puts in a new one", async () => {
   await end();
 });
 
+test("a page whose video throws: that ends it, and the sound is back", async () => {
+  const video = new Video({ duration: 20 });
+  video.pause = () => {
+    throw new Error("of the page");
+  };
+  const { driver } = await run([video], seen(1, { duration: 20 }), { until: "progress" });
+  await assert.rejects(Promise.race([driver.over, life(20_000)]), /of the page/);
+  assert.equal(video.isMuted, false);
+});
+
 test("the page goes on to something else: nobody waits for ever", async () => {
   await run([new Video({ duration: 80, speed: 0.5 })], seen(1, { duration: 80 }), {
     until: "left",

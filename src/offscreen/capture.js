@@ -18,6 +18,7 @@ const START = 180_000; // ms for the video to start; the person may have to pres
 const OTHER = 15_000; // ms to find the right one once a wrong one was seen
 const HOLE = 0.25; // s
 const ROUNDS = 3; // times to ask for what is missing, or came in another quality
+const MOST = 1e7; // bytes a second of video: no real one has that much, but a page could go on for ever
 
 // --- Recorders that call ------------------------------------------------------------
 
@@ -115,7 +116,7 @@ class NoSuchCodec extends Error {}
 export async function capture(job, tools) {
   const { newFile, signal, onProgress } = tools;
   for (const anyCodec of [false, true]) {
-    const store = await rawFile(await newFile("raw"));
+    const store = await rawFile(await newFile("raw"), 5e8 + job.look.duration * MOST);
     try {
       onProgress({ progress: 0 });
       const { film, tracks } = await follow(await loadAgain(job, anyCodec), job, store, tools);
@@ -149,6 +150,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
   };
 
   const { signal: over, abort } = signals(signal, reject);
+  store.broken.then(reject);
   let line = Promise.resolve(); // everything strictly in turn
   const inTurn = (f) => (line = line.then(() => over.aborted || f()).catch(reject));
 
@@ -200,6 +202,8 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
         return void sources.add(m.source);
       case "progress":
         return onProgress({ progress: m.covered * 0.97 });
+      case "failed": // the recorder itself
+        throw new Error(m.text);
       case "left":
         throw new UserError("rec_left");
       case "stuck":
@@ -262,9 +266,10 @@ function concat(parts) {
   return out;
 }
 
-/** Pieces wait on disk, not in memory: a long film is bigger than what is free. */
-async function rawFile(handle) {
+/** Pieces wait on disk, not in memory: a long film is bigger than what is free. `broken`: the disk is full, or this is more than `most`. */
+async function rawFile(handle, most) {
   const out = await handle.createWritable();
+  const { promise: broken, resolve: fail } = Promise.withResolvers();
   let size = 0;
   let last = Promise.resolve();
   let file = null;
@@ -273,10 +278,12 @@ async function rawFile(handle) {
     write(bytes) {
       const at = size;
       size += bytes.byteLength;
-      last = last.then(() => out.write(bytes));
-      last.catch(() => {}); // told by close()
+      if (size > most) fail(new Error("the page hands over more than its video can be"));
+      else last = last.then(() => out.write(bytes));
+      last.catch(fail);
       return at;
     },
+    broken,
     close,
     read: async (at, length) => new Uint8Array(await (await close()).slice(at, at + length).arrayBuffer()),
   };

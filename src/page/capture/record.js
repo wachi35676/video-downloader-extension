@@ -140,7 +140,7 @@ export function record(tell) {
         all.set(buffer, without(ranges, from, to));
         for (let i = 0; buffer.updating && i < 40; i++) await new Promise((r) => setTimeout(r, 50));
         try {
-          const done = new Promise((r) => buffer.addEventListener("updateend", r, { once: true }));
+          const done = new Promise((r) => (buffer.addEventListener("updateend", r, { once: true }), setTimeout(r, 2000)));
           buffer.remove(from, to);
           await done;
         } catch {} // it has been taken away meanwhile
