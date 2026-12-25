@@ -1,10 +1,50 @@
 // X (x.com, twitter.com and embedded posts)
+//
+// Every uploaded video has ready MP4 files of several sizes, picture and sound
+// in one; X's own data lists them. So a save is: which video is in this
+// element, and what does the data say about it?
+//
+// The element proves which one it is (x/player.js). The data comes from the
+// replies the page loaded, or from X's store, or from the player itself.
 
+import { watchReplies } from "../replies.js";
 import { site } from "../site.js";
+import { createLibrary } from "../x/library.js";
+import { sourceFor } from "../x/source.js";
+
+// Timelines, posts and search; messages; an embedded post. Not X's endless
+// streams (live_pipeline, Grok's answers).
+const REPLIES = /^https:\/\/(?:(?:api\.)?(?:x|twitter)\.com\/(?:i\/api\/)?(?:graphql|1\.1\/dm|2\/(?:guide|notifications|search))\/|cdn\.syndication\.twimg\.com\/tweet-result)/;
+const ROOM = 8_000_000; // characters
+
+const library = createLibrary();
+const unread = [];
+
+// Most replies are never needed, so they are read on a click; before that only
+// the oldest ones, when many have piled up.
+function read(room = 0) {
+  let size = unread.reduce((sum, reply) => sum + reply.length, 0);
+  while (size > room) {
+    const reply = unread.shift();
+    size -= reply.length;
+    library.add(reply);
+  }
+}
 
 site({
   name: "x",
-  resolve() {
-    return null; // not written yet: the worker falls back to what the tab loaded
+  start() {
+    watchReplies(
+      (url) => REPLIES.test(url),
+      (reply) => {
+        if (!reply.includes("video.twimg.com")) return;
+        unread.push(reply);
+        read(ROOM);
+      }
+    );
+  },
+  resolve(video) {
+    read();
+    return sourceFor(video, library);
   },
 });
