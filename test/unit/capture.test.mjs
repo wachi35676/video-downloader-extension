@@ -6,6 +6,7 @@ import { BufferTarget } from "mediabunny";
 import { Film, ProtectedError } from "../../src/offscreen/capture/film.js";
 import { plan, write } from "../../src/offscreen/capture/join.js";
 import { concat } from "../../src/offscreen/capture/cut.js";
+import { isProtected } from "../../src/offscreen/capture/protected.js";
 import { DIR, bytes, init, media, memoryStore, packets, pictures, segment } from "./capture-media.mjs";
 
 media();
@@ -167,7 +168,29 @@ test("WebM: VP9 and Opus", async () => {
 
 test("protected video is refused at its first bytes", async () => {
   const f = film();
-  const marked = init(0);
-  marked.set(new TextEncoder().encode("encv"), Buffer.from(marked).indexOf("avc1", Buffer.from(marked).indexOf("stsd")));
-  await assert.rejects(f.append(V, marked), ProtectedError);
+  const marked = Buffer.from(init(0));
+  marked.write("encv", marked.indexOf("avc1", marked.indexOf("stsd")), "latin1");
+  await assert.rejects(f.append(V, new Uint8Array(marked)), ProtectedError);
+  assert.equal(f.pieces.length, 0);
+});
+
+test("only a mark in the right place says protected", () => {
+  // The letters alone say nothing: here they are the name of a track.
+  const named = Buffer.from(init(0));
+  named.write("encv enca pssh", named.indexOf("VideoHandler"), "latin1");
+  assert.equal(isProtected(new Uint8Array(named)), false);
+  // A box of a DRM system beside the tracks.
+  const moov = Buffer.from(init(0));
+  const at = moov.indexOf("moov") - 4;
+  const pssh = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from("pssh"), Buffer.alloc(24)]);
+  const bigger = Buffer.concat([moov, pssh]);
+  bigger.writeUInt32BE(moov.readUInt32BE(at) + 32, at);
+  assert.equal(isProtected(new Uint8Array(bigger)), true);
+  // WebM: Segment > Tracks > TrackEntry > ContentEncodings > ContentEncoding > ContentEncryption, each with a one-byte length.
+  const nest = (...ids) => ids.reduceRight((inner, id) => [...id, 0x80 | inner.length, ...inner], [0x00]);
+  const tracks = nest([0x16, 0x54, 0xae, 0x6b], [0xae], [0x6d, 0x80], [0x62, 0x40], [0x50, 0x35]);
+  const head = [0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+  assert.equal(isProtected(Uint8Array.from([...head, ...tracks])), true);
+  // The same two bytes inside the name of the track.
+  assert.equal(isProtected(Uint8Array.from([...head, 0x16, 0x54, 0xae, 0x6b, 0x88, 0xae, 0x86, 0x53, 0x6e, 0x83, 0x50, 0x35, 0x80])), false);
 });

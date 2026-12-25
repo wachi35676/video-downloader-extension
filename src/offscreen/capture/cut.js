@@ -110,7 +110,7 @@ const TOP = new Set([EBML, SEGMENT, INFO, TRACKS, CLUSTER, 0x114d9b74, 0x1c53bb6
 const ENDLESS_SEGMENT = Uint8Array.of(0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);
 
 /** { id, head, size }: `head` bytes of header, `size` bytes of content (Infinity: not said); null when `b` is too short. */
-function element(b, at = 0) {
+export function element(b, at = 0) {
   const length = (first) => Math.clz32(first) - 23; // leading zero bits of a byte, plus one
   if (at >= b.byteLength) return null;
   const idBytes = length(b[at]);

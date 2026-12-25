@@ -8,6 +8,7 @@
 
 import { ALL_FORMATS, BufferSource, EncodedPacketSink, Input } from "mediabunny";
 import { concat, cutterFor } from "./cut.js";
+import { isProtected } from "./protected.js";
 
 const PRIMING = 0.1; // s
 
@@ -128,10 +129,4 @@ export class Film {
     });
     return out;
   }
-}
-
-/** Sample entries of encrypted tracks (encv, enca) and WebM's ContentEncryption. */
-export function isProtected(init) {
-  const text = Array.from(init, (b) => String.fromCharCode(b)).join("");
-  return /encv|enca/.test(text) || (init[0] === 0x1a && text.includes("\x50\x35")); // 0x5035: ContentEncryption
 }
