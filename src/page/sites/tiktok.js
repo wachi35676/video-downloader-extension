@@ -9,7 +9,8 @@ import { toSource } from "../tiktok/source.js";
 site({
   name: "tiktok",
   async resolve(video) {
+    const { duration } = video; // … of this post; findPost() may take a while
     const post = await findPost(video);
-    return post && toSource(post, video.duration);
+    return post && toSource(post, duration);
   },
 });
