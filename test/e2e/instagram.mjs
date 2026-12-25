@@ -212,7 +212,8 @@ async function save(name, video, expected, joined = false) {
   if (download) row.started = new Date(download.startTime) - clicked;
   row.joined = download?.url.startsWith("blob:");
   const answer = (await video.frame.evaluate(() => window.__answers)).at(-1);
-  row.answer = answer?.source && { ...answer.source, options: answer.source.options.map(({ kind, width, height }) => ({ kind, width, height })) };
+  row.answer = answer?.source && { ...answer.source, options: answer.source.options.map(({ kind, width, height, codec }) => ({ kind, width, height, codec })) };
+  joined ||= row.answer?.options[0].kind === "media"; // much sharper than the whole file
   row.siteError = answer?.error;
   if (!file) return row.problems.push(`no file (${state})`);
 
