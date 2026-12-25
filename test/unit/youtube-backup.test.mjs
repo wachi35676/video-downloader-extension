@@ -219,6 +219,21 @@ test("when another way may be tried: only if we can't, and nothing was hinted or
   assert.equal(await ends({ silentAfter: 0 }, tabWith("short"), /yt_errNotSent/), false);
 });
 
+test("more lines than H.264 has, asked for in the popup: VP9 out of WebM, as it was; a click still gets H.264", async () => {
+  const file = (itag) => clip("sharp").formats.find((f) => f.itag === itag).file;
+  await withServer({ seconds: 2, interleave: true, writeBytes: [1, 5000] }, async (server) => {
+    const { file: saved, error } = await save(tabWith("sharp"), { quality: { maxLines: 1440 } });
+    assert.equal(error, null);
+    const { video, audio, frames, hz, seconds } = look(saved);
+    assert.deepEqual([video, audio, frames, hz], ["vp9 1440x2560", "aac", 60, 620]);
+    assert.ok(Math.abs(seconds - 6) < 0.1, `${seconds} s`);
+    assert.deepEqual(packets(saved, "video"), packets(file(271), "video"));
+    assert.deepEqual(packets(saved, "audio"), packets(file(140), "audio"));
+    assert.deepEqual(server.problems, []);
+  });
+  await withServer({}, async () => assert.match(look((await save(tabWith("sharp"))).file).video, /^h264/));
+});
+
 test("sound only", async () => {
   await withServer({ seconds: 5 }, async (server) => {
     const { file } = await save(tabWith("dubbed"), { quality: { audioOnly: true } });

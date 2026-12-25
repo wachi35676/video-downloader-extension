@@ -1,6 +1,6 @@
-// The second way to save a YouTube video, for when the first one (youtube.js)
-// finds none. It has nothing in common with that: no youtubei.js, no player
-// script taken apart, no signatures.
+// Saves YouTube's Shorts, and other videos that are over within a minute; for
+// the rest see youtube.js. There is no youtubei.js here, no player script taken
+// apart, and no signature:
 //
 //   The page's player has already asked YouTube's media server for this very
 //   video. Its newest request (extension/youtube-requests.js) has all it takes
@@ -9,7 +9,7 @@
 //   but from its beginning and as H.264 and AAC (youtube-backup/session.js),
 //   and join the two files while they arrive.
 //
-// It also saves Shorts so short that the player gets them whole with its first
+// Some Shorts are so short that the player gets them whole with its first
 // request, before it has a token at all: the server doesn't want one yet.
 
 import { Input, MP4, ReadableStreamSource, WEBM } from "mediabunny";
