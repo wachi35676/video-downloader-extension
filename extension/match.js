@@ -201,6 +201,10 @@ export function match(video, streams) {
   }
   if (!best) return { streams: [], why: "seenUnsure" };
   if (best.surelyTheirs) return { streams: [], why: null };
+  // Feeds load the next clips ahead, and those are often about as long. Where
+  // there are several players, a stream has to be as long as this one's film.
+  const exact = Math.max(0.35, video.duration * 0.003, ...best.film.map((s) => s.slop ?? 0));
+  if (others.length && best.off > exact) return { streams: [], why: "seenUnsure" };
   return { streams: best.film.sort((a, b) => a.unknown - b.unknown || b.master - a.master || b.lines - a.lines || b.time - a.time), why: null };
 }
 

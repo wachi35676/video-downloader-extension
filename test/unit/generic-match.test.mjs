@@ -98,6 +98,12 @@ describe("several players in one frame", () => {
     picks(player({ since: 30_000, ready: 30_500, others: [other()] }), streams, "b");
   });
   test("one stream in two players", () => picks(player({ others: [other()] }), [stream("film")], "film"));
+  test("only a neighbour's stream was seen, and it is nearly as long", () => {
+    const clicked = player({ duration: 13.37, others: [other({ duration: 40 })] });
+    unsure(clicked, [stream("next", { duration: 13.9 })]);
+    picks(clicked, [stream("own", { duration: 13.4 })], "own");
+    picks(player({ duration: 13.37 }), [stream("the only one there is", { duration: 13.9 })], "the only one there is");
+  });
   test("its own stream was missed: not the neighbour's", () => {
     nothing(player({ duration: 60, others: [other({ duration: 61 })] }), [stream("b", { duration: 61 })]);
     nothing(player({ duration: 600, others: [other({ duration: 602.5 })] }), [stream("b", { duration: 602.52 })]);
