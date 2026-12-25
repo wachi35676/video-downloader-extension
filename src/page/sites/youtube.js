@@ -19,8 +19,7 @@ site({
       seen = look(player, location.href);
       ({ id, sure } = decide(seen));
     }
-    // Still not agreed: an embed that was given another video, for one. What
-    // the player itself says is what is on screen.
+    // Still not agreed? What the player itself says is what is on screen.
     if (!id) return null;
     return {
       id: `youtube:${id}`,

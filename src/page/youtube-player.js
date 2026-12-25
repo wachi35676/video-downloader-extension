@@ -3,14 +3,12 @@
 // The answer comes from the player element around the clicked <video>, never
 // from "the page's player": a page holds several (the feed's, the small one,
 // hover previews), and one <video> element shows many Shorts in turn. The
-// page's address only confirms it. It changes a moment before or after the
-// picture does on a swipe, says nothing about the small player and previews,
-// and in an embed names the first video even when the site plays another.
+// page's address only confirms it, where it is about that player at all. On a
+// swipe it changes a moment before or after the picture does.
 
 // "/embed/videoseries?list=…" and "/embed/live_stream?channel=…" have the
 // length of an id without being one.
 const ID = /^(?!videoseries$|live_stream$)[\w-]{11}$/;
-const PAGE_PLAYERS = ["movie_player", "shorts-player"];
 
 export const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 
@@ -25,6 +23,19 @@ export function idFromAddress(href) {
   const u = new URL(href);
   const id = u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/]+)/)?.[1];
   return ID.test(id ?? "") ? id : null;
+}
+
+/**
+ * The video the page's address says this player shows, or null when it says
+ * nothing about it: for previews, for the small player while another page is
+ * open, and in an embed, whose address keeps naming the first video when the
+ * site around it plays another.
+ */
+function addressOf(player, href) {
+  const { pathname } = new URL(href);
+  if (pathname.startsWith("/embed/")) return null;
+  const shorts = pathname.startsWith("/shorts/");
+  return player.id === (shorts ? "shorts-player" : "movie_player") ? idFromAddress(href) : null;
 }
 
 function ask(player, name) {
@@ -43,7 +54,7 @@ export function look(player, href) {
   return {
     playing: valid(playing.video_id),
     loaded: valid(loaded.videoId),
-    address: PAGE_PLAYERS.includes(player.id) ? idFromAddress(href) : null,
+    address: addressOf(player, href),
     advert: !!player.classList?.contains("ad-showing") || ask(player, "getAdState") === 1 || ask(player, "getPresentingPlayerType") === 2,
     short: player.id === "shorts-player" || new URL(href).pathname.startsWith("/shorts/"),
     title: loaded.title || playing.title || "",
