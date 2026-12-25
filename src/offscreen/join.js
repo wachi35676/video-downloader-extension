@@ -395,7 +395,7 @@ export async function joinSegments({ picture, sound, together, skipped = new Set
   async function* pictures() {
     let config = video.config;
     let marked = false; // the parameters were changed once: repeat them from now on
-    let until = 0; // where the last picture ended
+    let until = 0; // the last picture stays at least that long
     for (let i = 0; i < picture.length; i++) {
       const { offset, start, end, fresh, empty } = await clock.at(i);
       if (!empty) {
@@ -420,13 +420,15 @@ export async function joinSegments({ picture, sound, together, skipped = new Set
         // faster, to be in step again at its end.
         const late = until - start > 0.002 && end - until > 0.1 ? until - start : 0;
         const pace = late ? 1 - late / (end - start) : 1;
+        const { last } = span(packets);
         for (const p of packets) {
           const left = end - (p.timestamp + offset);
           const time = end - left * pace;
-          const duration = (p.duration || left) * pace;
+          const duration = (p.duration || (p.timestamp < last ? 0 : left)) * pace;
           const data = extra && p.type === "key" ? joinBytes(extra, p.data) : p.data;
           yield new EncodedPacket(data, p.type, time, duration);
-          until = Math.max(until, time + duration);
+          // How long pictures stay is often said wrongly, by a few milliseconds.
+          until = Math.max(until, time + duration / 2);
         }
       }
       pictureLane.release(i);
