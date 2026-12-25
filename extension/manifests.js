@@ -35,13 +35,21 @@ const resolve = (uri, base) => {
   }
 };
 
+// Chat apps play H.264 and often nothing else. The picture's format from a list
+// of codecs ("avc1.64001f,mp4a.40.2"), null when it does not say.
+const FORMATS = [[/\bavc[1-4]/i, "avc"], [/\b(hvc1|hev1|dvh1|dvhe)/i, "hevc"], [/\bvp0?[89]/i, "vp9"], [/\bav01/i, "av1"]];
+export const formatOf = (codecs) => FORMATS.find(([p]) => p.test(codecs ?? ""))?.[1] ?? null;
+
 /** Distinct heights ("lines": the shorter side), best first. */
 export const linesOf = (sizes) => [...new Set(sizes.map((s) => Math.min(s.width, s.height)).filter((n) => n > 0))].sort((a, b) => b - a);
 
 /**
  * What a manifest says. `text` null: nobody could read it (`unknown`).
- * @returns {Stream} { url, type: "HLS"|"DASH", unknown, master, children, sizes, levels, duration, live, drm, aes, slop, pieces, files }
+ * @returns {Stream} { url, type: "HLS"|"DASH", unknown, master, children, sizes, formats, levels, lines, duration, live, drm, aes, slop, pieces, files }
  *   children  [{ url, video }], the playlists a master names
+ *   sizes     [{ width, height, format }] of its pictures
+ *   formats   of its pictures ("avc", "hevc", "vp9", "av1"), as far as it says
+ *   levels    the lines it comes in, best first; `lines`: what is saved unless somebody asks for another
  *   slop      seconds its length may be off, because the lengths in it are rounded
  *   pieces    [{ url, from, to } | { match, at }]: which address holds which seconds
  *   files     addresses of whole files that are read in ranges
@@ -64,7 +72,11 @@ export function parseManifest(url, text) {
     files: [],
     ...(text && (isMpd ? readMpd(url, text) : readHls(url, text))),
   };
-  return { ...stream, levels: linesOf(stream.sizes) };
+  const formats = stream.formats ?? [...new Set(stream.sizes.map((s) => s.format).filter(Boolean))];
+  const levels = linesOf(stream.sizes);
+  // The offscreen document takes the biggest H.264 picture, if there is one.
+  const [lines = levels[0] ?? 0] = linesOf(stream.sizes.filter((s) => !s.format || s.format === "avc"));
+  return { ...stream, formats, levels, lines };
 }
 
 // --- HLS -----------------------------------------------------------------------
@@ -83,8 +95,9 @@ function readHls(url, text) {
     const sizes = [];
     lines.forEach((line, i) => {
       if (line.startsWith("#EXT-X-STREAM-INF:")) {
-        const [, width, height] = attributes(line).RESOLUTION?.match(/^(\d+)x(\d+)/i) ?? [];
-        if (width) sizes.push({ width: +width, height: +height });
+        const { RESOLUTION, CODECS } = attributes(line);
+        const [, width, height] = RESOLUTION?.match(/^(\d+)x(\d+)/i) ?? [];
+        if (width) sizes.push({ width: +width, height: +height, format: formatOf(CODECS) });
         const uri = lines.slice(i + 1).find((l) => l && !l.startsWith("#"));
         if (uri) children.push({ url: resolve(uri, url), video: true });
       } else if (line.startsWith("#EXT-X-MEDIA:")) {
@@ -110,8 +123,12 @@ function readHls(url, text) {
       length = null;
     }
   }
+  const every = (ending) => pieces.length > 0 && pieces.every((p) => ending.test(p.url));
   return {
     duration: at || null,
+    // Newer formats are never put into .ts files.
+    formats: every(/\.ts$/i) ? ["avc"] : [],
+    text: every(/\.(vtt|webvtt|srt|ttml)$/i), // subtitles, not a film
     slop: rounded === pieces.length ? rounded * 0.5 : 0,
     // Ranges of one file: the address does not tell which part was read.
     pieces: ranged ? [] : pieces,
@@ -171,7 +188,7 @@ function readMpd(url, text) {
       const reps = all(set, "Representation");
       const kind = set.a.contentType ?? (set.a.mimeType ?? reps[0]?.a.mimeType ?? "").split("/")[0];
       const video = kind === "video" || (!kind && reps.some((r) => r.a.width));
-      sets.push({ video, locked: [set, ...reps].some((n) => all(n, "ContentProtection").length), sizes: reps.map((r) => ({ width: +(r.a.width ?? set.a.width) || 0, height: +(r.a.height ?? set.a.height) || 0 })) });
+      sets.push({ video, locked: [set, ...reps].some((n) => all(n, "ContentProtection").length), sizes: reps.map((r) => ({ width: +(r.a.width ?? set.a.width) || 0, height: +(r.a.height ?? set.a.height) || 0, format: formatOf(r.a.codecs ?? set.a.codecs) })) });
       if (!video) continue;
       for (const rep of reps) {
         const at = base(rep, base(set, periodBase));

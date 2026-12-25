@@ -322,8 +322,10 @@ function tags(entry) {
 
 // --- Quality ------------------------------------------------------------------
 // The menu lists the resolutions the video really has, best first, then audio
-// only. The choice is remembered as "best" (the top entry), "audio", or a
-// maximum ("720"), which picks the best resolution up to it on other videos.
+// only. The choice is remembered as "best", "audio", or a maximum ("720"),
+// which picks the best resolution up to it on other videos. "best" is what the
+// button on the video saves: the most lines in H.264, which plays everywhere;
+// more lines may be on offer in other formats.
 
 let qualityChoice = "best";
 try {
@@ -343,19 +345,17 @@ function qualitySelect(entry) {
   // #endif
   const lines = Math.min(entry.width ?? entry.video?.width, entry.height ?? entry.video?.height) || entry.lines;
   if (!levels.length && lines) levels = [lines];
-  const label = (c) => (c === "audio" ? msg("qualityAudio") : c === "best" ? (levels.length ? `${levels[0]}p` : msg("qualityBest")) : `${c}p`);
+  const usual = entry.manifest?.lines || levels[0];
+  const label = (c) => (c === "audio" ? msg("qualityAudio") : c === "best" ? (usual ? `${usual}p` : msg("qualityBest")) : `${c}p`);
   // What only the page itself can read is taken as it is.
   const inPage = entry.kind === "page" || entry.url?.startsWith("blob:");
-  const choices = ["best", ...levels.slice(1).map(String), ...(inPage ? [] : ["audio"])];
+  const value = (n) => (n == null || n === usual ? "best" : String(n));
+  const choices = [...(levels.length ? levels.map(value) : ["best"]), ...(inPage ? [] : ["audio"])];
   const select = el("select", { className: "quality", title: msg("qualityTip") }, ...choices.map((c) => el("option", { value: c, textContent: label(c) })));
   // A remembered maximum picks the best level up to it, else the smallest.
   const max = Number(qualityChoice);
-  select.value =
-    qualityChoice === "audio" || qualityChoice === "best"
-      ? qualityChoice
-      : levels[0] <= max
-        ? "best"
-        : String(levels.find((n) => n <= max) ?? levels.at(-1) ?? "best");
+  const wanted = max ? value(levels.find((n) => n <= max) ?? levels.at(-1)) : qualityChoice;
+  select.value = choices.includes(wanted) ? wanted : "best";
   select.addEventListener("change", () => {
     qualityChoice = select.value;
     chrome.storage.local.set({ quality: qualityChoice }).catch(() => {});

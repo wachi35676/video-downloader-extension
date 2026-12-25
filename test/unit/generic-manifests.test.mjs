@@ -179,3 +179,21 @@ describe("the same stream under another address", () => {
     assert.ok(!same("a/m.m3u8", "b/m.m3u8"));
   });
 });
+
+test("picture formats: what is saved by default is the biggest H.264 size", () => {
+  const line = (w, h, codecs) => `#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=${w}x${h}${codecs ? `,CODECS="${codecs}"` : ""}\n${h}-${codecs?.slice(0, 4)}.m3u8\n`;
+  const of = (...lines) => parseManifest("https://x.example/m.m3u8", `#EXTM3U\n${lines.join("")}`);
+  const mixed = of(line(3840, 2160, "av01.0.12M.08,mp4a.40.2"), line(1920, 1080, "avc1.640028,mp4a.40.2"), line(1280, 720, "avc1.64001f,mp4a.40.2"));
+  assert.deepEqual([mixed.formats, mixed.levels, mixed.lines], [["av1", "avc"], [2160, 1080, 720], 1080]);
+  const silent = of(line(1280, 720));
+  assert.deepEqual([silent.formats, silent.lines], [[], 720]);
+  const hevc = of(line(1280, 720, "hvc1.1.6.L93.B0"));
+  assert.deepEqual([hevc.formats, hevc.lines], [["hevc"], 720]);
+  const dash = parseManifest("https://x.example/m.mpd", '<MPD type="static" mediaPresentationDuration="PT10S"><Period><AdaptationSet mimeType="video/webm" codecs="vp09.00.51.08"><Representation id="1" width="3840" height="2160"/></AdaptationSet><AdaptationSet mimeType="video/mp4"><Representation id="2" codecs="avc1.640028" width="1920" height="1080"/></AdaptationSet></Period></MPD>');
+  assert.deepEqual([dash.formats, dash.levels, dash.lines], [["vp9", "avc"], [2160, 1080], 1080]);
+});
+
+test("a playlist of .ts files is H.264, one of subtitles is no film", () => {
+  const list = (ending) => parseManifest("https://x.example/m.m3u8", `#EXTM3U\n#EXTINF:4,\na.${ending}\n#EXTINF:4,\nb.${ending}?x=1\n#EXT-X-ENDLIST\n`);
+  assert.deepEqual([list("ts").formats, list("m4s").formats, list("vtt").text, list("ts").text], [["avc"], [], true, false]);
+});

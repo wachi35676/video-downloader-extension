@@ -12,7 +12,7 @@
 // and lets the facts decide (match.js). When they do not, there is no answer.
 
 import { askPlayers, findInside, joinParts, keepPart, measure, openBlob, readPart, readTexts, run } from "./in-page.js";
-import { bare, isManifest, isStreamType, isStreamUrl, parseManifest, sameStream } from "./manifests.js";
+import { bare, formatOf, isManifest, isStreamType, isStreamUrl, parseManifest, sameStream } from "./manifests.js";
 import { fetchedFiles, match, sameLength, wholeFilms } from "./match.js";
 
 export { isStreamType, isStreamUrl, sameStream } from "./manifests.js";
@@ -97,7 +97,7 @@ export async function recorded(video, { tabId, frameId }, documentId) {
   const { streams = {}, media = {} } = await chrome.storage.session.get(["streams", "media"]);
   // A frame that went on to another page keeps its number, not its documentId.
   const mine = (r) => (r.documentId && documentId ? r.documentId === documentId : r.frameId === frameId);
-  const gone = (r) => r.frameId === frameId && !mine(r);
+  const gone = (r) => !mine(r) && (r.frameId === frameId || r.old);
   const worker = (r) => r.initiator === originOf(video.frameUrl) && r.time >= video.opened;
 
   const manifests = [];
@@ -159,7 +159,7 @@ async function readAll(frame, entries, requests = []) {
     const variants = taken(m).map(parse).filter((v) => !v.unknown);
     if (!variants.length) continue;
     const [v] = variants;
-    Object.assign(m, { live: v.live, duration: v.duration, slop: v.slop, aes: m.aes || v.aes, drm: m.drm || v.drm, pieces: variants.flatMap((x) => x.pieces), files: variants.flatMap((x) => x.files) });
+    Object.assign(m, { live: v.live, duration: v.duration, slop: v.slop, formats: m.formats.length ? m.formats : v.formats, aes: m.aes || v.aes, drm: m.drm || v.drm, pieces: variants.flatMap((x) => x.pieces), files: variants.flatMap((x) => x.files) });
   }
   for (const s of streams) {
     const used = [s.url, ...(s.master ? taken(s) : [])].filter((url) => cache.has(url));
@@ -170,8 +170,11 @@ async function readAll(frame, entries, requests = []) {
 
 // --- Files -----------------------------------------------------------------------
 
-// MP4 with H.264, which every chat app plays, as far as type and name tell.
-const playsAnywhere = ({ url, type = "" }) => !/webm|ogg|matroska|flv|hvc1|hev1|hevc|av01|vp0?[89]|dvh/i.test(type) && !/\.(webm|ogv|mkv|avi|flv)$|(hevc|[hx]265|av1|vp9)(?![a-z\d])/i.test(bare(url));
+// The files are for sending to people, and many chat apps play MP4 with H.264
+// and nothing else. Is it that, as far as type and name tell? (An MP4 that does
+// not say what is in it has H.264.) Takes files, and streams from manifests.js.
+const playsAnywhere = ({ url, type = "", formats }) =>
+  formats ? !formats.length || formats.includes("avc") : [null, "avc"].includes(formatOf(type)) && !/webm|ogg|matroska|flv/i.test(type) && !/\.(webm|ogv|mkv|avi|flv)$|(hevc|[hx]265|av1|vp9)(?![a-z\d])/i.test(bare(url));
 
 const best = (a, b) => playsAnywhere(b) - playsAnywhere(a) || b.lines - a.lines;
 const asFile = ({ url, width, height, duration }) => ({ kind: "file", url, ...(width && { width, height }), ...lengthOf({ duration }) });
@@ -304,12 +307,14 @@ async function streamsFor(video, frame, hints, record, heldText) {
   const clear = found.streams.filter((s) => !s.drm);
   if (found.streams.length && !clear.length) return { why: "seenProtected", streams: found.streams };
   if (video.protected && !clear.some((s) => !s.unknown)) return { why: "seenProtected" };
+  if (clear.length) clear.unshift(...(await betterStreams(video, frame, hints, clear[0], read)));
   const options = await streamOptions(frame, clear);
 
   // One plain file of the same film is simpler than a stream, if it is no smaller.
-  const lines = clear[0]?.levels[0] ?? 0;
-  const files = await otherFiles(video, frame, hints, (h) => (h.by === "script" ? !options.length : !h.lines || h.lines >= lines));
-  const good = files.filter((f) => playsAnywhere(f) && f.lines >= lines);
+  const now = clear[0] ?? { formats: ["none"], lines: 0 };
+  const simpler = (f) => best(f, now) <= 0;
+  const files = await otherFiles(video, frame, hints, (h) => (h.by === "script" ? !options.length : simpler({ ...h, lines: h.lines || Infinity })));
+  const good = files.filter((f) => playsAnywhere(f) && simpler(f));
   options.unshift(...good.map(asFile));
   options.push(...files.filter((f) => !good.includes(f)).map(asFile));
 
@@ -319,10 +324,26 @@ async function streamsFor(video, frame, hints, record, heldText) {
   return { options, streams: clear, why: found.why ?? whole.why ?? (inPieces(video) ? "seenPieces" : null) };
 }
 
+/**
+ * The same film in another stream that the player's own settings name: in
+ * H.264 where the browser took AV1 (New York Times), or in more lines.
+ */
+async function betterStreams(video, frame, hints, now, read) {
+  const named = hints.filter((h) => NEAR.includes(h.by) && isWeb(h.url) && (isStreamUrl(h.url) || isStreamType(h.type)) && !sameStream(h.url, now.url));
+  if (!named.length || now.unknown || now.live) return [];
+  const mine = (s) => !s.unknown && !s.live && !s.drm && !s.text && !now.children.some((c) => sameStream(c.url, s.url)) && sameLength(s.duration, now.duration);
+  const others = (await read(named.slice(0, 6).map(({ url }) => ({ url })))).filter(mine);
+  // A playlist of one size does not say which: the browser plays it, so ask that.
+  const silent = others.filter((s) => !s.levels.length);
+  const facts = silent.length ? await run(frame, measure, [silent.map((s) => s.url), 4000]) : [];
+  silent.forEach((s, i) => facts?.[i]?.width && (s.levels = [(s.lines = Math.min(facts[i].width, facts[i].height))]));
+  return others.filter((s) => best(s, now) < 0).sort((a, b) => best(a, b) || b.formats.length - a.formats.length);
+}
+
 async function streamOptions(frame, streams) {
   const options = await Promise.all(
     streams.slice(0, 4).map(async (s) => {
-      const option = { kind: "stream", url: s.url, ...(s.live ? { live: true } : lengthOf(s)), ...(s.levels[0] && { lines: s.levels[0] }) };
+      const option = { kind: "stream", url: s.url, ...(s.live ? { live: true } : lengthOf(s)), ...(s.lines && { lines: s.lines }) };
       const own = { ...option, texts: s.texts };
       if (s.made) return [own];
       if (s.live || !s.texts[s.url]) return [option];

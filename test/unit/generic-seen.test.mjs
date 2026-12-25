@@ -151,6 +151,13 @@ describe("a stream", () => {
     assert.deepEqual(await ask(video()).then(({ options, why }) => [options, why]), [[], "seenNothing"]);
   });
 
+  test("of another frame in an earlier view: not ours, though the length fits", async () => {
+    const url = "https://cdn.example/before/index.m3u8";
+    browser({ net: { [url]: playlist(60) }, streams: [{ url, frameId: 5, documentId: "OTHER", old: true }] });
+    assert.deepEqual(urls(await ask(video())), []);
+    browser({ net: { [url]: playlist(60) }, streams: [{ url, frameId: 5, documentId: "OTHER" }] });
+    assert.deepEqual(urls(await ask(video()))[0], `stream ${url}`);
+  });
   test("loaded by a worker of the site: only with the right length", async () => {
     const workers = [{ url: `${base}/master.m3u8`, initiator: "https://site.example", first: NOW + 100, time: NOW + 100 }];
     browser({ net, workers });
@@ -216,5 +223,38 @@ describe("names", () => {
   test("a frame with a real title keeps it", async () => {
     browser({ outer: { title: "Lesson 4" } });
     assert.equal((await ask({ ...framed({ page: "Kneading" }), title: "Kneading" }, 3)).title, "Kneading");
+  });
+});
+
+describe("pictures that chat apps play", () => {
+  // New York Times: the browser took the first <source>.
+  const at = "https://vp.example/video";
+  const one = (seconds, ending) => `#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:9\n${Array.from({ length: seconds / 8 }, (_, i) => `#EXTINF:8.000,\nx-${i}.${ending}\n`).join("")}#EXT-X-ENDLIST\n`;
+  const net = {
+    [`${at}/hlsfmp4/1_wg_av1-1080p/master.m3u8`]: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2707111,RESOLUTION=608x1080,CODECS="av01.0.04M.08,mp4a.40.2"\n${at}/media/1_wg_av1-1080p.m3u8\n`,
+    [`${at}/media/1_wg_av1-1080p.m3u8`]: one(80, "fmp4"),
+    [`${at}/hlsfmp4/1_wg/index-f1-v1-a1.m3u8`]: one(80, "m4s"),
+    [`${at}/hls/1_wg/index-f1-v1-a1.m3u8`]: one(80, "ts"),
+  };
+  const [av1, , fragments, ts] = Object.keys(net);
+  const source = (url, type) => ({ url, type, lines: 0, by: "source" });
+  const sources = [source(av1, 'video/mp4; codecs="av01.0.04M.08, mp4a.40.2"'), source(fragments, "application/vnd.apple.mpegurl"), source(ts, "application/vnd.apple.mpegurl"), source(`${at}/1_wg_av1-1080p.mp4`, 'video/mp4; codecs="av01.0.04M.08, mp4a.40.2"')];
+  const playing = (more) => video({ src: av1, streamed: false, duration: 80, width: 608, height: 1080, addresses: sources, ...more });
+  const known = { [ts]: [80, 608, 1080], [fragments]: [80, 608, 1080], [`${at}/1_wg_av1-1080p.mp4`]: [80, 608, 1080] };
+
+  test("H.264 from another <source> before the AV1 that plays", async () => {
+    browser({ net, streams: [{ url: av1 }], files: known });
+    const { options } = await ask(playing());
+    const inOrder = options.filter((o) => !o.texts).map((o) => `${o.kind} ${o.url}`);
+    assert.deepEqual(inOrder, [`stream ${ts}`, `stream ${fragments}`, `stream ${av1}`]);
+  });
+  test("… unless it lasts longer: that is another film", async () => {
+    browser({ net: { ...net, [ts]: one(88, "ts"), [fragments]: one(88, "m4s") }, streams: [{ url: av1 }], files: known });
+    assert.equal(urls(await ask(playing()))[0], `stream ${av1}`);
+  });
+  test("a plain H.264 file before an AV1 stream, even if it is smaller", async () => {
+    const mp4 = `${at}/1_wg_480p.mp4`;
+    browser({ net, streams: [{ url: av1 }], files: { [mp4]: [80, 270, 480] } });
+    assert.equal(urls(await ask(playing({ addresses: [sources[0], source(mp4, "video/mp4")] })))[0], `file ${mp4}`);
   });
 });

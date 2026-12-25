@@ -190,6 +190,9 @@ describe("requests from somewhere else", () => {
 
 describe("what the page's player says", () => {
   test("decides between equals", () => picks(player({ others: [other()] }), [stream("a"), stream("b", { named: true })], "b"));
+  test("nobody could read the one it names: one that fits is better", () => picks(player(), [stream("named", { named: true, unknown: true, duration: null, sizes: [] }), stream("film")], "film"));
+  test("… but it is better than another one nobody could read", () =>
+    picks(player(), [stream("a", { unknown: true, duration: null, sizes: [] }), stream("b", { named: true, unknown: true, duration: null, sizes: [] })], "b"));
   test("is not believed against the length", () => picks(player(), [stream("a"), stream("b", { named: true, duration: 300 })], "a"));
 });
 
