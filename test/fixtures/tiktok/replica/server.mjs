@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { ROOT } from "../../../kit.mjs";
 import { inReact } from "../../../react/versions.mjs";
+import { embedded } from "../embedded.mjs";
 
 const home = path.join(ROOT, ".test", "tiktok-replica");
 const DAY = 86400;
@@ -117,12 +118,14 @@ export async function serveTikTok() {
       return send(206, "video/mp4", bytes.subarray(from, to + 1), { ...cors, "content-range": `bytes ${from}-${to}/${bytes.length}` });
     }
     if (url.hostname === "blog.example") return send(200, "text/html", `<!doctype html><title>A blog</title><h1>Seen today</h1><iframe width="360" height="640" allow="autoplay" src="https://www.tiktok.com${url.pathname}"></iframe>`);
-    const head = { "set-cookie": "tt_chain_token=replica; Domain=.tiktok.com; Path=/; Secure; HttpOnly; SameSite=Lax" };
+    const embeds = /^\/(embed|player)\//.test(url.pathname);
+    const head = { "set-cookie": `tt_chain_token=replica; Domain=.tiktok.com; Path=/; Secure; HttpOnly; SameSite=${embeds ? "None" : "Lax"}` };
     if (url.pathname === "/page.js") return void pageScript().then((text) => send(200, "text/javascript", text));
     if (url.pathname === "/api/recommend/item_list/") return send(200, "application/json", JSON.stringify({ itemList: Object.values(posts) }));
+    if (url.pathname === "/player/api/v1/items") return send(200, "application/json", JSON.stringify({ items: Object.values(posts).filter(({ id }) => id === url.searchParams.get("item_ids")).map(embedded) }));
     const post = Object.values(posts).find(({ id }) => url.pathname.endsWith(`/video/${id}`));
     if (post) return send(200, "text/html", page({ "webapp.video-detail": { itemInfo: { itemStruct: post } } }), head);
-    if (["/foryou", "/explore"].includes(url.pathname)) return send(200, "text/html", page({}), head);
+    if (["/foryou", "/explore"].includes(url.pathname) || embeds) return send(200, "text/html", page({}), head);
     send(404, "text/plain", "");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
