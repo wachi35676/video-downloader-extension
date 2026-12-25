@@ -73,9 +73,10 @@ test("the replies it reads, and those it leaves alone", async () => {
     "https://x.com/i/api/2/notifications/all.json?x=1",
     "https://x.com/i/api/1.1/dm/inbox_initial_state.json",
     "https://cdn.syndication.twimg.com/tweet-result?id=1&token=a",
+    "https://next-month.example/graphql/abc/HomeTimeline",
     "/i/api/graphql/abc/HomeTimeline",
   ];
-  const left = ["https://api.x.com/live_pipeline/events?topic=1", "https://grok.x.com/2/grok/add_response.json", "https://x.com/i/api/1.1/jot/client_event.json", "https://notx.com/i/api/graphql/abc/HomeTimeline", "https://example.com/?https://x.com/i/api/graphql/a"];
+  const left = ["https://api.x.com/live_pipeline/events?topic=1", "https://grok.x.com/2/grok/add_response.json", "https://x.com/i/api/1.1/jot/client_event.json", "https://example.com/?https://x.com/i/api/graphql/a"];
   const cases = [...read, ...left];
   for (const [i, url] of cases.entries()) {
     const id = String(9000 + i);
