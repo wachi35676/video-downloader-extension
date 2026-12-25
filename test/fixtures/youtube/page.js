@@ -1,10 +1,9 @@
 // The stand-in's pages: a player element with YouTube's functions on it, and
 // the requests that player makes. `SITE` comes from site.mjs.
 //
-// Address options: late=<ms>   when the player has its real token (from the page's start; default 1200)
-//                  never       it never gets one
-//                  once        a Short loaded ahead is not asked for again when it comes on screen
-//                  still       it sends nothing at all (a poster, not started)
+// Address options: late=<ms>   when the player's real token is ready (from the page's start; default 1200)
+//                  never       it never is
+//                  paused      the video stands still at its first picture
 //                  advert=<ms> an advert plays in front that long
 //                  small       the small player, while the address is another page's
 //                  build       the page runs another build of the player script than base.js (read in site.mjs)
@@ -15,24 +14,22 @@ const realAt = "never" in options ? Infinity : Number(options.late ?? 1200);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-function send(v, real) {
-  if ("still" in options) return;
-  fetch(`https://rr1---sn-stand-in.googlevideo.com/videoplayback?expire=1&id=o-${v.id}&sabr=1&c=WEB&rn=${Math.random()}`, { method: "POST", body: bytes(v.requests[real ? "real" : "cold"]) }).catch(() => {});
+// As seen on the real site (25 December 2026): the first answer holds 20
+// seconds, and the player asks for more when less than 15 are left. It sends
+// the token it has at that moment, so the real one appears after 5 seconds of
+// play, and never for a video that is over within the first 20.
+const FIRST = 20;
+const RESERVE = 15;
+const loaded = new Map(); // video id -> seconds of it that the player has
+
+function send(v) {
+  const token = Date.now() - started >= realAt ? "real" : "cold";
+  fetch(`https://rr1---sn-stand-in.googlevideo.com/videoplayback?expire=1&id=o-${v.id}&sabr=1&c=WEB&rn=${Math.random()}`, { method: "POST", body: bytes(v.requests[token]) }).catch(() => {});
 }
-const asked = new Map(); // video id -> was that with the real token?
-/**
- * A player asks at once with the token it has, and again when its real one is
- * there. Neighbours are asked for once, ahead of time; with `once`, not again
- * when they come on screen.
- */
-async function ask(v, onScreen) {
-  const real = Date.now() - started >= realAt;
-  if (asked.get(v.id) || (asked.has(v.id) && (!onScreen || "once" in options))) return;
-  asked.set(v.id, real);
-  send(v, real);
-  if (real || !onScreen || realAt === Infinity) return;
-  await wait(realAt - (Date.now() - started));
-  if (!asked.get(v.id)) asked.set(v.id, true), send(v, true);
+function load(v) {
+  if (loaded.has(v.id)) return;
+  loaded.set(v.id, Math.min(FIRST, v.seconds));
+  send(v);
 }
 
 function makePlayer(id) {
@@ -42,20 +39,30 @@ function makePlayer(id) {
   el.innerHTML = '<div class="html5-video-container"><video class="video-stream html5-main-video" loop muted autoplay playsinline></video></div>';
   const video = el.querySelector("video");
   let shown = null; // what the player says it is playing
-  let loaded = null; // the video the page asked for
+  let wanted = null; // the video the page asked for
+  // The picture comes in one piece here, whatever the player would have of it.
+  Object.defineProperty(video, "buffered", { get: () => ({ length: loaded.has(shown?.id) ? 1 : 0, start: () => 0, end: () => loaded.get(shown.id) }) });
+  video.addEventListener("timeupdate", () => {
+    const has = loaded.get(shown?.id);
+    if (!has || has >= shown.seconds || has - video.currentTime >= RESERVE) return;
+    loaded.set(shown.id, shown.seconds);
+    send(shown);
+  });
   Object.assign(el, {
     getVideoData: () => ({ video_id: shown?.id, title: shown?.title, author: shown?.author, isLive: false }),
-    getPlayerResponse: () => loaded?.response ?? null,
+    getPlayerResponse: () => wanted?.response ?? null,
     getAdState: () => (shown === advert ? 1 : -1),
     getPresentingPlayerType: () => (shown === advert ? 2 : 1),
     getAvailableQualityData: () => [{ qualityLabel: "1080p" }, { qualityLabel: "720p" }],
     async show(v, front) {
-      loaded = v;
+      wanted = v;
       shown = front ?? v;
+      load(shown);
       el.classList.toggle("ad-showing", !!front);
       const data = await (await fetch(`https://www.youtube.com/play/${shown.id}`)).blob();
-      if (loaded !== v) return;
+      if (wanted !== v || shown !== (front ?? v)) return;
       video.src = URL.createObjectURL(data);
+      if ("paused" in options) return void (video.autoplay = false);
       video.play().catch(() => {});
     },
   });
@@ -78,23 +85,19 @@ if (kind === "shorts") {
     if (first) await wait(120);
     if (at !== to) return;
     player.show(v);
-    ask(v, true);
-    for (const next of videos.slice(at + 1, at + 3)) ask(next, false);
+    for (const next of videos.slice(at + 1, at + 3)) load(next);
     if (!first) await wait(120), at === to && address();
   };
   addEventListener("keydown", (e) => (e.key === "ArrowDown" ? go(at + 1) : e.key === "ArrowUp" ? go(at - 1) : null));
   player.show(videos[at]);
-  ask(videos[at], true);
-  for (const next of videos.slice(at + 1, at + 3)) ask(next, false);
+  for (const next of videos.slice(at + 1, at + 3)) load(next);
 } else {
   const [v] = videos;
   const player = makePlayer(kind === "home" ? "inline-preview-player" : "movie_player");
   if (options.advert) {
-    ask(advert, true);
     player.show(v, advert);
     setTimeout(() => player.show(v), Number(options.advert));
   } else player.show(v);
-  ask(v, true);
   if ("small" in options) {
     document.body.classList.add("small");
     history.pushState({}, "", "/feed/trending");

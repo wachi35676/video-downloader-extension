@@ -166,10 +166,17 @@ function readYouTubePage(id) {
   const client = config("INNERTUBE_CONTEXT")?.client;
   if (!client) return null;
   let reply;
+  let advert = false;
+  let more; // will its player ask for more of the video?
   for (const player of document.querySelectorAll(".html5-video-player")) {
     try {
       const loaded = player.getPlayerResponse?.();
-      if (loaded?.videoDetails?.videoId === id) reply = loaded;
+      if (loaded?.videoDetails?.videoId !== id) continue;
+      reply = loaded;
+      advert ||= player.classList.contains("ad-showing");
+      const { buffered, duration, paused } = player.querySelector("video");
+      const whole = buffered.length === 1 && buffered.start(0) < 0.5 && buffered.end(0) > duration - 0.5;
+      more ||= advert || !(whole || paused);
     } catch {}
   }
   const script = config("PLAYER_JS_URL") ?? document.querySelector('script[src*="/s/player/"]')?.src;
@@ -178,6 +185,8 @@ function readYouTubePage(id) {
     playerId: script?.match(/\/player\/([\w-]+)\//)?.[1] ?? null,
     signatureTimestamp: config("STS") ?? null,
     playable: reply?.playabilityStatus?.status === "OK",
+    advert,
+    more: more ?? true,
     formats: (reply?.streamingData?.adaptiveFormats ?? []).map((f) => [f.itag, f.lastModified]),
   };
 }

@@ -31,7 +31,8 @@ Platform.shim.eval = (data) => callSandbox("eval", { code: data.output });
 const CLIENT = "MWEB";
 const LIVE_CLIENT = "ANDROID";
 const CONNECTIONS = 4;
-// The player has its real token a few seconds after the page opened. Until
+// The player shows its real token when it asks for more: after 5 seconds of
+// play, as its first answer holds 20 seconds and it keeps 15 in reserve. Until
 // then it uses a stand-in, which googlevideo serves only this much for.
 const TOKEN_WAIT = 10_000;
 const STAND_IN_BYTES = 1_000_000;
@@ -111,7 +112,7 @@ const pageOf = ({ tabId, frameId }, id) => Promise.race([askWorker({ type: "yout
  * (if the stream has one) for a fresh DASH manifest address, and `dvr`: can it
  * be recorded from its start?
  */
-async function open(id, page, tabId, signal) {
+async function open(id, page, { tabId, signal, look }) {
   // The page knows the script's number, so the first save after YouTube changed
   // its player need not wait for the script to be loaded and taken apart.
   const version = (await Promise.race([playerScript(page?.playerId).catch(() => null), wait(250)]))?.signature_timestamp || page?.signatureTimestamp;
@@ -123,7 +124,7 @@ async function open(id, page, tabId, signal) {
   const problem = problemOf(info.playability_status);
   if (problem) throw problem;
   const live = info.basic_info.is_live ? await openLive(info, ask, known?.token) : null;
-  return { page, info, tokenFor, live, version, ask };
+  return { page, look, info, tokenFor, live, version, ask };
 }
 
 async function openLive(info, ask, token) {
@@ -150,15 +151,26 @@ async function openLive(info, ask, token) {
   };
 }
 
-/** The token googlevideo wants for `parts`, as soon as the page's player has it. */
-async function waitForToken({ page, tokenFor }, all, parts, signal) {
+/**
+ * The token googlevideo wants for `parts`, as soon as the page's player shows
+ * it. A player that is paused, or that has the whole video (a Short under 20
+ * seconds), asks for no more: nothing to wait for then, only the second way is
+ * left (backup()). While an advert runs, the video's turn is still to come.
+ */
+async function waitForToken({ page, look, tokenFor }, all, parts, signal) {
   const files = [...(page?.files ?? []), ...all.map((f) => fileName(f.itag, f.last_modified_ms))];
   const small = parts.every((f) => f.content_length <= STAND_IN_BYTES);
-  for (const until = Date.now() + TOKEN_WAIT; ; await wait(150)) {
+  let now = page;
+  let looked = Date.now();
+  for (let until = looked + TOKEN_WAIT; ; await wait(150)) {
     signal.throwIfAborted();
     const found = await tokenFor(files);
     if (found?.real || (found && small)) return found.token;
-    if (Date.now() > until) throw new UserError("yt_errNoToken");
+    if (now?.more === false || Date.now() > until) throw new UserError("yt_errNoToken");
+    if (now?.advert) until = Date.now() + TOKEN_WAIT;
+    if (Date.now() - looked < 1000) continue;
+    now = await look();
+    looked = Date.now();
   }
 }
 
@@ -245,9 +257,10 @@ export async function saveYouTube(job, request) {
   const { signal } = job.net;
   const id = new URL(url).searchParams.get("v");
   if (!id) throw new UserError("yt_errNoId");
-  const page = await pageOf(request, id);
+  const look = () => pageOf(request, id);
+  const page = await look();
   try {
-    const video = await open(id, page, tabId, signal);
+    const video = await open(id, page, { tabId, signal, look });
     return video.live ? { live: video.live } : await download(job, video, quality);
   } catch (e) {
     signal.throwIfAborted();
