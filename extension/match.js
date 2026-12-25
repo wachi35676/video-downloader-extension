@@ -7,7 +7,7 @@
 // contradict each other decide nothing: then the answer is "can't tell".
 // Saving a neighbour's video is worse than saving none.
 
-import { bare, sameStream } from "./manifests.js";
+import { bare, names, sameStream } from "./manifests.js";
 
 const SLACK = 400; // ms between clocks
 const LEAD = 2000; // ms before a player loads in which the page may already ask for its manifest
@@ -19,8 +19,8 @@ export const sameLength = (a, b, slack = Math.max(0.6, b * 0.01)) => a > 0 && b 
 export function clash(stream, load) {
   if (stream.first && load.ready && stream.first > load.ready + SLACK) return "late";
   if (stream.unknown) return null;
-  if (load.live) return stream.live ? null : "length";
-  // Players of a live stream often show a length that just grows.
+  if (load.live || load.growing) return stream.live ? null : "length";
+  // Players of a live stream may show a length, too: the one so far.
   if (stream.live || !load.duration || !stream.duration) return null;
   return near(stream, load.duration) ? null : "length";
 }
@@ -82,7 +82,7 @@ const FORMAT = /^(master|index|main|playlist|manifest|stream|video|prog_index|ch
 // server's copy, the parts of a master nobody could read.
 function sameFilm(a, b, unread) {
   if (sameStream(a.url, b.url)) return true;
-  if (a.children.some((c) => sameStream(c.url, b.url)) || b.children.some((c) => sameStream(c.url, a.url))) return true;
+  if (names(a, b.url) || names(b, a.url)) return true;
   if (a.unknown || b.unknown || a.live !== b.live) return false;
   if (!a.live && !(a.duration && b.duration && Math.abs(a.duration - b.duration) < 0.5)) return false;
   if (a.children.some((c) => b.children.some((d) => bare(c.url) === bare(d.url)))) return true;
@@ -134,9 +134,8 @@ function beats(a, b) {
  * master any other live playlist is one of its parts too.
  */
 export function wholeFilms(streams) {
-  const children = streams.flatMap((s) => s.children);
   const liveMaster = streams.some((s) => s.master && s.live);
-  return streams.filter((s) => s.master || !(s.text || children.some((c) => sameStream(c.url, s.url)) || (liveMaster && s.live && s.type === "HLS" && !s.named)));
+  return streams.filter((s) => s.master || !(s.text || streams.some((m) => names(m, s.url)) || (liveMaster && s.live && s.type === "HLS" && !s.named)));
 }
 
 /**
@@ -151,7 +150,7 @@ export function match(video, streams) {
   let left = wholeFilms(streams).filter((s) => !clash(s, video));
   if (left.some((s) => s.named && !s.unknown)) left = left.filter((s) => s.named);
   // From another frame, or from a worker nobody can place: only with proof.
-  left = left.filter((s) => !s.elsewhere || s.named || off(s, video) != null || (s.live && video.live));
+  left = left.filter((s) => !s.elsewhere || s.named || off(s, video) != null || (s.live && (video.live || video.growing)));
   if (!left.length) return { streams: [], why: null };
 
   // One film each, with the best that can be said for any of its addresses.

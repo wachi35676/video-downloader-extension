@@ -9,7 +9,7 @@
   const show = (video, bytes) => (video.src = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" })));
   show($("#a"), await get("/m/film.mp4"));
   show($("#b"), (await get("/xor/red.mp4")).map((b) => b ^ 0x5a));
-  const url = show($("#c"), await get("/m/green.mp4"));
+  const url = show($("#c"), await get("/m/advert.mp4"));
   $("#c").addEventListener("loadeddata", () => URL.revokeObjectURL(url), { once: true });
   ready($("#a"), $("#b"), $("#c"));
 </script>

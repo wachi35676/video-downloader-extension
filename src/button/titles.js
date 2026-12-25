@@ -18,11 +18,25 @@ const label = (text) => {
 
 const meta = (name) => clean(document.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.content);
 
-// What this site calls itself.
+// What this site calls itself. Many say it nowhere but in the tab's title,
+// after the headline: "Five minute bread | The Baker's Notebook".
 function siteNames() {
   const host = location.hostname.replace(/^www\d*\./, "").split(".");
   const short = host.length > 2 && host.at(-2).length <= 3 ? host.at(-3) : host.at(-2); // bbc.co.uk
-  return [meta("og:site_name"), meta("application-name"), short, host.join(".")].filter(Boolean).map(letters).filter((n) => n.length > 1);
+  const heads = document.querySelectorAll("h1");
+  const added = afterHeadline(document.title, [meta("og:title"), meta("twitter:title"), heads.length === 1 ? heads[0].textContent : null]);
+  return [meta("og:site_name"), meta("application-name"), added, short, host.join(".")].filter(Boolean).map(letters).filter((n) => n.length > 1);
+}
+
+/** What `title` has after one of these headlines and a mark, or null. */
+export function afterHeadline(title, headlines) {
+  const all = clean(title) ?? "";
+  for (const headline of headlines.map(clean)) {
+    if (!headline || headline.length < 4 || !all.startsWith(headline)) continue;
+    const added = all.slice(headline.length).match(/^\s*[-|–—:·•»›]\s*(.+)$/)?.[1];
+    if (added && added.split(" ").length <= 6) return added;
+  }
+  return null;
 }
 
 const EXTRA_SITES = /^(哔哩哔哩|ニコニコ動画)$/;
@@ -90,11 +104,15 @@ function captionOf(element, rivals) {
         if (t) return t;
       }
     } else {
-      // Several in this box: the nearest one above, else none of them.
+      // Several in this box: the nearest one above that is not another's, else none of them.
+      const isTheirs = (node) => {
+        for (let n = node; n !== up; n = n.parentElement) if (rivals.some((v) => n.contains(v))) return true;
+        return false;
+      };
       let near = null;
       for (const node of up.querySelectorAll(CAPTIONS)) {
         if (!(node.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
-        near = text(node) ? node : near;
+        near = text(node) && !isTheirs(node) ? node : near;
       }
       if (near) return text(near);
       // No heading at all (posts in a feed): the words that go with it.

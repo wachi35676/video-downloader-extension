@@ -27,6 +27,12 @@ export function sameStream(a, b) {
   return true;
 }
 
+/**
+ * Does `master` name the playlist at `url`? Players of signed streams (Loom)
+ * add the signature to what the master only has bare.
+ */
+export const names = (master, url) => master.children.some((c) => sameStream(c.url, url) || c.url === bare(url));
+
 const resolve = (uri, base) => {
   try {
     return new URL(uri, base).href;
@@ -37,7 +43,7 @@ const resolve = (uri, base) => {
 
 // Chat apps play H.264 and often nothing else. The picture's format from a list
 // of codecs ("avc1.64001f,mp4a.40.2"), null when it does not say.
-const FORMATS = [[/\bavc[1-4]/i, "avc"], [/\b(hvc1|hev1|dvh1|dvhe)/i, "hevc"], [/\bvp0?[89]/i, "vp9"], [/\bav01/i, "av1"]];
+const FORMATS = [[/\b(avc[1-4]|h\.?264)/i, "avc"], [/\b(hvc1|hev1|dvh1|dvhe)/i, "hevc"], [/\bvp0?[89]/i, "vp9"], [/\bav01/i, "av1"]];
 export const formatOf = (codecs) => FORMATS.find(([p]) => p.test(codecs ?? ""))?.[1] ?? null;
 
 /** Distinct heights ("lines": the shorter side), best first. */

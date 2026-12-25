@@ -97,6 +97,14 @@ describe("a plain address", () => {
     assert.deepEqual(urls(await ask(v)).slice(0, 2), [`file ${list(720)}`, `file ${list(640)}`]);
   });
 
+  test("no H.264 at all: the biggest picture, not the odd one in a .mov (Wikimedia)", async () => {
+    const wiki = "https://upload.example/transcoded/a/ab/Backflip.webm/Backflip.webm";
+    const list = [["144p.mjpeg.mov", "video/quicktime", 144], ["480p.vp9.webm", 'video/webm; codecs="vp9, opus"', 480], ["720p.vp9.webm", 'video/webm; codecs="vp9, opus"', 720]];
+    browser({ files: Object.fromEntries(list.map(([name, , lines]) => [`${wiki}.${name}`, [12, (lines * 16) / 9, lines]])) });
+    const v = video({ src: `${wiki}.480p.vp9.webm`, streamed: false, duration: 12, width: 854, height: 480, addresses: list.map(([name, type, lines]) => ({ url: `${wiki}.${name}`, type, lines, by: "source" })) });
+    assert.deepEqual(urls(await ask(v)).slice(0, 2), [`file ${wiki}.720p.vp9.webm`, `file ${wiki}.480p.vp9.webm`]);
+  });
+
   test("a setting that names another film is not used", async () => {
     browser({ files: { "https://x.example/next-1080.mp4": [95, 1920, 1080] } });
     const v = video({ src: "https://x.example/this.mp4", addresses: [{ url: "https://x.example/next-1080.mp4", type: "", lines: 1080, by: "attribute" }] });
@@ -140,6 +148,35 @@ describe("a stream", () => {
   test("the address says nothing, the content type does", async () => {
     browser({ net: { "https://api.example/play/77": playlist(60) }, streams: [{ url: "https://api.example/play/77", type: "application/vnd.apple.mpegurl" }] });
     assert.equal(urls(await ask(video()))[0], "stream https://api.example/play/77");
+  });
+
+  test("only the size that plays was seen: its master is what the page got just before", async () => {
+    const [disguised, one] = ["https://site.example/api/watch/77", "https://cdn.example/77/360.m3u8"];
+    const text = `#EXTM3U\n${[[640, 360], [1280, 720]].map(([w, h]) => `#EXT-X-STREAM-INF:BANDWIDTH=${w * h},RESOLUTION=${w}x${h}\nhttps://cdn.example/77/${h}.m3u8\n`).join("")}`;
+    const seenAt = { net: { [disguised]: text, [one]: playlist(60) }, streams: [{ url: one, first: NOW + 200, time: NOW + 200 }] };
+    const reply = (first) => ({ url: disguised, by: "fetch", type: "text/plain", size: 300, first, last: first, times: 1, inside: false });
+    browser(seenAt);
+    const [option] = (await ask(video({ requests: [reply(NOW + 50)] }))).options;
+    assert.deepEqual([option.url, option.lines], [disguised, 720]);
+    // Long before: not looked at.
+    const { asked } = browser(seenAt);
+    assert.equal(urls(await ask(video({ requests: [reply(NOW - 60_000)] })))[0], `stream ${one}`);
+    assert.ok(!asked.includes(disguised));
+  });
+
+  test("signed, but its variants are named without the signature (Loom)", async () => {
+    const [m, v] = ["https://cdn.example/77/master.m3u8", "https://cdn.example/77/720.m3u8"];
+    const key = "?Policy=eyJ&Signature=abc&Key-Pair-Id=K1";
+    const net = { [m + key]: master([1280, 720]), [v + key]: playlist(60) };
+    const load = (url) => ({ url: url + key, type: "application/vnd.apple.mpegurl", first: NOW + 100, time: NOW + 100 });
+    // The player's own request for the variant tells the length, or the master's signature does.
+    for (const streams of [[load(m), load(v)], [load(m)]]) {
+      const other = { url: "https://cdn.example/88/index.m3u8", first: NOW + 50, time: NOW + 50 };
+      browser({ net: { ...net, [other.url]: playlist(30) }, streams: [other, ...streams] });
+      const answer = await ask(video());
+      assert.deepEqual([...new Set(urls(answer))], [`stream ${m + key}`]);
+      assert.equal(answer.options[0].duration, 60);
+    }
   });
 
   test("inside JSON: placed where the player found its first piece", async () => {
@@ -251,10 +288,13 @@ describe("only what the player itself is at (ownFile)", () => {
     const v = video();
     assert.deepEqual(await own(v, { blob: { type: "video/mp4", size: 2e6 } }), [`file ${v.src}`]);
   });
-  test("nothing for a player fed in pieces, a protected one, a camera or an empty one", async () => {
+  test("a player with keys: the worker looks whether the file is protected, a page's copy nobody would", async () => {
+    assert.deepEqual(await own(video({ src, streamed: false, protected: true })), [`file ${src}`]);
+    assert.deepEqual(await own(video({ protected: true }), { blob: { type: "video/mp4", size: 2e6 } }), []);
+  });
+  test("nothing for a player fed in pieces, a camera or an empty one", async () => {
     assert.deepEqual(await own(video()), []);
     assert.deepEqual(await own(video(), { blob: { text: playlist(60) } }), []);
-    assert.deepEqual(await own(video({ src, protected: true })), []);
     assert.deepEqual(await own(video({ src: "blob:srcObject", camera: true })), []);
     assert.deepEqual(await own(video({ src: "", addresses: others })), []);
   });

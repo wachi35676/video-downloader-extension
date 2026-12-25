@@ -179,6 +179,8 @@ describe("the same film under several addresses", () => {
 describe("live", () => {
   const live = (name, more) => stream(name, { live: true, duration: 12, ...more });
   test("a live player takes the live stream", () => picks(player({ live: true, duration: null }), [stream("advert", { duration: 15 }), live("channel")], "channel"));
+  test("a player that shows how much there has been so far, just as long as a film next to it", () =>
+    picks(player({ duration: 60.02, growing: true, others: [other()] }), [live("channel"), stream("film")], "channel"));
   test("a film's player does not", () => nothing(player({ duration: null, live: true }), [stream("film")]));
   test("the channel before is not this one", () =>
     picks(player({ live: true, duration: null, since: 60_000, ready: 61_000, others: [other({ live: true, duration: null })] }), [live("before"), live("now", { first: 59_500 })], "now"));
