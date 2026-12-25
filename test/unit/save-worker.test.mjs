@@ -329,6 +329,25 @@ test("twelve quick clicks: ten at once, all saved, no two mixed up", async () =>
   assert.equal(edge.badge, "");
 });
 
+// What the button says about a page that has loaded a lot is long, and Edge
+// keeps 10 MB for the whole extension.
+test("twenty quick clicks on a page that has loaded a lot, with a stop of the worker", async () => {
+  const requests = Array.from({ length: 500 }, (_, i) => ({ url: `https://cdn.example/${i}?${"x".repeat(1500)}`, by: "fetch", type: "image/webp", size: 1e4, first: 1, last: 2, times: 1, inside: false }));
+  for (const known of [true, false]) {
+    for (const ms of [20, 150, 700, 3_000]) {
+      const urls = Array.from({ length: 20 }, (_, i) => `https://cdn.example/clip${i}.mp4`);
+      const edge = new Browser(Object.fromEntries(urls.map((url) => [url, video(3e6, { speed: 2e6 })])));
+      const button = edge.button();
+      const ids = urls.map((url, i) => button.click({ source: known ? { id: `v${i}`, options: [file(url)] } : null, video: { src: url, title: `Clip ${i}`, requests } }));
+      await edge.run(ms);
+      edge.kill();
+      await edge.run(120_000);
+      assert.deepEqual([...new Set(ids.map((id) => button.about(id).state))], ["done"], `${known ? "known" : "searched for"}, stopped after ${ms} ms`);
+      assert.deepEqual([edge.files.length, edge.remains, edge.problems], [20, [], []]);
+    }
+  }
+});
+
 test("streams of different sites run side by side, each with its own Referer", async () => {
   const other = "https://cdn.example/other.m3u8";
   const edge = new Browser({ [M3U8]: guarded(SITE, video(5e6, { speed: 1e6 })), [other]: guarded("https://two.example/", video(5e6, { speed: 1e6 })) });
@@ -779,6 +798,33 @@ for (const [name, [servers, message]] of Object.entries(JOURNEYS)) {
     assert.ok(restarts > calls * 2 * 0.8, `started again ${restarts} times of ${calls * 2}`);
   });
 }
+
+// Each save writes the others down with it, in the middle of whatever they do.
+test("three clicks at once, stopped at every call", async () => {
+  const servers = { [A]: video(3e6, { speed: 1e6 }), [B]: guarded(SITE, video(3e6, { speed: 1e6 })), [M3U8]: video(3e6, { speed: 1e6 }) };
+  const messages = [
+    { source: { id: "1", title: "One", options: [file(A)] } },
+    { video: { src: M3U8, title: "Two" } },
+    { video: { src: B, title: "Three" } },
+  ];
+  const run = async (stopAt) => {
+    const edge = new Browser(servers);
+    const button = edge.button();
+    edge.stopAt = stopAt;
+    const ids = messages.map((message) => button.click(message));
+    await edge.run(120_000);
+    return { edge, ends: ids.map((id) => button.about(id).state) };
+  };
+  const { edge } = await run();
+  const { calls } = edge;
+  for (let at = 1; at <= calls; at++) {
+    for (const when of ["before", "after"]) {
+      let where;
+      const { edge, ends } = await run((n, call) => (n === at ? ((where = `${when} call ${n}, ${call}`), when) : undefined));
+      assert.deepEqual([ends, edge.files.toSorted(), edge.remains, edge.problems], [["done", "done", "done"], ["One.mp4", "Three.mp4", "Two.mp4"], [], []], `stopped ${where}`);
+    }
+  }
+});
 
 test("stopped over and over, every two seconds", async () => {
   for (const [name, [servers, message]] of Object.entries(JOURNEYS)) {

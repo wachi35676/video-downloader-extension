@@ -253,7 +253,11 @@ export class Browser {
       storage: {
         session: calls("storage", {
           get: (keys) => copy(Object.fromEntries([keys].flat().filter((k) => k in browser.storage).map((k) => [k, browser.storage[k]]))),
-          set: (values) => void Object.assign(browser.storage, copy(values)),
+          set(values) {
+            const all = { ...browser.storage, ...copy(values) };
+            if (JSON.stringify(all).length > 10 * 1024 * 1024) throw new Error("Session storage quota bytes exceeded. Values were not stored.");
+            browser.storage = all;
+          },
         }),
       },
       tabs: {
@@ -551,9 +555,12 @@ export class Browser {
       get last() {
         return this.messages.at(-1);
       },
+      /** The last word about one click. */
+      about(id) {
+        return this.messages.findLast((m) => m.id === id);
+      },
       hear(m) {
-        this.messages.push(m);
-        this.heardAt = browser.clock.now;
+        this.messages.push({ ...m, at: browser.clock.now });
         const word = m.live ? "live" : m.paused ? "paused" : m.state;
         if (this.states.at(-1) !== word) this.states.push(word);
         return this.visible;
@@ -570,17 +577,21 @@ export class Browser {
       /** Sends the click, up to three times, and asks when it hears nothing for long. */
       click({ id = `click-${documentId}-${++this.clicks}`, video = {}, ...rest } = {}) {
         const message = { type: "save", id, video: { src: "blob:https://www.site.example/1", duration: 10, title: "", pageTitle: "A page", ...video }, ...rest };
-        this.messages.push({ state: "preparing" });
-        this.heardAt = browser.clock.now;
+        this.messages.push({ state: "preparing", id, at: browser.clock.now });
         const send = (tries) =>
           this.ask(message).then(
             (answer) => (this.answer = answer),
-            () => (tries ? browser.clock.set(() => send(tries - 1), 1000) : this.hear({ state: "failed", reason: "no answer" }))
+            () => (tries ? browser.clock.set(() => send(tries - 1), 1000) : this.hear({ state: "failed", reason: "no answer", id }))
           );
         send(2);
+        let asked = 0;
         const watch = () => {
-          if (!["preparing", "downloading", "recording"].includes(this.state)) return;
-          if (browser.clock.now - this.heardAt >= 10_000) this.ask({ type: "save-check", id }).then((m) => m && this.hear(m), () => {});
+          const { state, at } = this.about(id);
+          if (!["preparing", "downloading", "recording"].includes(state)) return;
+          if (browser.clock.now - Math.max(at, asked) >= 10_000) {
+            asked = browser.clock.now;
+            this.ask({ type: "save-check", id }).then((m) => m && this.hear({ ...m, id }), () => {});
+          }
           browser.clock.set(watch, 1000);
         };
         browser.clock.set(watch, 1000);

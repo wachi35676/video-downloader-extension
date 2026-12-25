@@ -20,13 +20,14 @@
 //   same        tells whether another click means the same video
 //   title       from the site's own script, or the popup
 //   otherTitle  a good guess, for when there is no title
-//   sourceId, duration, documentUrl, pageUrl, tabId, frameId, video
+//   sourceId, duration, documentUrl, pageUrl, tabId, frameId
+//   video       what the button can say about its player, until that was searched
 //   sure        the site's own script knew the video
 //   canRecord   the button could offer to record it; record: that is what was clicked
 //   options     still to be tried
 //   mute        an option that is right but has no sound: used when nothing better comes;
 //   noSound     … and then it was
-//   searched    what the tab was seen loading is in the options already
+//   searched    … and what was found is in the options
 //   failures    { reason, text } of the options tried
 //   now         the attempt that is running (attempt.js)
 //   trash       downloads of ours to be taken back
@@ -84,6 +85,9 @@ function fromButton(message, sender) {
   const same = source?.id ? `${sender.origin} ${text(source.id, 200)}` : src ? [sender.tab.id, sender.documentId, src, isWeb(src) ? "" : `${sender.tab.url} ${Math.round(video.duration)}`].join(" ") : null;
   const silent = source?.silent === true;
   const options = (Array.isArray(source?.options) ? source.options : []).slice(0, 20).map((option) => readOption(option, pageUrl)).filter(Boolean);
+  const sure = source?.options?.length > 0;
+  // All that ownFile() wants to know; the rest can be a megabyte.
+  if (sure) Object.assign(video, { addresses: [], requests: Array.isArray(video.requests) ? video.requests.filter((r) => r?.url === src) : [] });
   return {
     by: "button",
     asked: [{ id: idOf(message), tabId: sender.tab.id, documentId: sender.documentId }],
@@ -91,7 +95,7 @@ function fromButton(message, sender) {
     title: text(source?.title, 2000),
     otherTitle: text(video.title, 2000) || text(video.pageTitle, 2000),
     sourceId: text(source?.id, 200),
-    sure: source?.options?.length > 0,
+    sure,
     duration: seconds(source?.duration),
     documentUrl,
     pageUrl,
@@ -187,7 +191,7 @@ async function run(save, again = false) {
 
   while (!save.ended) {
     try {
-      save.now ??= await next(save);
+      if (!save.now) await next(save);
       if (save.ended) return;
       if (!save.now) return end(save, { state: "failed", ...verdict(save) });
       if (!save.now.failed) {
@@ -226,27 +230,27 @@ async function onward(save) {
   save.now = null;
 }
 
-/** The next option as a new attempt, or null. */
+// Makes the next option the attempt that is running, if there is one. Other
+// saves write this one down, too, at any time: what belongs together is changed
+// together, without an `await` in between.
 async function next(save) {
-  const attemptOf = (option) => ({ n: number(), option });
-  if (save.options.length) return attemptOf(save.options.shift());
+  const start = (option) => void (save.now = { n: number(), option });
+  if (save.options.length) return start(save.options.shift());
   // The right video without its sound is better than whatever may come now.
   if (save.mute) {
     const option = { ...save.mute, silent: true };
     save.mute = null;
     save.noSound = true;
-    return attemptOf(option);
+    return start(option);
   }
-  if (save.searched) return null;
-  save.searched = true;
+  if (save.searched) return;
   // What a tab loaded is matched to the player by what can be observed. When the
   // site's script has said which video it is, that is not good enough: feeds
   // load the next videos ahead, and a wrong one would get this one's name. Then
   // only what the player itself is at counts.
   const { video, tabId, frameId, asked } = save;
-  const { options, title, why } = await (save.sure ? ownFile : seen)(video, tabId, frameId, asked[0].documentId);
-  if (title) save.otherTitle = title;
-  save.why = why;
+  const { options, title, why } = await (save.sure ? ownFile : seen)(video, tabId, frameId, asked[0].documentId).catch((e) => (console.error(e), { options: [] }));
+  Object.assign(save, { searched: true, why, video: null }, title && { otherTitle: title });
   for (const option of options) {
     // An advert may be playing where the site's script found the film.
     if (save.sure && anotherLength(option.duration, save.duration)) continue;
