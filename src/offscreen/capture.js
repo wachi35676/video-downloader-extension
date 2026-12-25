@@ -65,7 +65,7 @@ export async function recordPage(job, message) {
   const file = await capture(message, {
     signal: job.net.signal,
     newFile: () => job.newFile(),
-    onProgress({ progress, waiting = false, path }) {
+    onProgress({ progress = done, waiting = false, path }) {
       done = progress;
       Object.assign(job.state, { waiting }, path && { path });
     },
@@ -108,7 +108,7 @@ class NoSuchCodec extends Error {}
  * @param {object} tools
  * @param {(kind: string) => Promise<FileSystemFileHandle>} tools.newFile
  * @param {AbortSignal} tools.signal
- * @param {(p: { progress: number, waiting?: "play"|"advert", path?: any[] }) => void} tools.onProgress
+ * @param {(p: { progress?: number, waiting?: "play"|"advert", path?: any[] }) => void} tools.onProgress
  *   waiting: for the person to start the video, or for an advert to end; path: it was found, and is this element (look.js)
  * @returns {Promise<File>} an MP4
  */
@@ -180,7 +180,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
       case "protected":
         throw new ProtectedError();
       case "waiting":
-        return onProgress({ progress: 0, waiting: m.why });
+        return onProgress({ waiting: m.why });
       case "nothing":
         throw new NoSuchCodec();
       case "other":
@@ -192,7 +192,7 @@ function follow(port, { look, quick }, store, { signal, onProgress, log = () => 
         log("found", m);
         sources.add(m.source);
         duration = m.duration;
-        onProgress({ progress: 0, path: m.path });
+        onProgress({ path: m.path });
         return until(0);
       case "anew":
         log("anew", m.source);

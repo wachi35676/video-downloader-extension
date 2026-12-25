@@ -198,6 +198,7 @@ test("a whole film, much faster than it plays, and the video is as it was", asyn
   assert.equal(messages.find((m) => m.type === "found").likeness > 0.95, true);
   assert.equal(video.isMuted, true, "silent while it jumps");
   assert.equal(video.muted, false, "which the page does not see");
+  assert.equal(video.paused, true, "or the site would go on to its next video");
   await end();
   assert.equal(video.isMuted, false);
   assert.equal(video.loop, true);
@@ -243,7 +244,7 @@ test("two of the same length and a black picture: nobody guesses", async () => {
 test("the person pauses it: it stays paused until they play it again", async () => {
   const video = new Video({ duration: 120, speed: 0.5 });
   let seeks;
-  const { end } = await run([video], seen(1, { duration: 120 }), {
+  const { messages, end } = await run([video], seen(1, { duration: 120 }), {
     ms: 90_000,
     async during() {
       await life(1500);
@@ -261,6 +262,9 @@ test("the person pauses it: it stays paused until they play it again", async () 
   });
   assert.ok(seeks < video.seeks.length);
   assert.deepEqual(video.given, [[0, 120]]);
+  const at = messages.findIndex((m) => m.type === "waiting");
+  assert.equal(messages[at].why, "play");
+  assert.equal(messages[at + 1].type, "progress", "and then it goes on");
   await end();
 });
 

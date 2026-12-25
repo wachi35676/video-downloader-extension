@@ -45,7 +45,7 @@ function players(root = document, found = []) {
  * @param {boolean} options.quick  jump along, without sound
  * @param {ReturnType<import("./record.js").record>} options.recorder
  * @param {(message: object) => void} options.tell
- *   waiting   { why } no such video is there yet: "play", the person has to start it; "advert", something else is playing first
+ *   waiting   { why } "play", the person has to start it, or to let it go on; "advert", something else is playing first
  *   nothing   … they did, and still no player has asked for anything
  *   other     { likeness } a video of the same length, with other pictures
  *   unsure    there are several of that length, and the picture does not tell which
@@ -64,7 +64,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
   let resting = false; // they have paused it
   let input = -Infinity; // when they last clicked or pressed a key
   let held = false; // the pointer is down: they may be dragging the playhead
-  let ours = { to: -1, play: false }; // what was last done here, which is not theirs
+  const ours = { to: -1, play: false, pause: false }; // what was last done here, which is not theirs
   let current = null; // number of the MediaSource it plays
   let wanted = []; // stretches to be fetched once more
   let wake = null;
@@ -115,6 +115,8 @@ export function drive({ look, quick, recorder, tell, signal }) {
     current = recorder.sourceOf(video);
     if (!signal.aborted) tell({ type: "found", source: current, duration: video.duration, likeness: same, path: pathTo(video) });
     while (!signal.aborted && (await playThrough(video))) {
+      // At its end the site would go on to the next video.
+      if (quick) pause(video);
       tell({ type: "covered" });
       await new Promise((resolve) => {
         wake = resolve;
@@ -183,12 +185,11 @@ export function drive({ look, quick, recorder, tell, signal }) {
     const loud = quick ? hush(video) : () => {};
     const isTheirs = (e) => {
       if (e.target !== video || !(held || Date.now() - input < INPUT)) return false;
-      if (e.type === "seeking") return Math.abs(video.currentTime - ours.to) > 0.05;
-      return !(e.type === "play" && ours.play);
+      return e.type === "seeking" ? Math.abs(video.currentTime - ours.to) > 0.05 : !ours[e.type];
     };
     const heard = (e) => {
       const yes = isTheirs(e);
-      if (e.target === video && e.type === "play") ours.play = false;
+      if (e.target === video) ours[e.type] = false;
       if (!yes) return;
       if (e.type === "seeking" || e.type === "play") theirs = Date.now();
       if (e.type !== "seeking") resting = e.type === "pause" && !video.ended;
@@ -201,7 +202,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
       video.loop = loop;
       if (Date.now() - theirs < THEIRS) return loud();
       // The browser stops a video that turns loud without a click of theirs, so it is stopped here.
-      if (quick) video.pause();
+      if (quick) pause(video);
       if (quick) seek(video, look.time);
       loud();
     };
@@ -217,6 +218,12 @@ export function drive({ look, quick, recorder, tell, signal }) {
     video.play().catch(() => (ours.play = false));
   }
 
+  function pause(video) {
+    if (video.paused) return;
+    ours.pause = true;
+    video.pause();
+  }
+
   // --- Playing it through ---------------------------------------------------------
 
   /** True when everything has been handed over. */
@@ -227,6 +234,7 @@ export function drive({ look, quick, recorder, tell, signal }) {
     let nudges = 0;
     let sought = { to: -1, at: 0 };
     let whole = 0; // when nothing but perhaps a last bit was missing
+    let paused = false; // by them, and it was told
     for (; !signal.aborted; await wait(TICK)) {
       const source = recorder.sourceOf(video);
       const { duration } = video;
@@ -249,6 +257,10 @@ export function drive({ look, quick, recorder, tell, signal }) {
         const end = Math.min(...have.map((ranges) => ranges.at(-1)?.[1] ?? 0));
         whole ||= Date.now();
         if (duration - end < 0.05 || recorder.ended(source) || Date.now() - whole > TAIL) return true;
+      }
+      if (resting !== paused) {
+        paused = resting;
+        tell(paused ? { type: "waiting", why: "play" } : { type: "progress", covered: Math.min(1, total / duration) });
       }
       if (resting || Date.now() - theirs < THEIRS) {
         news = Date.now();
