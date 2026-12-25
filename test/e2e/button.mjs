@@ -876,7 +876,7 @@ const groups = {
       const [dx, dy] = bars[id] ?? [0, 0];
       const picture = { x: b.x + dx, y: b.y + dy, width: b.width - 2 * dx, height: b.height - 2 * dy };
       b = await button();
-      const isSmall = picture.width < 230 || picture.height < 110;
+      const isSmall = picture.width < 320 || picture.height < 110;
       const margin = isSmall ? 8 : picture.width > 900 ? 16 : 12;
       const right = b && picture.x + picture.width - b.x - b.width;
       const top = b && b.y - picture.y;
@@ -889,6 +889,71 @@ const groups = {
       check(`"${id}": in the picture's corner${isSmall ? ", as an icon" : ""}`, ok && b.width < 40 === isSmall, { b, picture });
     }
     await t.shot("shapes");
+  },
+
+  async off() {
+    const set = (off) => worker.evaluate((off) => chrome.storage.local.set({ off }), off);
+    try {
+      await open("plain");
+      await over("video");
+      const b = await button();
+      check("on: there it is", b);
+      await set({ everywhere: true, sites: [] });
+      check("switched off everywhere: gone at once from an open page", await gone(500));
+      await over("video", [0.4, 0.4]);
+      check("… and does not come back", !(await button(1500)));
+      await page.evaluate(() => ((window.seen = 0), addEventListener("click", () => seen++, true)));
+      await page.mouse.click(...middle(b));
+      check("… and a click there is the page's", (await page.evaluate(() => seen)) === 1 && !(await got()).length);
+      await set({ everywhere: false, sites: [] });
+      check("on again: back at once", await button(1000));
+      await set({ everywhere: false, sites: ["localhost"] });
+      await over("video", [0.5, 0.4]);
+      check("off on another site: no matter", await button(1000));
+      await set({ everywhere: false, sites: ["127.0.0.1"] });
+      check("off on this site", await gone(500));
+      await open("plain");
+      await over("video");
+      check("… also on a page loaded later", !(await button(1500)));
+      // An embedded player of another site goes with the page it is in.
+      await page.evaluate((src) => document.body.prepend(Object.assign(document.createElement("iframe"), { src, id: "in", width: 700, height: 420 })), `${foreign}/pages/plain.html`);
+      await page.evaluate(() => scrollTo(0, 0));
+      await wait(1500);
+      await over("#in", [0.5, 0.4]);
+      check("… nor in a frame of another site", !(await button(1500)));
+      await set({ everywhere: false, sites: [] });
+      await over("#in", [0.45, 0.4]);
+      check("… until it is on again", await button(2000));
+    } finally {
+      await set({ everywhere: false, sites: [] });
+    }
+  },
+
+  /** Edge's own bar over a video, see BAR in main.js. It is no part of the page: only where it would be can be checked. */
+  async bar() {
+    await open("button-shorts");
+    await page.evaluate(() => document.querySelector(".controls").remove());
+    const v = await over("video", [0.5, 0.6]);
+    const bar = { x: v.x + v.width / 2 - 38, y: v.y + 20, width: 76, height: 40 };
+    const first = await button();
+    check("the button is beside it", first && !touching(first, bar), first, bar);
+    await press(first);
+    await wait(500);
+    await tell({ state: "failed", reason: "refused" });
+    await wait(700);
+    let b = await t.button();
+    check("a message is below it, also with the pointer where the button was", b?.state === "failed" && !touching(b, bar), b, bar);
+    await t.shot("bar");
+    await wait(600);
+    await press(b);
+    await over("video", [0.5, 0.6]);
+    await tell({ state: "cancelled" });
+    await wait(700);
+    b = await t.button();
+    check("… and after it the button is in its corner again", b && near(b.y, first.y), b, first);
+    await page.evaluate(() => (document.querySelector(".short").style.width = "310px"));
+    await wait(700);
+    check("no room beside it: the icon only", (await t.button())?.width < 40, await t.button());
   },
 
   async players() {

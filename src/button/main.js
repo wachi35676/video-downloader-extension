@@ -14,6 +14,7 @@
 // happened (pointer, wheel, focus, news about a save) and again every quarter
 // second while the button is up. Otherwise nothing runs here.
 
+import { follow, isOff, load, siteOf } from "../../extension/off.js";
 import { ANSWER, ASK } from "../shared/channel.js";
 import { anyVideo, cornerOf, focusedIn, homeOf, inTheWay, isAround, isHere, isInSight, isUnderPopover, pictureOf, searchRoots, videoAt, videoIn } from "./find.js";
 import { inspect, noteLoad } from "./inspect.js";
@@ -39,6 +40,12 @@ const SAVED = 4000; // "Saved" stays this long wherever the pointer is
 const FAILED = 12_000; // … and a failure, which has to be read
 const STALE = 60_000; // a failure this old is no news: offer the download again
 
+// Edge draws a bar of its own over a video that is pointed at: a window of the
+// browser, in front of everything here. Measured in Edge 159 on videos from 200 to
+// 640 px: in the middle, 20 to 60 px below the top edge, 76 px wide (40 on a small one).
+const BAR = { width: 76, top: 20, bottom: 60 };
+const NARROW = 320; // px: here the button with its word would reach that bar
+
 const now = () => performance.now();
 
 // --- What is known ----------------------------------------------------------------
@@ -56,6 +63,34 @@ let current = null; // the video that has it
 let last = null; // … or had it last …
 let left = -Infinity; // … until then
 let resting = false; // it is only there for Tab, out of sight
+
+// --- Switched off ---------------------------------------------------------------------
+// In the toolbar popup, for the site of the page or for all. A frame goes with the
+// page it is in. Nothing is shown then, and every click is the page's; a save that
+// is on its way goes on.
+
+let off = true; // until the setting is known, a moment after this script has come
+let unfollow = () => {};
+const site = () => siteOf(location.ancestorOrigins?.length ? location.ancestorOrigins[location.ancestorOrigins.length - 1] : location.href);
+
+function heed(setting) {
+  const was = off;
+  off = isOff(setting, site());
+  if (off === was) return;
+  if (!off) return void soon(0);
+  wanted = keyboard = press = clicked = null;
+  if (current) leave();
+}
+
+function followSwitch() {
+  let news = false; // a change that came before the answer
+  try {
+    unfollow = follow((setting) => ((news = true), heed(setting)));
+    load().then((setting) => news || heed(setting), () => news || heed({ everywhere: false, sites: [] }));
+  } catch {
+    off = false; // the extension is gone; look() sees to that
+  }
+}
 
 // --- Deciding ------------------------------------------------------------------------
 
@@ -122,7 +157,7 @@ function look() {
     if (!save) return retire();
     leaveBehind(save);
   }
-  if (document.hidden) return;
+  if (off || document.hidden) return;
   const t = (looked = now());
   const video = choose(t);
   if (video !== wanted) {
@@ -199,6 +234,7 @@ function leave() {
 
 let small = false; // is there only room for the icon?
 let spot = null; // where on the visible part the button is: { right, top }
+let home = null; // … and where it was with a short word: it goes back there after a message
 let spotFor = ""; // … for which size of it
 let sizeThen = ""; // … and how big the button was then
 let checked = 0; // when that spot was last known to be free
@@ -234,16 +270,18 @@ function arrange(video, visible) {
   const size = `${Math.round(wide(area))} ${Math.round(high(area))}`;
   const whole = { x: image.right - area.right < 1, y: area.top - image.top < 1 };
   const isNew = moved || size !== spotFor;
-  if (isNew) small = wide(area) < 230 || high(area) < 110; // twice the width of the button, three times its height
+  if (isNew) home = null;
+  if (isNew) small = wide(area) < NARROW || high(area) < 110; // … or three times its height
   view.draw(looks, small, !moved);
   const isOn = !moved && !!pointer && view.hit(pointer.x, pointer.y);
   // When the pointer gets there something may have opened in that place: a menu,
   // under the site's own button. After that it does not move under the pointer.
   // (A longer message needs more room.)
-  if (isNew || (isOn ? !wasOn : view.sizeNow() !== sizeThen || t - checked > (t - since < 1000 ? 300 : 1000))) {
+  const isLonger = looks.full && view.sizeNow() !== sizeThen; // … also when the pointer is on it: Edge's bar would hide it
+  if (isNew || isLonger || (isOn ? !wasOn : view.sizeNow() !== sizeThen || t - checked > (t - since < 1000 ? 300 : 1000))) {
     const margin = inset(small ? 8 : wide(area) > 900 ? 16 : 12, cornerOf(video, area), 11);
     const kind = `${size} ${Math.round(margin)}`;
-    spot = findRoom(video, area, margin, isNew ? spots.get(kind) : spot);
+    spot = findRoom(video, area, margin, isNew ? spots.get(kind) : looks.full ? spot : home);
     if (!spot && !small) {
       view.draw(looks, (small = true), false);
       spot = findRoom(video, area, margin);
@@ -252,7 +290,8 @@ function arrange(video, visible) {
     spotFor = size;
     sizeThen = view.sizeNow();
     checked = t;
-    if (whole.x && whole.y) spots.set(kind, spot);
+    if (!looks.full) home = spot;
+    if (whole.x && whole.y && !looks.full) spots.set(kind, spot);
     if (spots.size > 50) spots.delete(spots.keys().next().value);
   }
   wasOn = isOn;
@@ -283,7 +322,12 @@ function arrange(video, visible) {
 
 function findRoom(video, area, margin, known, depth) {
   const box = view.boxNow();
-  return findSpot({ area, size: { width: wide(box), height: high(box) }, margin, known, depth, inTheWay: (at) => inTheWay(at, video, area) });
+  // Only a message is wide enough to get there, see NARROW.
+  const { left, right, top } = pictureOf(video);
+  const middle = (left + right) / 2;
+  const bar = { left: middle - BAR.width / 2, right: middle + BAR.width / 2, top: top + BAR.top, bottom: top + BAR.bottom };
+  const isUnderBar = (at) => wide(box) > 150 && at.left < bar.right && at.right > bar.left && at.top < bar.bottom && at.bottom > bar.top;
+  return findSpot({ area, size: { width: wide(box), height: high(box) }, margin, known, depth, inTheWay: (at) => inTheWay(at, video, area) ?? (isUnderBar(at) ? bar : null) });
 }
 
 /** Shows at once what has changed about the current video's save. */
@@ -708,6 +752,9 @@ function retire() {
   if (current) tell(false);
   wanted = current = orphan = null;
   view.remove();
+  try {
+    unfollow();
+  } catch {} // the extension is gone, and its events with it
   clearTimeout(watching);
   clearTimeout(timer);
   due = -Infinity; // nothing is planned any more
@@ -736,6 +783,7 @@ export function enter({ held, first, pointer: moved, close }) {
     pointer.at = moved.timeStamp; // at rest since then
   }
   chrome.runtime.onMessage.addListener(onMessage);
+  followSwitch();
   const isHeld = ([type]) => held.includes(type);
   own = listeners.filter((one) => !isHeld(one));
   listen();

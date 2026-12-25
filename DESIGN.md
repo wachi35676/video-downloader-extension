@@ -48,7 +48,7 @@ step is one click away.
 
 ## Shape, size, type
 
-|                   | Normal               | Small player (under 230 px wide or 110 px high) | With a message |
+|                   | Normal               | Small player (under 320 px wide or 110 px high) | With a message |
 | ----------------- | -------------------- | ------------------------ | ------------------------ |
 | Shows             | icon and word        | icon only                | icon and two lines, always in full |
 | Size              | 34 px high; one width for all the words of a download, 107 px in English | 32 × 32 px | up to 270 px wide |
@@ -121,7 +121,13 @@ says what happened and then what a click does. Texts: `extension/_locales`, keys
   "like" on many sites.)
 - The browser's own ⋮ menu on a small player opens over that corner, and no script hears of it. But the browser
   says when something is painted over the button: then it stays away until the pointer has left the video.
+- Edge draws a bar of its own (picture in picture, Enhance) over a video that is pointed at. It is a window of the browser, in front
+  of everything on the page. Measured in Edge 159: in the middle, 20 to 60 px below the top edge, 76 px wide, 40 px on a video of 300 px
+  or less. The button lies beside it on any video from 320 px, and is only the icon below that. A message does not fit beside
+  it on videos under about 640 px, and goes below it.
 - One button on the whole page, frames included.
+- Not where the person has switched it off in the toolbar popup, for one site or for all: gone at once from every open page, and every
+  click there is the page's. An embedded player goes with the page it is in. A save that is on its way goes on.
 
 ## Motion
 
