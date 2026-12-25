@@ -1,23 +1,15 @@
 <!doctype html><meta charset="utf-8"><title>Protected</title>
 <style>body{margin:24px 40px;font:16px system-ui}video{width:560px;height:315px;background:#000}</style>
-<!-- a: an encrypted file; its key is on this page, but it would be in a licence server. b: a player whose manifest says so. -->
-<video id="a" muted loop></video><video id="b" muted loop></video>
+<!-- Players that have been given keys (ClearKey: as protected as a test gets).
+     a: its manifest says that the film is encrypted. b: no manifest at all.
+     c: keys, but a plain file that is not encrypted. d: a plain file that is, and that no player here can show. -->
+<video id="a" muted loop></video><video id="b" muted loop></video><video id="c" autoplay muted loop src="/m/advert.mp4"></video><video id="d" muted src="/m/locked.mp4"></video>
 <script type="module">
   import { $, feed, files, pieces, ready } from "./generic-play.js";
-  const hex = (s) => new Uint8Array(s.match(/../g).map((b) => parseInt(b, 16)));
-  const web = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
-  const [kid, k] = ["a7e61c373e219033c21091fa607bf3b8", "00112233445566778899aabbccddeeff"].map((s) => web(hex(s)));
-  const access = await navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["cenc", "keyids"], videoCapabilities: [{ contentType: "video/mp4; codecs=\"avc1.64001f\"" }] }]);
-  for (const video of [$("#a"), $("#b")]) {
-    const keys = await access.createMediaKeys();
-    await video.setMediaKeys(keys);
-    const session = keys.createSession();
-    session.addEventListener("message", () => session.update(new TextEncoder().encode(JSON.stringify({ keys: [{ kty: "oct", kid, k }], type: "temporary" }))));
-    await session.generateRequest("keyids", new TextEncoder().encode(JSON.stringify({ kids: [kid] })));
-  }
-  $("#a").src = "/m/locked.mp4";
-  $("#a").play();
+  const access = await navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["cenc", "keyids"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.64001f"' }] }]);
+  for (const id of "abc") await $(`#${id}`).setMediaKeys(await access.createMediaKeys());
   await fetch("/m/locked.mpd");
-  await feed($("#b"), files(pieces("red", 10, 0)), files(pieces("red", 10, 1)));
-  ready($("#a"), $("#b"));
+  await feed($("#a"), files(pieces("red", 10, 0)), files(pieces("red", 10, 1)));
+  await feed($("#b"), files(pieces("film", 16, 0)), files(pieces("film", 16, 1)));
+  ready($("#a"), $("#b"), $("#c"));
 </script>

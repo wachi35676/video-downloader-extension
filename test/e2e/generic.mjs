@@ -16,6 +16,7 @@ import { browser, CLIPS, compare, openPage, recognise, serve, until } from "./ge
 //   clip, lines    this film in this size ("film" is the only one with two)
 //   name           the file's name
 //   why            the message instead of a file
+//   refused        the reason the worker gives after it has looked
 //   kind           what the first option has to be, where that is the point
 //   quiet          no request for this path after the click
 const CASES = [
@@ -25,7 +26,7 @@ const CASES = [
   ["settings", "#c", { clip: "red" }],
   ["blob", "#a", { clip: "film", kind: "file", quiet: "/m/film" }],
   ["blob", "#b", { clip: "red", kind: "file" }],
-  ["blob", "#c", { clip: "green" }],
+  ["blob", "#c", { clip: "advert" }],
   ["camera", "video", { why: "seenCamera" }],
   ["handle", "video", { clip: "red" }],
 
@@ -80,6 +81,8 @@ const CASES = [
   ["previews", "#c", { clip: "film", name: "Our films" }],
   ["locked", "#a", { why: "seenProtected" }],
   ["locked", "#b", { why: "seenProtected" }],
+  ["locked", "#c", { clip: "advert" }],
+  ["locked", "#d", { refused: "protected" }],
   ["shadow", "bench-player video", { clip: "film" }],
   ["shadow", "#other", { clip: "red" }],
 ];
@@ -92,16 +95,18 @@ function leads(expected, seen) {
   if (!first) return [`nothing (${seen?.why})`];
   if (kind && first.kind !== kind) wrong.push(`first option: ${first.kind}`);
   const to = (o) => [o.url, ...(o.candidates ?? []), ...Object.values(o.texts ?? {})].join(" ");
-  const others = Object.keys(CLIPS).filter((c) => c !== clip);
+  // Of several files the offscreen document takes those of the right length.
+  const alike = (c, o) => o.kind !== "media" || Math.abs(CLIPS[c].seconds - CLIPS[clip].seconds) < 1;
   const leadsTo = (o, c) => new RegExp(`/${c}([-./]|$)`, "m").test(to(o));
   if (!first.url.startsWith("blob:") && !leadsTo(first, clip)) wrong.push(`leads to ${first.url}`);
-  for (const o of seen.options) for (const c of others) if (leadsTo(o, c)) wrong.push(`offers ${c}: ${o.url}`);
+  for (const o of seen.options) for (const c in CLIPS) if (c !== clip && alike(c, o) && leadsTo(o, c)) wrong.push(`offers ${c}: ${o.url}`);
   if (lines && (first.lines ?? first.height) !== lines) wrong.push(`${first.lines ?? first.height} lines`);
   if (name && seen.title !== name) wrong.push(`title: ${seen.title}`);
   return wrong;
 }
 
-function verdict(expected, { file, state, seen }) {
+function verdict(expected, got) {
+  const { file, state, seen } = got;
   const wrong = [];
   const { clip, lines, name, why, kind, live } = expected;
   if (why) {
@@ -110,9 +115,10 @@ function verdict(expected, { file, state, seen }) {
     if (state && state !== "failed") wrong.push(`button: ${state}`);
     return wrong;
   }
+  if (expected.refused) return state === "failed" && got.reason === expected.refused ? [] : [`${state}, ${got.reason}`];
   if (live) {
     const [first] = seen?.options ?? [];
-    if (!first?.url.endsWith(live) || !first.live) wrong.push(`offered ${JSON.stringify(first)}`);
+    if (!first?.url.endsWith(live) || !first.live) wrong.push(`offered ${JSON.stringify(first ?? seen?.why)}`);
     return wrong;
   }
   if (kind && seen?.options[0]?.kind !== kind) wrong.push(`first option: ${seen?.options[0]?.kind}`);
@@ -142,7 +148,9 @@ async function locate(t, selector) {
 async function click(t, selector) {
   const video = await locate(t, selector);
   if (!video) return { error: `no ${selector}` };
-  const button = await until(async () => (await t.point(video), t.button()), 10_000, 300);
+  // The button of a neighbour may be on its way out still.
+  const onIt = (b) => b && b.x + b.width / 2 > video.x && b.x + b.width / 2 < video.x + video.width && b.y + b.height / 2 > video.y && b.y + b.height / 2 < video.y + video.height && b;
+  const button = await until(async () => (await t.point(video), onIt(await t.button())), 10_000, 300);
   if (!button) return { error: "no button" };
   for (const f of fs.readdirSync(t.downloads)) fs.rmSync(path.join(t.downloads, f), { force: true });
   await t.worker.evaluate(() => (globalThis.lastSeen = null));
@@ -165,7 +173,9 @@ async function save(t, selector, answerOnly) {
   }, 120_000);
   const file = state === "done" ? await until(() => t.files()[0], 5000) : t.files()[0];
   const found = file && path.join(t.downloads, file);
-  return { from, state, took: (Date.now() - from) / 1000, seen: await seen(), file: found ? { ...probe(found), ...recognise(found) } : null };
+  // Why it gave up, in the worker's own words (extension/failure.js).
+  const reason = await t.worker.evaluate(async () => Object.values((await chrome.storage.session.get("saves")).saves ?? {}).at(-1)?.show?.reason);
+  return { from, state, reason, took: (Date.now() - from) / 1000, seen: await seen(), file: found ? { ...probe(found), ...recognise(found) } : null };
 }
 
 const args = process.argv.slice(2);
@@ -194,6 +204,7 @@ if (args[0] === "--serve") {
         if (opened !== name) await openPage(t, site, other, name);
         opened = name;
         const got = await save(t, selector, answer || expected.live);
+        if (answer && expected.refused) continue;
         const wrong = got.error ? [got.error] : answer && expected.clip ? leads(expected, got.seen) : verdict(expected, got);
         const again = expected.quiet ? [...site.hits, ...other.hits].filter((h) => h.time >= got.from && h.path.startsWith(expected.quiet)) : [];
         if (again.length) wrong.push(`asked again for ${again[0].path}`);
@@ -201,6 +212,9 @@ if (args[0] === "--serve") {
         const first = got.seen?.options?.[0];
         const what = got.file ? `${got.file.name}, ${got.file.seconds} s, ${got.file.video}` : first ? `${first.kind} ${first.url}` : got.seen?.why;
         console.log(wrong.length ? "FAIL" : "ok  ", label, `${(got.took ?? 0).toFixed(1)} s`.padStart(7), wrong.length ? wrong.join("; ") : what);
+        // For the unit tests: what the page and the browser had to say.
+        fs.mkdirSync(path.join(t.shots, "../seen"), { recursive: true });
+        fs.writeFileSync(path.join(t.shots, "../seen", `${name} ${selector}.json`.replace(/[^\w. -]/g, "_")), JSON.stringify({ seen: got.seen, loaded: await t.worker.evaluate(() => chrome.storage.session.get(["streams", "media"])) }, null, 1));
         if (wrong.length) {
           console.log("     ", JSON.stringify((got.seen?.options ?? []).map(({ texts, ...o }) => ({ ...o, ...(texts && { texts: Object.keys(texts).length }) }))));
           await t.shot(`fail-${name.replace(/\W/g, "-")}`);
@@ -210,8 +224,9 @@ if (args[0] === "--serve") {
         bad++;
         opened = null;
         console.log("FAIL", label, String(e.message).split("\n")[0]);
+        await t.shot(`fail-${name.replace(/\W/g, "-")}`).catch(() => {});
       }
-      for (const line of t.logs.splice(0)) if (/error/i.test(line)) console.log("      ", line.slice(0, 300));
+      for (const line of t.logs.splice(0)) if (/error/i.test(line) && !/only the answer/.test(line)) console.log("      ", line.slice(0, 300));
     }
   } finally {
     await t.close();
