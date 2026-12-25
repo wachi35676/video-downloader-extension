@@ -12,6 +12,8 @@ import { BufferSource, CustomPathedSource } from "mediabunny";
 import { UserError } from "./errors.js";
 
 const VIRTUAL = "https://bvdl.invalid/";
+// What the addresses allow does not depend on who the person is.
+const get = (url, init) => fetch(url, { ...init, credentials: "omit" });
 
 // The best video of at most `maxLines` (the shorter side; else the smallest;
 // none when `audioOnly`) and the best audio.
@@ -53,7 +55,7 @@ function segmentSeconds(mpd) {
  * stream's first segment) or "now" (the newest).
  */
 export async function youtubeLiveSource(getMpdUrl, { from = "now", quality } = {}) {
-  let mpd = await (await fetch(await getMpdUrl())).text();
+  let mpd = await (await get(await getMpdUrl())).text();
   const reps = representations(mpd, quality);
   const { video, audio } = reps;
   if (!audio || (!video && !quality?.audioOnly)) throw new UserError("yt_errLiveTracks");
@@ -63,7 +65,7 @@ export async function youtubeLiveSource(getMpdUrl, { from = "now", quality } = {
   let refreshing = null;
   const refresh = () =>
     (refreshing ??= (async () => {
-      mpd = await (await fetch(await getMpdUrl())).text();
+      mpd = await (await get(await getMpdUrl())).text();
       const next = representations(mpd, quality);
       // Keep the same representations; only their URLs change.
       for (const kind of kinds) {
@@ -74,7 +76,7 @@ export async function youtubeLiveSource(getMpdUrl, { from = "now", quality } = {
 
   async function segment(kind, sq) {
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(`${reps[kind].base}sq/${sq}`).catch((e) => ({ ok: false, status: 0, error: e }));
+      const res = await get(`${reps[kind].base}sq/${sq}`).catch((e) => ({ ok: false, status: 0, error: e }));
       if (res.ok) return new Uint8Array(await res.arrayBuffer());
       await res.body?.cancel();
       if (attempt >= 5) throw new UserError("yt_errLiveSegment", sq, res.status);
@@ -90,7 +92,7 @@ export async function youtubeLiveSource(getMpdUrl, { from = "now", quality } = {
       for (let attempt = 0; ; attempt++) {
         // The same URL is asked again and again; the HTTP cache would answer
         // with a stale x-head-seqnum.
-        const res = await fetch(`${reps[kinds[0]].base}sq/${Math.max(head, 0)}`, { headers: { Range: "bytes=0-0" }, cache: "no-store" });
+        const res = await get(`${reps[kinds[0]].base}sq/${Math.max(head, 0)}`, { headers: { Range: "bytes=0-0" }, cache: "no-store" });
         await res.body?.cancel();
         const seq = Number(res.headers.get("x-head-seqnum"));
         if (res.ok && Number.isFinite(seq)) {
