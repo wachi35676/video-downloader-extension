@@ -95,8 +95,8 @@ async function check(name, run) {
   if (words.length && !words.some((w) => name.includes(w))) return;
   const from = Date.now();
   Object.assign(site, { mbps: 300, delay: 30, every: false, answer: null });
-  // The tab still knows the tokens of the videos it has shown before.
-  await t.worker.evaluate(() => chrome.storage.session.remove("ytTokens"));
+  // The tab still knows the tokens and requests of the videos it has shown before.
+  await t.worker.evaluate(() => chrome.storage.session.remove(["ytTokens", "ytRequests"]));
   try {
     const note = await run();
     results.push(true);
@@ -228,11 +228,11 @@ try {
     return `${took} s`;
   });
 
-  await check("the first way hangs: the second one's turn after 12 seconds", async () => {
+  await check("the media server doesn't answer the first way: the other one's turn in good time", async () => {
     await t.open(url(`shorts/${SHORTS[13].id}?late=0`), 2500);
     site.answer = ({ host, req }) => host.endsWith("googlevideo.com") && req.method === "POST" && new Promise(() => {});
     const { took } = await saves(SHORTS[13]);
-    assert.ok(took > 11 && took < 20, `${took} s`);
+    assert.ok(took > 5 && took < 15, `${took} s`);
     return `${took} s`;
   });
 
