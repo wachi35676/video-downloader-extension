@@ -102,6 +102,12 @@ test("as the page's player names things: stereo before surround sound, and a wid
   assert.deepEqual(itags({ audioOnly: true }), [140]);
 });
 
+test("no H.264: not for a click, which wants a file that plays everywhere", () => {
+  const list = clip("short").formats.map((f) => ({ ...f, mimeType: f.mimeType.replace(/avc1\.\w+/, "av01.0.08M.08") }));
+  assert.throws(() => choose(list, {}, 12), NotThisWay);
+  assert.equal(choose(list, { maxLines: 1080 }, 12)[0].kind, "video", "asked for in the popup");
+});
+
 test("nothing to choose from: said why", () => {
   const { formats } = clip("short");
   assert.throws(() => choose(formats.map((f) => ({ ...f, drmFamilies: ["WIDEVINE"] })), {}, 12), { key: "errDrm" });

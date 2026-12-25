@@ -67,8 +67,9 @@ const namesOf = ({ media, formats }) => ({ playback: URL.parse(media)?.searchPar
 
 // YouTube gives the Shorts player's videos to a second playback, too. For those
 // of the normal player it soon wants proof that its own player is asking: only
-// what is over by then is for this way, and nobody is asked for the rest.
-const isForUs = ({ short, seconds }) => short || seconds <= UNTRUSTED;
+// what is over by then is for this way, and nobody is asked for the rest. A
+// length that the page doesn't know (0) can be any.
+const isForUs = ({ short, seconds }) => short || (seconds > 0 && seconds <= UNTRUSTED);
 
 /**
  * Saves the video of `request` ({ url, tabId, frameId }) as one file and

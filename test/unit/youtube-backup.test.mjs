@@ -193,10 +193,10 @@ test("the normal player: up to a minute; longer videos are left to the other way
     const { file } = await save(tabWith("dubbed", { player: { short: false } }));
     isWhole(file, "dubbed");
     const asked = server.log.length;
-    // Even when the page has just been opened, and its player has asked for nothing yet.
-    for (const sent of [[[0, {}]], []]) {
+    // Even when the page has just been opened, and its player has asked for nothing yet. 0: the page doesn't know.
+    for (const [sent, seconds] of [[[[0, {}]], 90], [[], 90], [[[0, {}]], 0]]) {
       const from = Date.now();
-      const { error } = await save(tabWith("long", { player: { short: false }, sent }));
+      const { error } = await save(tabWith("long", { player: { short: false, seconds }, sent }));
       assert.match(error, /longer than a minute/);
       assert.ok(Date.now() - from < 1000);
     }

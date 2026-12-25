@@ -8,7 +8,7 @@
 
 /** A video's lines as YouTube counts them: "1080p" also for a 1080x1920 Short and for a wide film of 1920x804. */
 export const linesOf = (f) => parseInt(f.quality_label, 10) || Math.min(f.width ?? 0, f.height ?? 0);
-const isH264 = (f) => /^video\/mp4.*\bavc[13]\./.test(f.mime_type);
+export const isH264 = (f) => /^video\/mp4.*\bavc[13]\./.test(f.mime_type);
 const isAac = (f) => /\bmp4a\./.test(f.mime_type);
 // Surround sound has the higher bitrate, but YouTube's own page plays stereo,
 // and phones and chat apps often can't make anything of six channels.
