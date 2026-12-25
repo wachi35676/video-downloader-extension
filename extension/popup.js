@@ -7,6 +7,9 @@
 // listed too, without a picture.
 
 import { cookiesFor, fetchFor, mayAsk } from "./address.js";
+import { BUILD } from "./dist/build.js";
+import * as off from "./off.js";
+import { clean, failures, hostOf, pageOf, reportText } from "./report.js";
 import { isStreamUrl, sameStream, seen, unclaimed } from "./seen.js";
 
 // ?tabId= targets a specific tab when the popup is opened as a page (debugging).
@@ -149,8 +152,11 @@ async function entryFor(video, frame, closely) {
   return { kind: "missing", why: found.why, ...option, video, title: found.title, manifest, streams };
 }
 
+let inspected = []; // the frames as they were then, for "Copy details"
+
 async function collectEntries() {
   const frames = (await inspectFrames()).map(({ frameId, documentId, result }) => ({ frameId, documentId, ...result, cache: new Map() }));
+  inspected = frames;
   for (const f of frames) {
     f.videos = f.videos.map((v) => ({ ...v, requests: f.requests, frameId: f.frameId }));
     // Embedded YouTube players are left out of the store edition.
@@ -462,7 +468,69 @@ async function renderVideos() {
   const entries = await collectEntries();
   $("videos-heading").textContent = msg("videosHeadingCount", entries.length);
   list.replaceChildren(...(entries.length ? entries.map(renderEntry) : [el("div", { className: "empty", textContent: msg("noVideos") })]));
+  if (entries.every((e) => e.kind === "missing")) await noteNothing(entries.map((e) => e.why).filter(Boolean));
 }
+
+// --- When something went wrong ------------------------------------------------------
+// After a failed save, or when there is nothing here that could be saved: a text
+// about it, to be sent to us by hand (report.js).
+
+const site = off.siteOf(tab.url);
+let nothing = null; // what was seen of a page without a video
+
+async function noteNothing(reasons) {
+  if (!site) return; // a page of the browser's own
+  const { streams = {}, media = {} } = await chrome.storage.session.get(["streams", "media"]);
+  const loaded = (lists, kind) => (lists[tab.id] ?? []).map((s) => `${kind} ${hostOf(s.url)}`);
+  nothing = {
+    page: pageOf(tab.url),
+    frames: inspected.filter((f) => f.frameId !== 0).map((f) => hostOf(f.url) || "?"),
+    videos: [...inspected.flatMap((f) => f.videos.map((v) => `${hostOf(v.src) || "no address"} ${v.width || 0}x${v.height || 0}`)), ...reasons.map(clean)],
+    streams: [...loaded(streams, "stream"), ...loaded(media, "media")],
+  };
+  await renderReport();
+}
+
+const HOUR = 3_600_000;
+
+async function renderReport() {
+  // Those of this site. On another one, where the person may be about to tell us, the latest.
+  const all = await failures();
+  const here = all.filter((one) => site && off.siteOf(one.page) === site);
+  const list = here.length || nothing ? here : all.slice(0, 1).filter((one) => Date.now() - one.at < HOUR);
+  $("report").hidden = !list.length && !nothing;
+  if ($("report").hidden) return;
+  const { fullVersionList = [] } = (await navigator.userAgentData?.getHighEntropyValues(["fullVersionList"])) ?? {};
+  const edge = fullVersionList.find((one) => one.brand === "Microsoft Edge")?.version ?? "?";
+  $("report-what").textContent = nothing ? msg("reportNothing") : msg("reportFailed", off.siteOf(list[0].page) || "?");
+  $("report-text").textContent = reportText({ version: chrome.runtime.getManifest().version, build: BUILD, edge }, list, nothing);
+}
+
+$("copy").addEventListener("click", async () => {
+  const done = await navigator.clipboard.writeText($("report-text").textContent).then(() => true, () => false);
+  $("copied").textContent = msg(done ? "noteCopied" : "noteNotCopied");
+  if (!done) $("report").querySelector("details").open = true;
+});
+
+// --- The button on videos, on or off --------------------------------------------------
+
+function renderSwitches(setting) {
+  $("on-everywhere").checked = !setting.everywhere;
+  $("on-site").checked = !off.isOff(setting, site);
+  $("on-site").disabled = setting.everywhere;
+}
+
+async function change(how) {
+  await off.store(how(await off.load()));
+}
+
+// The store edition has no button on YouTube.
+$("site-switch").hidden = !site || (STORE_EDITION && onYouTube(tab.url));
+$("site-name").textContent = msg("switchSite", site);
+$("on-site").addEventListener("change", (e) => change((setting) => off.withSite(setting, site, e.target.checked)));
+$("on-everywhere").addEventListener("change", (e) => change((setting) => ({ ...setting, everywhere: !e.target.checked })));
+off.follow(renderSwitches);
+renderSwitches(await off.load());
 
 // --- Jobs ------------------------------------------------------------------
 
@@ -517,10 +585,13 @@ chrome.runtime.onMessage.addListener((message) => {
 chrome.storage.session.onChanged.addListener((changes) => {
   if (changes.active || changes.queue) renderJobs();
 });
+chrome.storage.local.onChanged.addListener((changes) => changes.failures && renderReport()); // a save has just failed
 setInterval(renderJobs, 1000); // file download progress comes from chrome.downloads
 
 renderJobs();
+renderReport();
 renderVideos().catch((e) => {
   console.error(e);
+  noteNothing([String(e)]);
   $("videos").replaceChildren(el("div", { className: "empty", textContent: msg("unavailable") }));
 });

@@ -168,3 +168,13 @@ With reduced motion nothing moves or scales; the ring breathes instead of turnin
 - In every frame of every page there is only a door (`src/button/door.js`, 2 KB): it has the first place on the window,
   so that a click on the button can be kept from the page, and looks out for a video. All the rest comes in with the
   first one that loads.
+
+## The toolbar popup
+
+For the moments when the button is not enough. The same ink, paper and sky, corners of 11 px for cards and 8 px for controls, the
+same typeface; paper with ink buttons in light, ink with sky buttons in dark. In this order: the videos of the page, what is on its way,
+what went wrong, the switches.
+
+- **Two switches**, for this site and for all. They say where the button shows, so on means shown. (`extension/off.js`)
+- **Copy details** only after a failed save (on its own site for a week, on another one for an hour, the latest) or when no video was
+  found. What is copied can be read there first. Nothing is ever sent. (`extension/report.js`)
