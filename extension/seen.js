@@ -193,8 +193,12 @@ async function readAll(frame, entries, requests = []) {
 // The files are for sending to people, and many chat apps play MP4 with H.264
 // and nothing else. Is it that, as far as type and name tell? (An MP4 that does
 // not say what is in it has H.264.) Takes files, and streams from manifests.js.
-const playsAnywhere = ({ url, type = "", formats }) =>
-  formats ? !formats.length || formats.includes("avc") : [null, "avc"].includes(formatOf(type)) && !/webm|ogg|matroska|flv/i.test(type) && !/\.(webm|ogv|mkv|avi|flv)$|(hevc|[hx]265|av1|vp9)(?![a-z\d])/i.test(bare(url));
+function playsAnywhere({ url, type = "", formats }) {
+  if (formats) return !formats.length || formats.includes("avc");
+  if (/codecs\s*=/i.test(type)) return formatOf(type) === "avc";
+  // Wikimedia has a tiny ".144p.mjpeg.mov" next to its .webm files.
+  return !/webm|ogg|matroska|flv/i.test(type) && !/\.(webm|ogv|mkv|avi|flv)$|(hevc|[hx]265|av1|vp[89]|mjpeg|mpe?g4)(?![a-z\d])/i.test(bare(url));
+}
 
 const best = (a, b) => playsAnywhere(b) - playsAnywhere(a) || b.lines - a.lines;
 const asFile = ({ url, width, height, duration }) => ({ kind: "file", url, ...(width && { width, height }), ...lengthOf({ duration }) });

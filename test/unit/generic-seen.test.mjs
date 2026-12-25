@@ -97,6 +97,14 @@ describe("a plain address", () => {
     assert.deepEqual(urls(await ask(v)).slice(0, 2), [`file ${list(720)}`, `file ${list(640)}`]);
   });
 
+  test("no H.264 at all: the biggest picture, not the odd one in a .mov (Wikimedia)", async () => {
+    const wiki = "https://upload.example/transcoded/a/ab/Backflip.webm/Backflip.webm";
+    const list = [["144p.mjpeg.mov", "video/quicktime", 144], ["480p.vp9.webm", 'video/webm; codecs="vp9, opus"', 480], ["720p.vp9.webm", 'video/webm; codecs="vp9, opus"', 720]];
+    browser({ files: Object.fromEntries(list.map(([name, , lines]) => [`${wiki}.${name}`, [12, (lines * 16) / 9, lines]])) });
+    const v = video({ src: `${wiki}.480p.vp9.webm`, streamed: false, duration: 12, width: 854, height: 480, addresses: list.map(([name, type, lines]) => ({ url: `${wiki}.${name}`, type, lines, by: "source" })) });
+    assert.deepEqual(urls(await ask(v)).slice(0, 2), [`file ${wiki}.720p.vp9.webm`, `file ${wiki}.480p.vp9.webm`]);
+  });
+
   test("a setting that names another film is not used", async () => {
     browser({ files: { "https://x.example/next-1080.mp4": [95, 1920, 1080] } });
     const v = video({ src: "https://x.example/this.mp4", addresses: [{ url: "https://x.example/next-1080.mp4", type: "", lines: 1080, by: "attribute" }] });
