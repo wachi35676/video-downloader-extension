@@ -25,14 +25,14 @@
 //   wrong    … is something else than what was looked at
 
 import { isWeb } from "./address.js";
-import { download, drop, findDownload, isNameless, watch } from "./downloads.js";
+import { download, drop, findDownload, isNameless, listed, watch } from "./downloads.js";
 import { Cancelled, Failure } from "./failure.js";
 import { doJob, Lost } from "./jobs.js";
 import { look, LookError } from "./look.js";
 import { plainName, sanitize } from "./names.js";
 import { dropRule, referrerFor, setRule, tagOf } from "./rules.js";
 import { readInPage } from "./seen.js";
-import { keep, titleOf } from "./store.js";
+import { all, keep, titleOf } from "./store.js";
 
 // How many at once. Nobody clicks faster than ten downloads; the offscreen
 // document shares its connections and one thread between its jobs.
@@ -205,17 +205,26 @@ async function readFile(save, { hear, signal }) {
 
 // --- The browser's download -------------------------------------------------------------
 
+/** What the browser is asked to download, the way its list has it. */
+export const addressOf = (now) => listed(now.file?.url ?? now.option.url);
+
+/** Makes the download `id` this save's own, unless it has one, or that one is another save's. */
+export function claim(save, id) {
+  if (save.now.downloadId == null && !all().some(({ ids }) => ids?.includes(id))) {
+    save.now.downloadId = id;
+    (save.ids ??= []).push(id);
+  }
+  return save.now.downloadId === id;
+}
+
 async function saveFile(save, { hear, signal, again }) {
   const { now } = save;
-  const url = now.file?.url ?? now.option.url;
+  const url = addressOf(now);
   const leave = now.via === "browser" ? await take("browser", save, signal) : () => {};
   try {
-    // Asked for, and then the worker was stopped: the browser may be at it, or
-    // still be waiting for the server.
-    for (let i = 0; now.asked && now.downloadId == null && i < 10; i++) {
-      now.downloadId = (await findDownload(url, now.asked))[0] ?? null;
-      if (now.downloadId == null) await new Promise((r) => setTimeout(r, 500));
-    }
+    // Asked for, and then the worker was stopped. (When the browser asks for the
+    // name, save.js may find it first.)
+    if (now.asked && now.downloadId == null) await findDownload(url, now.asked, (id) => now.downloadId != null || claim(save, id));
     if (again && now.downloadId != null && !now.named && (await isNameless(now.downloadId))) {
       const { downloadId } = now;
       save.trash.push(downloadId);
@@ -226,8 +235,9 @@ async function saveFile(save, { hear, signal, again }) {
     if (now.downloadId == null) {
       signal.throwIfAborted();
       const id = await ask(save, url);
-      now.downloadId = id;
-      if (signal.aborted) save.trash.push(id);
+      // The first call was answered after all, very late: one of the two is enough.
+      if (now.downloadId !== id) await drop(id);
+      if (signal.aborted) save.trash.push(now.downloadId);
       await keep();
     }
     if (now.wrong) throw new Failure("notVideo", "the browser got something else");
@@ -247,7 +257,7 @@ async function ask(save, url) {
     now.asked = Date.now();
     await keep();
     try {
-      return await download(url, now.name);
+      return await download(url, now.name, (id) => save.now === now && claim(save, id));
     } catch (e) {
       if (e instanceof Failure) throw e;
       // Whatever sanitize() let through: any name is better than no file.

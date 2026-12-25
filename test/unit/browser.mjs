@@ -324,7 +324,8 @@ export class Browser {
   // --- Requests ---
 
   // The rules of the extension change what it fetches itself, not chrome.downloads.
-  #ask(url, by) {
+  #ask(address, by) {
+    const url = new URL(address).href;
     const plain = url.replace(/#.*/s, "");
     let referer = null;
     if (by !== "download")
@@ -367,7 +368,8 @@ export class Browser {
     return items.reverse().map((d) => ({ id: d.id, url: d.url, state: d.state, error: d.error, paused: d.paused, canResume: d.canResume, bytesReceived: Math.floor(d.bytes), totalBytes: d.total, fileSize: d.total, filename: d.name ? `C:\\Downloads\\${d.name}` : "", danger: d.danger, mime: d.mime, startTime: new Date(d.startedAt).toISOString(), exists: !!d.file, byExtensionId: ID }));
   }
 
-  #download({ url, filename }) {
+  #download({ url: given, filename }) {
+    const url = new URL(given).href; // as it stands in the list
     return new Promise((resolve, reject) => {
       if (filename !== undefined && (INVALID_NAME.test(filename) || !filename || this.refuses?.test(filename))) return reject(new Error("Invalid filename"));
       const blob = this.blobs.get(url);

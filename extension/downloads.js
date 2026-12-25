@@ -2,16 +2,27 @@
 
 import { Cancelled, Failure } from "./failure.js";
 
-const calls = new Set(); // download() calls without an answer yet
+const calls = new Map(); // download() call without an answer yet -> its address
 const watched = new Map(); // download id -> { resolve, reject, hear, patience, bytes, moved }
 const NO_ANSWER = 30_000; // until the server answers, a download is not in the list and cannot be cancelled
 
 export const isOurs = (item) => item.byExtensionId === chrome.runtime.id;
 
-/** Resolves to the id of the new download. */
-export async function download(url, filename) {
+/** An address the way the browser's list has it. */
+export function listed(address) {
+  const url = new URL(address);
+  url.hash = "";
+  return url.href;
+}
+
+/**
+ * Resolves to the id of the new download. `url` as listed() gives it. `known(id)`
+ * is called at once: who waits for settled() finds the id in its place.
+ */
+export async function download(url, filename, known) {
   const call = chrome.downloads.download({ url, filename, conflictAction: "uniquify", saveAs: false });
-  calls.add(call);
+  call.then(known, () => {});
+  calls.set(call, url);
   let timer;
   const late = new Promise((_, reject) => (timer = setTimeout(reject, NO_ANSWER, new Failure("network", "no answer to the download"))));
   try {
@@ -25,13 +36,23 @@ export async function download(url, filename) {
   }
 }
 
-/** Until every download() call has its id; a moment at most. */
-export const settled = () => Promise.race([Promise.allSettled([...calls]), new Promise((r) => setTimeout(r, 2000))]);
+/** Until the download() calls for this address have their ids; a moment at most. */
+export const settled = (url) => Promise.race([Promise.allSettled([...calls].filter(([, at]) => at === url).map(([call]) => call)), new Promise((r) => setTimeout(r, 2000))]);
 
-/** A download that was asked for before the worker was stopped, if the browser has it. */
-export async function findDownload(url, since) {
-  const items = await chrome.downloads.search({ url, orderBy: ["-startTime"], limit: 10 });
-  return items.filter((item) => isOurs(item) && Date.parse(item.startTime) >= since - 1000).map((item) => item.id);
+/**
+ * Looks for a download that was asked for at `since`, before the worker was
+ * stopped, and offers what it finds to `take(id)` until that says true. The
+ * browser lists a download only when the server has answered, so it may take a
+ * while; asking again meanwhile would save the file twice.
+ */
+export async function findDownload(url, since, take) {
+  const patience = url.startsWith("blob:") ? 2000 : NO_ANSWER;
+  for (;; await new Promise((r) => setTimeout(r, 500))) {
+    const items = await chrome.downloads.search({ url, orderBy: ["-startTime"], limit: 10 });
+    await settled(url); // it may be what another save has just asked for
+    if (items.some((item) => isOurs(item) && Date.parse(item.startTime) >= since - 1000 && take(item.id))) return;
+    if (Date.now() - since > patience) return;
+  }
 }
 
 const naming = new Set(); // ids of downloads the browser has asked this worker to name
