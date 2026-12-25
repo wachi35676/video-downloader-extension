@@ -7,7 +7,7 @@
 // in a closed shadow root, so page styles cannot reach it.
 
 import { ANSWER, ASK } from "../shared/channel.js";
-import { lookAt } from "../page/capture/look.js";
+import { elementAt, lookAt, whyNot } from "../page/capture/look.js";
 import { inspect } from "./inspect.js";
 
 const MIN_WIDTH = 140;
@@ -49,14 +49,16 @@ function draw() {
   if (!host?.isConnected) build();
   const save = latest(current);
   const state = save?.state ?? "idle";
-  host.dataset.state = state;
+  host.dataset.state = state === "failed" && save.record ? "offer" : state;
   label.textContent =
     state === "idle"
       ? chrome.i18n.getMessage("btnDownload")
       : state === "done"
         ? "Saved"
         : state === "failed"
-          ? "Failed"
+          ? save.record
+            ? "Record"
+            : "Failed"
           : save.progress > 0
             ? `${Math.round(save.progress * 100)}%`
             : "…";
@@ -169,10 +171,10 @@ async function save(video) {
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("");
   saves.set(id, { video, state: "preparing", progress: 0 });
   draw();
-  const look = lookAt(video); // at the moment of the click: a feed may move on
+  if (busy?.record) return void chrome.runtime.sendMessage({ type: "save", id, record: true, quick: true, look: lookAt(video), video: inspect(video) });
   try {
     const { source, error } = await askSite(video);
-    await chrome.runtime.sendMessage({ type: "save", id, video: inspect(video), source, siteError: error, look });
+    await chrome.runtime.sendMessage({ type: "save", id, video: inspect(video), source, siteError: error, canRecord: whyNot(video) === null });
   } catch (e) {
     update(id, { state: "failed", text: String(e?.message ?? e) });
   }
@@ -186,5 +188,8 @@ function update(id, change) {
 }
 
 chrome.runtime.onMessage.addListener((m) => {
-  if (m.type === "save-state") update(m.id, { state: m.state, progress: m.progress ?? 0, text: m.text });
+  if (m.type !== "save-state") return;
+  // The page was loaded again for a recording: this is the video, and that is its save.
+  if (m.path && !saves.has(m.id)) saves.set(m.id, { video: elementAt(m.path) });
+  update(m.id, { state: m.state, progress: m.progress ?? 0, text: m.text, record: m.record });
 });

@@ -312,27 +312,27 @@ async function runYouTube(key, pageUrl, poBodies, liveFrom, quality) {
 }
 // #endif
 
-// The last resort (capture.js): a hidden copy of the page plays the video through.
-async function runCapture(key, { look, page }) {
+// The last resort: recorded while the page plays it (capture.js).
+async function runCapture(key, job) {
   const abort = new AbortController();
   const fileNames = [];
   jobs.set(key, { stop: () => abort.abort(new UserError("errAborted")), fileNames });
+  let last = {};
+  const tell = (state) => send({ type: "stream-progress", key, live: false, recording: true, seconds: 0, bytes: 0, ...(last = { ...last, waiting: false, ...state }) });
+  const still = setInterval(() => tell({ waiting: last.waiting }), 1000);
   try {
-    const file = await capture(
-      { look, page },
-      {
-        signal: abort.signal,
-        onProgress: ({ progress }) => send({ type: "stream-progress", key, live: false, recording: true, progress }),
-        newFile: async (kind) => {
-          const name = `${crypto.randomUUID()}.${kind}`;
-          fileNames.push(name);
-          return (await opfs).getFileHandle(name, { create: true });
-        },
-        // #if dev
-        log: (...parts) => devLog("capture", ...parts),
-        // #endif
-      }
-    );
+    const file = await capture(job, {
+      signal: abort.signal,
+      onProgress: tell,
+      newFile: async (kind) => {
+        const name = `${crypto.randomUUID()}.${kind}`;
+        fileNames.push(name);
+        return (await opfs).getFileHandle(name, { create: true });
+      },
+      // #if dev
+      log: (...parts) => devLog("capture", ...parts),
+      // #endif
+    });
     const blobUrl = URL.createObjectURL(new Blob([file], { type: "video/mp4" }));
     jobs.get(key).url = blobUrl;
     send({ type: "stream-done", key, files: [{ url: blobUrl, suffix: "", ext: ".mp4" }] });
@@ -340,6 +340,8 @@ async function runCapture(key, { look, page }) {
     console.error(e);
     await cleanup(key);
     send({ type: "stream-failed", key, error: errorPayload(userError(e)) });
+  } finally {
+    clearInterval(still);
   }
 }
 

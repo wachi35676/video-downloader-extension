@@ -16,6 +16,7 @@
 //   streams record until stopped from the popup and don't take a concurrency
 //   slot.
 
+import "./capture.js"; // the last resort: loads a page again to record its video
 import { next, report } from "./save.js"; // clicks on a video's own button
 
 const CONCURRENCY = 2;
@@ -71,7 +72,6 @@ const OFFSCREEN_KINDS = [
   // #endif
 ];
 const isOffscreenJob = (job) => OFFSCREEN_KINDS.includes(job.kind);
-const usesStreamRule = (job) => isOffscreenJob(job) && job.kind !== "capture";
 export const isStreamUrl = (url) => /\.(m3u8|mpd)(\?|#|$)/i.test(url);
 const isStreamType = (contentType) => /mpegurl|dash\+xml/i.test(contentType);
 
@@ -122,41 +122,6 @@ function streamRule(job) {
   };
 }
 
-// The last resort (src/offscreen/capture.js) opens the page a second time, in a
-// frame of the offscreen document. The script that keeps what its player gets
-// is only registered meanwhile, and only acts inside that frame.
-const COPY_RULE_ID = 2_147_483_000; // above every tab's rule
-const COPY_SCRIPT = { id: "capture", js: ["dist/capture.js"], matches: ["<all_urls>"], allFrames: true, matchOriginAsFallback: true, runAt: "document_start", world: "MAIN", persistAcrossSessions: false };
-
-function copyRule({ look }) {
-  return {
-    id: COPY_RULE_ID,
-    priority: 1,
-    action: {
-      type: "modifyHeaders",
-      ...(look.referrer && { requestHeaders: [{ header: "Referer", operation: "set", value: look.referrer }] }),
-      // Many pages forbid being shown in a frame. Nobody is shown this one.
-      responseHeaders: ["X-Frame-Options", "Content-Security-Policy"].map((header) => ({ header, operation: "remove" })),
-    },
-    condition: { initiatorDomains: [chrome.runtime.id], tabIds: [chrome.tabs.TAB_ID_NONE], resourceTypes: ["sub_frame"] },
-  };
-}
-
-async function startCapture(state, job) {
-  const [registered] = await chrome.scripting.getRegisteredContentScripts({ ids: [COPY_SCRIPT.id] });
-  if (!registered) await chrome.scripting.registerContentScripts([COPY_SCRIPT]);
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [COPY_RULE_ID], addRules: [copyRule(job)] });
-  await ensureOffscreen();
-  state.active[job.url] = { job, downloadIds: [] };
-  report(job, "recording");
-  chrome.runtime.sendMessage({ target: "offscreen", type: "capture", key: job.url, look: job.look, page: job.pageUrl });
-}
-
-async function endCapture() {
-  await chrome.scripting.unregisterContentScripts({ ids: [COPY_SCRIPT.id] }).catch(() => {});
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [COPY_RULE_ID] }).catch(() => {});
-}
-
 async function ensureOffscreen() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
   if (contexts.length) return;
@@ -188,7 +153,7 @@ chrome.notifications.onClicked.addListener((id) => {
 // --- Queue ---------------------------------------------------------------
 
 export async function enqueue(jobs) {
-  jobs = jobs.map((j) => ({ ...j, referrer: j.referrer ?? referrerFor(j.url, j.documentUrl) }));
+  jobs = jobs.map((j) => ({ ...j, referrer: j.kind === "capture" ? null : (j.referrer ?? referrerFor(j.url, j.documentUrl)) }));
   return withState(async (state) => {
     const known = new Set([...state.queue.map((j) => j.url), ...Object.keys(state.active)]);
     const added = jobs.filter((j) => !known.has(j.url) && known.add(j.url));
@@ -204,13 +169,13 @@ async function pump(state) {
   const busy = () => Object.values(state.active).filter((e) => !e.live).length;
   for (let i = 0; i < state.queue.length && busy() < CONCURRENCY; ) {
     const job = state.queue[i];
-    const streams = Object.values(state.active).filter((e) => usesStreamRule(e.job));
-    if (usesStreamRule(job) && streams.some((e) => e.job.referrer !== job.referrer)) {
+    const streams = Object.values(state.active).filter((e) => isOffscreenJob(e.job));
+    if (isOffscreenJob(job) && streams.some((e) => e.job.referrer !== job.referrer)) {
       i++;
       continue;
     }
     state.queue.splice(i, 1);
-    await (job.kind === "capture" ? startCapture(state, job) : isOffscreenJob(job) ? startStream(state, job, streams.length > 0) : job.kind === "direct" ? startDirect(state, job) : startFile(state, job));
+    await (isOffscreenJob(job) ? startStream(state, job, streams.length > 0) : job.kind === "direct" ? startDirect(state, job) : startFile(state, job));
   }
 }
 
@@ -242,7 +207,7 @@ async function startDirect(state, job) {
 // A save from the on-video button failed: try its next option, or say so.
 function fallBack(job, text) {
   if (!job.save) return false;
-  next(job).then((more) => more || report(job, "failed", { text }));
+  next(job).then((more) => more || report(job, "failed", { text, record: job.save.canRecord && job.kind !== "capture" }));
   return true;
 }
 
@@ -272,6 +237,7 @@ async function startStream(state, job, ruleInPlace) {
     plain: job.plain,
     candidates: job.candidates,
     duration: job.duration,
+    ...(job.kind === "capture" && { look: job.look, quick: job.quick, tabId: job.sourceTabId, frameId: job.save.frameId }),
     poBodies,
   });
 }
@@ -288,8 +254,7 @@ async function finish(state, url) {
   delete state.active[url];
   if (entry && isOffscreenJob(entry.job)) {
     chrome.runtime.sendMessage({ target: "offscreen", type: "revoke", key: url }).catch(() => {});
-    if (entry.job.kind === "capture" && !Object.values(state.active).some((e) => e.job.kind === "capture")) await endCapture();
-    if (!Object.values(state.active).some((e) => usesStreamRule(e.job))) {
+    if (!Object.values(state.active).some((e) => isOffscreenJob(e.job))) {
       await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [STREAM_RULE_ID] }).catch(() => {});
     }
   } else if (entry) {
@@ -382,7 +347,7 @@ chrome.runtime.onMessage.addListener((message) => {
   switch (message.type) {
     case "stream-progress":
       if (!message.live) chrome.action.setBadgeText({ text: `${Math.floor(message.progress * 100)}%` });
-      loadState().then(({ active }) => report(active[message.key]?.job, message.recording ? "recording" : "downloading", { progress: message.progress }));
+      loadState().then(({ active }) => report(active[message.key]?.job, message.recording ? "recording" : "downloading", { progress: message.progress, waiting: message.waiting, path: message.path }));
       break;
 
     case "stream-live":
@@ -640,7 +605,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 const devPopups = new Map(); // id -> resolve(result)
 const devProgress = {}; // job key -> latest stream-progress message
-const devLogs = []; // offscreen devLog() lines and stream failures, newest last
+const devLogs = (globalThis.devLogs = []); // offscreen devLog() lines and stream failures, newest last
 
 chrome.runtime.onMessageExternal.addListener((m, sender, sendResponse) => {
   (async () => {
